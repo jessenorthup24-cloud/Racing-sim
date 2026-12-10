@@ -239,6 +239,26 @@ func _run() -> void:
 	g = _game()
 	check("restore persisted", int(g.save.money) == int(snap2.money) and g.paint(other).c == "d81e2a")
 	g.free()
+	# 12. look-alike cars folded into one per body (build 12): owned ones become their twin
+	_wipe()
+	var lk := {"version": "0.9.0", "money": 1000, "starter": true, "current": "RaceCar_036",
+		"owned": {"RaceCar_036": {"upgrades": {"engine": 2}, "paint": {"c": "112233", "f": "matte"}, "races": 4, "wins": 2},
+			"Car_212": {"upgrades": {"engine": 1}}, "RaceCar_084": {}},
+		"champ": {"S_champ": {"round": 1, "points": {"you": 10}, "field": [{"id": "RaceCar_036", "name": "A"}, {"id": "RaceCar_046", "name": "B"}]}}}
+	f = FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(lk))
+	f.close()
+	g = _game()
+	check("merged: look-alike gone from the dealer", not g.by_id.has("RaceCar_036") and g.by_id.has("RaceCar_046"))
+	check("merged: owned look-alike becomes its twin", g.save.owned.has("RaceCar_046") and not g.save.owned.has("RaceCar_036"))
+	check("merged: paint and upgrades carried", g.paint("RaceCar_046").c == "112233" and g.upgrade_level("RaceCar_046", "engine") == 2 and int(g.save.owned.RaceCar_046.wins) == 2)
+	check("merged: current car follows", g.save.current == "RaceCar_046")
+	check("merged: twin already owned is refunded", not g.save.owned.has("Car_212") and g.save.owned.has("RaceCar_084") and int(g.save.money) > 1000)
+	check("merged: championship field kept", g.save.champ.has("S_champ") and str(g.save.champ.S_champ.field[0].id) == "RaceCar_046")
+	g.free()
+	g = _game()
+	check("merged: settles once", g.merge_note.moved.is_empty() and g.save.owned.has("RaceCar_046"))
+	g.free()
 	print("SAVE TESTS ", "OK" if fails == 0 else "%d FAILED" % fails, " (money check %d)" % money_before)
 	# put the original save back
 	_wipe()

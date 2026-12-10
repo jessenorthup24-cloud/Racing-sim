@@ -3,8 +3,10 @@
 Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscape, touch controls.
 
 ## What's in it
-- **342 cars** from the Lowpoly Vehicle Mega Pack (road cars and race cars; the formula cars were
-  removed in build 6 and owners refunded from `data/retired.json`), each with its own
+- **315 cars** from the Lowpoly Vehicle Mega Pack (road cars and race cars; the formula cars were
+  removed in build 6 and owners refunded from `data/retired.json`; 27 look-alikes that shared a
+  body with another car were folded into one car per body in build 12, listed in
+  `data/merged.json`, and owned ones become their twin with paint and upgrades), each with its own
   physical spec: mass, power and torque curve, gearbox, drivetrain (FWD/RWD/AWD), differential,
   weight distribution, CoG height, tyre grip and stiffness, brakes and bias, spring rates, anti-roll
   bars and aero. Rated with a PI number into classes D, C, B, A, S, R.
@@ -13,12 +15,29 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   runtime with walls, catch fencing, city blocks, trees, lamps, grandstands, a start gantry with
   working lights, water and per-track lighting.
 - **Physics** (`scripts/car.gd`), **AI** (`scripts/ai_driver.gd`), **career** (`scripts/game.gd`).
+- **Handling** (build 12, arcade-leaning): 8% more grip on every car (`Perf.ARCADE_GRIP`), a
+  combined-slip curve squarer than a friction circle so braking and turning work together, ABS
+  that leaves room for steering, grip that falls off gently past the limit, anti-dive so hard
+  braking keeps the rear tyres loaded, and an always-on recovery aid that eases a spin once the
+  car is clearly sideways. Each car keeps its own grip, power, weight and balance.
+  `tools/test_handling.gd` drives brake-and-turn, lift-off and flick tests on a flat plane.
+- **Racing line** (`tools/min_curv.py`, build 12): minimum curvature inside the track edges, so
+  every bend is taken wide on entry, tight at the apex and wide on exit. The drawn line, its
+  braking colours and the AI all use it.
+- **Racecraft** (build 12): each AI driver has a line of its own that wanders a little, pulls out
+  of the slipstream, dives up the inside into braking zones and races side by side giving room;
+  the car ahead makes one defensive move per corner (covering the inside, or moving across on a
+  straight before the car behind is alongside). Nobody moves over on a car that is already alongside,
+  hairpins are taken single file, and a driver who runs out of grip lifts instead of sliding wide.
+  No catch-up speed. The AI level setting also scales aggression.
 - **Track variants** (`scripts/variants.gd`): each circuit in 18 preset versions, both directions
   at day, evening and night, each in the dry, rain or fog = 108 track selections in Quick race.
   A circuit's own time in the dry is open from the start; a podium with opponents (or a
   time-trial medal) on a variant opens the next ones: other times of day from the base, rain,
   fog and reverse from each dry time, reverse from each rain or fog. Records and ghosts are kept
-  per variant; career events and dailies run at each circuit's own time. At night every circuit
+  per variant. Career events run at set conditions (build 12): club classes at each circuit's own
+  time in the dry, then evening, night, rain and fog as the classes go up; championship rounds
+  vary; dailies roll their own. Racing a variant in the career opens it in Quick race. At night every circuit
   has its street lamps and floodlights lit, with pools of real light following the camera.
 - **Weather**: wet races (grip x0.8, slippery kerbs, rain, spray, wet tarmac) and fog (grip as
   dry, short sight lines) on chosen events, some dailies and every variant. **Slipstream** between
@@ -98,6 +117,7 @@ or `APEX_RESULTS=1` (with a display) to render the real results screen to /tmp/r
 `tools/test_career.gd` checks every event type's payout and bookkeeping, `tools/ui_crawl.gd` presses
 every control on every menu page, `tools/test_champ_ui.gd` (with `APEX_UI_TEST=1`) retires from a
 real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race controls.
-`python3 tools/career_sim.py` models a whole career (time and money per class).
+`tools/test_scroll.gd` swipes the dealer, quick race and career lists. `APEX_MENU_SHOTS=dealer,car:<id>`
+captures the showroom swap part way through. `python3 tools/career_sim.py` models a whole career (time and money per class).
 `godot --headless --path . -s tools/test_save.gd` runs the save/load tests (round trip,
 interrupted writes, damaged and old files) and restores any existing save afterwards.

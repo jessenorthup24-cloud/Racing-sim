@@ -172,11 +172,26 @@ func _run() -> void:
 	var V = preload("res://scripts/variants.gd")
 	check("18 variants a circuit, all distinct", V.all_for("marina").size() == 18 and _uniq(V.all_for("marina")) == 18)
 	check("every variant id reads back", V.all_for("neon").all(func(x): return V.valid(x)))
+	g.save.variants.clear()
 	check("base open, others shut", g.variant_unlocked("corniche") and not g.variant_unlocked("corniche@night-dry")
 		and not g.variant_unlocked("corniche_r") and not g.variant_unlocked("corniche@dusk-wet"))
-	check("events run at the circuit's own time", (func():
+	check("club sprint runs at the circuit's own time, dry", (func():
 		g.start_event(g.event("D_sprint"))
-		return g.pending.time == V.NATIVE[str(g.pending.track).trim_suffix("_r")] and g.pending.has("variant")).call())
+		return g.pending.time == V.NATIVE[str(g.pending.track).trim_suffix("_r")] and g.pending.weather == "dry" and g.pending.variant == g.pending.track).call())
+	check("legends night race is night in the rain", (func():
+		g.start_event(g.event("R_night"))
+		return g.pending.time == "night" and g.pending.weather == "wet" and g.pending.variant.ends_with("@night-wet")).call(), g.pending.get("variant"))
+	var conds_ok := true
+	for ev in g.events():
+		if ev.conds.size() != ev.tracks.size() or not V.valid(g.event_variant(ev, ev.tracks.size() - 1)) or (ev.type == "tt" and g.event_weather(ev) != "dry"):
+			conds_ok = false
+	check("every event has conditions for every round", conds_ok)
+	var kinds := {}
+	for ev in g.events():
+		for i in ev.tracks.size():
+			kinds[g.event_time(ev, i) + "-" + g.event_weather(ev, i)] = true
+	check("the career covers every time and weather", kinds.size() == 9, kinds.keys())
+	check("dailies carry a variant", g.dailies().all(func(d): return V.valid(d.variant) and d.variant.begins_with(d.track)))
 	g.start_quick("corniche", 2, 5, 1)
 	out = _finish(4)
 	check("fourth opens nothing", not g.variant_unlocked("corniche@night-dry") and not "corniche" in g.save.variants)
@@ -193,6 +208,15 @@ func _run() -> void:
 	g.start_quick("corniche@night-wet", 2, 0, 1)
 	out = _finish(1)
 	check("practice opens nothing", not g.variant_unlocked("corniche_r@night-wet"))
+	var shut_ev := {}
+	for ev in g.events():
+		if ev.type == "race" and not ev.get("tyres", false) and not g.variant_unlocked(g.event_variant(ev)):
+			shut_ev = ev
+			break
+	g.start_event(shut_ev)
+	var av: String = g.pending.variant
+	out = _finish(2)
+	check("a career podium opens its variant in quick race", g.variant_unlocked(av) and out.notes.any(func(n): return str(n).begins_with("Unlocked on")), [av, out.notes])
 	g.save.variants.append("nowhere@day-dry")
 	g.save.variants.append("corniche")
 	g._sanitize()

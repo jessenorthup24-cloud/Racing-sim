@@ -28,6 +28,26 @@ const DRIVERS := ["M. Varga", "L. Okafor", "S. Lindqvist", "K. Tanaka", "R. More
 	"J. Whitfield", "N. Haddad", "P. Kowalski", "C. Duarte", "H. Sato", "F. Lehmann", "B. Okonkwo", "V. Petrov", "G. Marchetti", "I. Costa",
 	"O. Fischer", "Y. Kim", "W. Ashford", "Z. Mendes", "Q. Laurent", "U. Bauer", "X. Ortega", "R. Nakamura", "L. Fontaine", "M. Reyes",
 	"S. Holloway", "D. Ivanova", "T. Achterberg", "E. Castillo", "K. Lund", "A. Mbeki", "J. Sorensen", "N. Vidal", "P. Hart", "C. Romano"]
+## Conditions for each career event, class by class (D, C, B, A, S, R): [time of day, weather],
+## "" for the circuit's own time. Early classes race in the light and the dry; later ones take
+## the night, the rain and the fog. Championships list one entry per round.
+const CAREER_CONDS := {
+	"sprint": [["", "dry"], ["dusk", "dry"], ["day", "wet"], ["night", "dry"], ["dusk", "fog"], ["night", "wet"]],
+	"night": [["night", "dry"], ["night", "dry"], ["night", "wet"], ["night", "dry"], ["night", "fog"], ["night", "wet"]],
+	"tt": [["", "dry"], ["day", "dry"], ["dusk", "dry"], ["night", "dry"], ["dusk", "dry"], ["night", "dry"]],
+	"duel": [["", "dry"], ["dusk", "dry"], ["night", "dry"], ["day", "fog"], ["night", "wet"], ["dusk", "wet"]],
+	"comeback": [["", "dry"], ["day", "wet"], ["dusk", "dry"], ["night", "wet"], ["day", "fog"], ["night", "wet"]],
+	"clean": [["", "wet"], ["day", "wet"], ["dusk", "wet"], ["night", "wet"], ["dusk", "wet"], ["night", "wet"]],
+	"endurance": [["", "dry"], ["dusk", "dry"], ["day", "wet"], ["night", "dry"], ["dusk", "fog"], ["night", "wet"]],
+	"champ": [
+		[["", "dry"], ["", "dry"], ["", "wet"], ["dusk", "dry"]],
+		[["day", "dry"], ["dusk", "dry"], ["night", "wet"], ["day", "dry"]],
+		[["dusk", "dry"], ["night", "dry"], ["day", "wet"], ["day", "fog"]],
+		[["night", "dry"], ["day", "fog"], ["dusk", "wet"], ["night", "dry"]],
+		[["dusk", "fog"], ["night", "wet"], ["day", "dry"], ["night", "fog"]],
+		[["night", "wet"], ["dusk", "fog"], ["night", "dry"], ["day", "wet"]],
+	],
+}
 const RIVALS := {"D": "T. Brennan", "C": "K. Tanaka", "B": "G. Marchetti", "A": "S. Lindqvist", "S": "L. Fontaine", "R": "M. Varga"}
 
 var cars: Array = []
@@ -40,6 +60,11 @@ var _pi_cache := {}
 var _events: Array = []
 
 
+## The car id to use for an id that may name a look-alike that was folded into its twin.
+func live_id(id: String) -> String:
+	return str(merged[id].get("into", id)) if merged.has(id) else id
+
+
 func _ready() -> void:
 	cars = JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json"))
 	for c in cars:
@@ -48,6 +73,10 @@ func _ready() -> void:
 		var rt = JSON.parse_string(FileAccess.get_file_as_string("res://data/retired.json"))
 		if rt is Dictionary:
 			retired = rt
+	if FileAccess.file_exists("res://data/merged.json"):
+		var mg = JSON.parse_string(FileAccess.get_file_as_string("res://data/merged.json"))
+		if mg is Dictionary:
+			merged = mg
 	for t in TRACK_IDS:
 		for suffix in ["", "_r"]:
 			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s%s.json" % [t, suffix]))
@@ -84,6 +113,8 @@ var load_source := "new"
 var return_page := "home"   # the menu page to come back to after a race
 var retired := {}            # cars taken out of the game: id -> {name, price}
 var refund := {"total": 0, "names": []}   # paid back on this launch for retired cars
+var merged := {}             # look-alike cars folded into their twin: id -> {into, name, price}
+var merge_note := {"moved": [], "refunded": [], "total": 0}   # what happened to owned look-alikes on this launch
 var _save_due := -1.0
 
 
@@ -136,7 +167,7 @@ func load_game() -> void:
 	if (not had_file or old_v.naturalnocasecmp_to("0.1.4") < 0) and high_end_gpu() and int(save.settings.quality) == 1:
 		save.settings.quality = 2
 	save.version = VERSION
-	if load_source in ["recovered", "backup"] or int(refund.total) > 0:
+	if load_source in ["recovered", "backup"] or int(refund.total) > 0 or not merge_note.moved.is_empty() or not merge_note.refunded.is_empty():
 		save_game()
 
 
@@ -153,6 +184,32 @@ func _sanitize() -> void:
 	save.xp = maxi(int(save.xp), 0)
 	save.current = str(save.current)
 	save.starter = bool(save.starter)
+	# look-alikes that were folded into one car per body: the owned one becomes its twin,
+	# paint, upgrades and record included. If the twin is already owned, pay the look-alike back.
+	var moved := {}
+	for id in save.owned.keys():
+		if merged.has(id):
+			var into := str(merged[id].get("into", ""))
+			var name_from := str(merged[id].get("name", id))
+			if by_id.has(into) and not save.owned.has(into) and not moved.has(into):
+				moved[into] = save.owned[id]
+				merge_note.moved.append("%s is now the %s" % [name_from, by_id[into].name])
+			else:
+				var price := int(merged[id].get("price", 0))
+				var spent := price
+				var e1 = save.owned[id]
+				if e1 is Dictionary and e1.get("upgrades") is Dictionary:
+					for cat in e1.upgrades:
+						for lv in range(1, clampi(int(e1.upgrades[cat]), 0, 3) + 1):
+							spent += Perf.upgrade_cost(price, str(cat), lv)
+				save.money = int(save.money) + spent
+				merge_note.refunded.append(name_from)
+				merge_note.total += spent
+			if save.current == id:
+				save.current = into
+			save.owned.erase(id)
+	for into in moved:
+		save.owned[into] = moved[into]
 	# cars: only ones that still exist, each with well-formed upgrades, tuning and damage
 	var owned := {}
 	for id in save.owned:
@@ -205,6 +262,8 @@ func _sanitize() -> void:
 			continue
 		var ok := true
 		for f in cs.field:
+			if f is Dictionary and merged.has(str(f.get("id", ""))):
+				f.id = str(merged[str(f.id)].get("into", ""))
 			if not (f is Dictionary) or not by_id.has(str(f.get("id", ""))):
 				ok = false
 		if ok:
@@ -704,7 +763,7 @@ func opponents(player_id: String, n: int, skill: float, seed_v: int, cls_id: Str
 	for i in n:
 		var car: Dictionary = pool[rng.randi() % pool.size()] if i >= pool.size() else pool[i]
 		var sk := clampf(skill + rng.randf_range(-0.045, 0.03), 0.75, 1.0)
-		out.append({"id": car.id, "skill": sk, "aggression": rng.randf_range(0.25, 0.9), "name": names[i % names.size()]})
+		out.append({"id": car.id, "skill": sk, "aggression": rng.randf_range(0.4, 0.95), "name": names[i % names.size()]})
 	return out
 
 
@@ -733,6 +792,7 @@ func _build_events() -> void:
 		k += 1
 		var laps := 2 if id in ["D", "C"] else 3
 		var tn: String = tier_names[id]
+		var ci: int = k - 1
 		var pay: int = CLASS_PAY[id]
 		_events.append({"id": id + "_sprint", "cls": id, "type": "race", "name": "%s Street Sprint" % tn, "tracks": [t[0]], "laps": laps, "field": 8, "reward": pay})
 		_events.append({"id": id + "_night", "cls": id, "type": "race", "name": "%s Night Race" % tn, "tracks": ["neon" if id in ["D", "B", "S"] else "marina"], "laps": laps, "field": 10, "reward": int(pay * 1.1)})
@@ -742,6 +802,18 @@ func _build_events() -> void:
 		_events.append({"id": id + "_comeback", "cls": id, "type": "overtake", "name": "%s Comeback" % tn, "tracks": [t[4]], "laps": laps, "field": 10, "reward": int(pay * 1.2), "goal": 3})
 		_events.append({"id": id + "_clean", "cls": id, "type": "clean", "name": "%s Clean Race" % tn, "tracks": [t[3] + "_r"], "laps": laps, "field": 8, "reward": int(pay * 1.1), "goal": 5})
 		_events.append({"id": id + "_endurance", "cls": id, "type": "race", "name": "%s Endurance" % tn, "tracks": [t[1] + "_r"], "laps": 5 if id in ["D", "C"] else 6, "field": 10, "reward": int(pay * 2.4), "tyres": true})
+		# each event's (or round's) time of day and weather
+		for e in _events:
+			if e.cls != id:
+				continue
+			var kind: String = str(e.id).trim_prefix(id + "_")
+			var rows: Array = CAREER_CONDS[kind][ci] if kind == "champ" else [CAREER_CONDS[kind][ci]]
+			var conds := []
+			for i in e.tracks.size():
+				var row: Array = rows[mini(i, rows.size() - 1)]
+				var tm: String = row[0] if row[0] != "" else Variants.NATIVE[str(e.tracks[i]).trim_suffix("_r")]
+				conds.append([tm, row[1]])
+			e.conds = conds
 
 
 func event_desc(e: Dictionary) -> String:
@@ -763,17 +835,25 @@ func event_desc(e: Dictionary) -> String:
 	return ""
 
 
-## Weather for an event (or a championship round): clean races and the third round of each
-## championship run in the rain, comebacks are wet in alternate classes.
+## Weather for an event (or a championship round), from CAREER_CONDS.
 func event_weather(e: Dictionary, round_i := 0) -> String:
-	match e.type:
-		"clean":
-			return "wet"
-		"champ":
-			return "wet" if round_i == 2 else "dry"
-		"overtake":
-			return "wet" if e.cls in ["C", "A", "R"] else "dry"
-	return "dry"
+	var c: Array = e.get("conds", [])
+	return str(c[clampi(round_i, 0, c.size() - 1)][1]) if not c.is_empty() else "dry"
+
+
+## Time of day for an event (or a championship round).
+func event_time(e: Dictionary, round_i := 0) -> String:
+	var c: Array = e.get("conds", [])
+	return str(c[clampi(round_i, 0, c.size() - 1)][0]) if not c.is_empty() else ""
+
+
+## The track variant an event (or a championship round) runs on.
+func event_variant(e: Dictionary, round_i := 0) -> String:
+	var i := clampi(round_i, 0, e.tracks.size() - 1)
+	var t := event_time(e, i)
+	if t == "":
+		t = Variants.NATIVE[str(e.tracks[i]).trim_suffix("_r")]
+	return Variants.make(str(e.tracks[i]), t, event_weather(e, i))
 
 
 func q_weather(w: String) -> String:
@@ -816,7 +896,7 @@ func start_event(e: Dictionary) -> void:
 		field = opponents(car, e.field, diff.skill, seed_v, e.cls)
 	pending = {"mode": e.type, "event": e.id, "track": track_id, "laps": e.laps, "car": car, "field": field,
 		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i,
-		"weather": event_weather(e, round_i), "tyres": e.get("tyres", false)}
+		"weather": event_weather(e, round_i), "time": event_time(e, round_i), "tyres": e.get("tyres", false)}
 	_set_variant()
 	_go_race()
 
@@ -852,7 +932,7 @@ func _set_variant() -> void:
 ## Open to race: a circuit's base variant always, the rest once the one before has a podium.
 func variant_unlocked(vid: String) -> bool:
 	var par := Variants.parent(vid)
-	return par == "" or par in save.variants
+	return par == "" or par in save.variants or vid in save.variants
 
 
 ## "Riviera Harbour Reverse" plus "Night, rain" for anything but the circuit's own conditions.
@@ -880,7 +960,7 @@ func start_daily(d: Dictionary) -> void:
 		field = opponents(car, d.field, diff.skill, hash(d.id))
 	pending = {"mode": d.type, "event": "", "daily": d.id, "track": d.track, "laps": d.laps, "car": car, "field": field,
 		"grid": "back" if d.type == "overtake" else "mid", "reward": d.reward, "cls": cls(car).id, "goal": d.get("goal", 0), "round": 0,
-		"weather": d.get("weather", "dry")}
+		"weather": d.get("weather", "dry"), "time": d.get("time", "")}
 	_set_variant()
 	_go_race()
 
@@ -1069,8 +1149,12 @@ func finish_race(r: Dictionary) -> Dictionary:
 	var vid := str(p.get("variant", p.track))
 	var earned_variant: bool = (racing and pos >= 1 and pos <= 3 and p.field.size() > 0) or (p.mode == "tt" and int(r.get("medal", 0)) >= 1)
 	if earned_variant and Variants.valid(vid) and not vid in save.variants:
-		save.variants.append(vid)
 		var opened := []
+		if not variant_unlocked(vid):
+			# raced in the career before it was open in Quick race: now it is
+			var sv := Variants.parse(vid)
+			opened.append(str(Variants.TIME_NAMES[sv.time]) + ("" if sv.weather == "dry" else " " + str(Variants.WEATHER_NAMES[sv.weather]).to_lower()) + (" reversed" if sv.rev else ""))
+		save.variants.append(vid)
 		for o in Variants.all_for(Variants.parse(vid).base):
 			if Variants.parent(o) == vid:
 				var ov := Variants.parse(o)
@@ -1238,7 +1322,12 @@ func dailies() -> Array:
 	out.append({"id": date + "_comeback", "type": "overtake", "name": "Daily Comeback", "track": t3, "laps": 2, "field": 9, "reward": int(pay * 1.8), "goal": 3, "desc": "Start last of ten and finish on the podium."})
 	for d in out:
 		d.done = d.id in save.daily.done
-		d.weather = "wet" if rng.randf() < 0.35 else "dry"
+		var roll := rng.randf()
+		d.weather = "wet" if roll < 0.3 else ("fog" if roll < 0.5 else "dry")
+		if d.type == "tt":
+			d.weather = "dry"
+		d.time = Variants.TIMES[rng.randi() % Variants.TIMES.size()]
+		d.variant = Variants.make(d.track, d.time, d.weather)
 
 	return out
 

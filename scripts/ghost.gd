@@ -42,6 +42,9 @@ func _load() -> void:
 		play = d.data
 		play_time = float(d.time)
 		play_car = str(d.get("car", ""))
+		var game0 = get_node_or_null("/root/Game")
+		if game0 and game0.has_method("live_id"):
+			play_car = game0.live_id(play_car)
 		_make_model()
 
 

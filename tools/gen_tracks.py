@@ -103,6 +103,8 @@ def separate(C, T):
         print('  separated close sections, lap now', round(len(C) * STEP), 'm')
     return C
 from matplotlib.path import Path as MPath
+import sys as _sys; _sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import min_curv
 geo = {f['properties']['id']: f for f in json.load(open(SRC))['features']}
 ALL = []
 for T in TRACKS:
@@ -147,14 +149,8 @@ for T in ALL:
     for i in range(-grid_len, int(40 / STEP)):
         half[i % N] = T['width'] / 2 + 1.5
     half = smooth_closed(half, 10, 2)
-    # racing line: elastic band towards minimum curvature
-    off = np.zeros(N); margin = 1.5; k = 7
-    for it in range(600):
-        Pt = C + right * off[:, None]
-        tgt = 0.5 * (np.roll(Pt, k, 0) + np.roll(Pt, -k, 0))
-        d = np.sum((tgt - Pt) * right, axis=1)
-        off = np.clip(off + 0.5 * d, -(half - margin), half - margin)
-    off = smooth_closed(off, 3, 2); off = np.clip(off, -(half - margin), half - margin)
+    # racing line: minimum curvature (tools/min_curv.py), solved in Godot's x/z
+    off = min_curv.solve(np.stack([C[:, 0], -C[:, 1]], 1), half)
     # curbs where the bend is tight enough: inside at the apex, outside on the exit
     curbs = []
     thr = 1 / 110.0; i = 0

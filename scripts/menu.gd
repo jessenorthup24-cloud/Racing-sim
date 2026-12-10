@@ -51,6 +51,7 @@ var _after_title: Array[Callable] = []
 
 func _ready() -> void:
 	game = get_node("/root/Game")
+	add_child(preload("res://scripts/touch_scroll.gd").new())
 	_showroom()
 	_build_ui()
 	_opening()
@@ -84,6 +85,19 @@ func _ready() -> void:
 	if int(game.refund.total) > 0 and not game.get_meta("refund_note", false):
 		game.set_meta("refund_note", true)
 		_later(func(): _toast("Formula cars have left the game. Refunded $%s for %s." % [GameS.fmt_money(int(game.refund.total)), ", ".join(game.refund.names)], 7.0))
+	if not game.get_meta("merge_note", false) and (not game.merge_note.moved.is_empty() or not game.merge_note.refunded.is_empty()):
+		game.set_meta("merge_note", true)
+		var parts: Array = []
+		if not game.merge_note.moved.is_empty():
+			parts.append("Look-alike cars were merged: " + ", ".join(game.merge_note.moved) + ", with your paint and upgrades.")
+		if not game.merge_note.refunded.is_empty():
+			parts.append("You already owned the twin of %s, so it was refunded ($%s)." % [", ".join(game.merge_note.refunded), GameS.fmt_money(int(game.merge_note.total))])
+		var wait := 7.5 if int(game.refund.total) > 0 else 0.0
+		_later(func():
+			if wait > 0.0:
+				get_tree().create_timer(wait).timeout.connect(func(): _toast(" ".join(parts), 8.0))
+			else:
+				_toast(" ".join(parts), 8.0))
 	if game.load_source == "backup" and not game.get_meta("load_note", false):
 		game.set_meta("load_note", true)
 		_later(func(): _toast("Your last save could not be read, so the previous copy was restored.", 6.0))
@@ -129,6 +143,18 @@ func _menu_shots(pages: PackedStringArray) -> void:
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_tap_%s.png" % [n, parts[1]])
+			n += 1
+			continue
+		if parts[0] == "car":
+			# the showroom swap, caught part way through and settled
+			show_car(parts[1])
+			var done_f := 0
+			for k in [6, 14, 24, 50]:
+				while done_f < k:
+					await get_tree().process_frame
+					done_f += 1
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_car_%s_f%02d.png" % [n, parts[1], k])
 			n += 1
 			continue
 		if parts[0] == "event":
@@ -259,10 +285,18 @@ func show_car(id: String) -> void:
 	if id == show_id or id == "":
 		return
 	show_id = id
+	# the swap is a slide across the showroom floor: the car on show glides out to one side as the
+	# next glides in from the other and settles, all while the turntable keeps turning
+	var side := _slide_dir()
 	for c in turntable.get_children():
-		# the outgoing car sinks through the floor
+		if c.has_meta("leaving"):
+			continue
+		c.set_meta("leaving", true)
+		var from: Vector3 = c.position
 		var out := c.create_tween()
-		out.tween_property(c, "position:y", -1.6, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		out.tween_method(func(k: float):
+			if is_instance_valid(c):
+				c.position = from.lerp(turntable.to_local(turntable.global_position - side * 11.0), k), 0.0, 1.0, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		out.tween_callback(c.queue_free)
 	var base: Dictionary = game.base(id)
 	var scn: PackedScene = load("res://assets/cars/" + base.file)
@@ -273,11 +307,21 @@ func show_car(id: String) -> void:
 		CarPaint.repaint(inst, id, game.paint(id))
 	show_inst = inst
 	_frame_cam(base.dims.length)
-	inst.scale = Vector3.ONE * 0.96
-	inst.position.y = 0.5
-	var tw := inst.create_tween().set_parallel(true)
-	tw.tween_property(inst, "position:y", 0.0, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(0.12)
-	tw.tween_property(inst, "scale", Vector3.ONE, 0.5).set_trans(UI.TRANS).set_ease(UI.EASE).set_delay(0.12)
+	inst.position = turntable.to_local(turntable.global_position + side * 11.0)
+	var tw := inst.create_tween()
+	tw.tween_method(func(k: float):
+		if is_instance_valid(inst):
+			inst.position = turntable.to_local(turntable.global_position + side * 11.0 * (1.0 - k)), 0.0, 1.0, 0.55).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT).set_delay(0.1)
+	tw.tween_callback(func():
+		if is_instance_valid(inst):
+			inst.position = Vector3.ZERO)
+
+
+## Flat direction to the camera's right: the way the next car comes in from.
+func _slide_dir() -> Vector3:
+	var r: Vector3 = cam.global_basis.x if cam else Vector3.RIGHT
+	r.y = 0.0
+	return r.normalized() if r.length() > 0.01 else Vector3.RIGHT
 
 
 func _fix_mats(n: Node) -> void:
@@ -812,10 +856,8 @@ func _event_card(e: Dictionary) -> Control:
 	var tr: Dictionary = game.tracks[e.tracks[0]]
 	var where: String = tr.name if e.tracks.size() == 1 else "%d circuits" % e.tracks.size()
 	var wx := ""
-	if e.type == "champ":
-		wx = ", rain in round 3"
-	elif game.event_weather(e) == "wet":
-		wx = ", in the rain"
+	if e.tracks.size() == 1:
+		wx = "  ·  " + Variants.conditions(game.event_variant(e))
 	v.add_child(UI.label("%s, %d laps%s" % [where, e.laps, wx], 14, UI.MUTED))
 	var bot := UI.hbox()
 	bot.add_child(UI.money(e.reward, 20, UI.GOLD))
@@ -853,7 +895,7 @@ func _event_modal(e: Dictionary) -> void:
 		if e.tracks.size() > 1:
 			h.add_child(UI.label("R%d" % (i + 1), 15, UI.MUTED, UI.display(700)))
 		h.add_child(UI.label(t.name, 17, UI.TEXT, UI.body(600)))
-		h.add_child(UI.label("%.1f km%s" % [t.length / 1000.0, ", at night" if t.night else ""], 14, UI.MUTED))
+		h.add_child(UI.label("%.1f km  ·  %s" % [t.length / 1000.0, Variants.conditions(game.event_variant(e, i))], 14, UI.MUTED))
 		v.add_child(h)
 	if e.type == "champ" and game.save.champ.has(e.id):
 		var cs: Dictionary = game.save.champ[e.id]
@@ -1509,7 +1551,7 @@ func _page_daily() -> void:
 		var h := UI.hbox(12)
 		var dv := UI.vbox(2)
 		dv.add_child(UI.label(d.name, 22, UI.TEXT, UI.display(700)))
-		dv.add_child(UI.label(game.tracks[d.track].name + (", in the rain" if d.get("weather", "dry") == "wet" else ""), 14, UI.MUTED))
+		dv.add_child(UI.label(game.tracks[d.track].name + "  ·  " + Variants.conditions(d.variant), 14, UI.MUTED))
 		var dl := UI.label(d.desc, 14, UI.MUTED)
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		dl.custom_minimum_size = Vector2(300, 0)

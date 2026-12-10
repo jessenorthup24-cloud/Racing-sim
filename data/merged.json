@@ -1,0 +1,137 @@
+{
+ "RaceCar_103": {
+  "into": "RaceCar_102",
+  "name": "Strada Zephyr S1600",
+  "price": 320000
+ },
+ "RaceCar_081": {
+  "into": "RaceCar_080",
+  "name": "Stallion Monarch GT3",
+  "price": 875000
+ },
+ "RaceCar_052": {
+  "into": "RaceCar_051",
+  "name": "Valkor Apex Group C",
+  "price": 2970000
+ },
+ "RaceCar_029": {
+  "into": "RaceCar_028",
+  "name": "Stallion Kaze GT3",
+  "price": 840000
+ },
+ "RaceCar_008": {
+  "into": "RaceCar_007",
+  "name": "Ridgeline Solstice Trophy Truck",
+  "price": 147000
+ },
+ "RaceCar_009": {
+  "into": "RaceCar_007",
+  "name": "Ridgeline Meridian Trophy Truck",
+  "price": 107000
+ },
+ "Car_266": {
+  "into": "RaceCar_109",
+  "name": "Moreau Ranger",
+  "price": 28000
+ },
+ "Car_213": {
+  "into": "RaceCar_086",
+  "name": "Ashby Pyro Sport",
+  "price": 142000
+ },
+ "Car_212": {
+  "into": "RaceCar_084",
+  "name": "Kaizen Mesa Type R",
+  "price": 128000
+ },
+ "Car_162": {
+  "into": "Car_178",
+  "name": "Crestline Helix S",
+  "price": 57000
+ },
+ "Car_116": {
+  "into": "Car_117",
+  "name": "Crestline Raijin LX",
+  "price": 59000
+ },
+ "Car_113": {
+  "into": "Car_114",
+  "name": "Crestline Mesa GT",
+  "price": 58000
+ },
+ "Car_112": {
+  "into": "RaceCar_053",
+  "name": "Raiden Flare Type R",
+  "price": 320000
+ },
+ "Car_194": {
+  "into": "Car_195",
+  "name": "Kaizen Astra RS",
+  "price": 164000
+ },
+ "Car_144": {
+  "into": "RaceCar_063",
+  "name": "Raiden Ranger Spec-V",
+  "price": 125000
+ },
+ "Car_121": {
+  "into": "Car_122",
+  "name": "Ashby Meridian LX",
+  "price": 237000
+ },
+ "Car_145": {
+  "into": "RaceCar_065",
+  "name": "Kaizen Inferno GTi",
+  "price": 79000
+ },
+ "Car_165": {
+  "into": "Car_164",
+  "name": "Stallion Cobalt 6.4",
+  "price": 114000
+ },
+ "Car_083": {
+  "into": "RaceCar_040",
+  "name": "Aurelia Sierra S",
+  "price": 440000
+ },
+ "RaceCar_036": {
+  "into": "RaceCar_046",
+  "name": "Vespera Mirage LM",
+  "price": 1560000
+ },
+ "Car_227": {
+  "into": "RaceCar_095",
+  "name": "Hoshi Maverick Spec-V",
+  "price": 202000
+ },
+ "Car_229": {
+  "into": "Car_226",
+  "name": "Kaizen Aero Turbo",
+  "price": 102000
+ },
+ "Car_196": {
+  "into": "Car_191",
+  "name": "Aurelia Strata Evo",
+  "price": 590000
+ },
+ "Car_064": {
+  "into": "Car_172",
+  "name": "Ashby Talon Superleggera",
+  "price": 505000
+ },
+ "Car_200": {
+  "into": "Car_089",
+  "name": "Hoshi Arc GT",
+  "price": 46500
+ },
+ "RaceCar_066": {
+  "into": "RaceCar_044",
+  "name": "Ashby Blaze GT3 Evo",
+  "price": 820000
+ },
+ "Car_242": {
+  "into": "Car_238",
+  "name": "Rodworks Sirocco S",
+  "price": 64000
+ }
+}

@@ -4,6 +4,9 @@ extends RefCounted
 
 const AIR := 1.225
 const G := 9.81
+## Extra tyre grip on every car for a more forgiving, arcade feel (build 12). Each car keeps its
+## own grip relative to the others; the AI and the racing line plan with the same figure.
+const ARCADE_GRIP := 1.08
 
 const CLASSES := [
 	{"id": "D", "min": 0, "max": 399, "color": Color("7fd4a8")},

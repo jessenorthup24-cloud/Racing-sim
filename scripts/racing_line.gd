@@ -67,8 +67,8 @@ func build(t, car, mode: String, night: bool) -> void:
 	mat.shader.code = SHADER
 	var sp: Dictionary = car.spec
 	mat.set_shader_parameter("track_len", t.length)
-	mat.set_shader_parameter("grip", sp.tire_mu * 9.81 * 0.9)
-	mat.set_shader_parameter("aero", sp.tire_mu * 0.5 * 1.225 * sp.cl_a / sp.mass * 0.9)
+	mat.set_shader_parameter("grip", sp.tire_mu * AI.Perf.ARCADE_GRIP * 9.81 * 0.9)
+	mat.set_shader_parameter("aero", sp.tire_mu * AI.Perf.ARCADE_GRIP * 0.5 * 1.225 * sp.cl_a / sp.mass * 0.9)
 	mat.set_shader_parameter("only_braking", 1.0 if mode == "braking" else 0.0)
 	mat.set_shader_parameter("night", 1.0 if night else 0.0)
 	var n: int = t.n

@@ -1,4 +1,5 @@
 extends RefCounted
+const Perf = preload("res://scripts/perf.gd")
 ## Drives a car round the racing line with a per-car speed profile built from that car's grip,
 ## power and downforce. Handles traffic: follows, picks a side to overtake, holds its line
 ## side by side, defends into braking zones, and recovers from spins.
@@ -56,7 +57,7 @@ func build_profile() -> void:
 	var n: int = track.n
 	var sp: Dictionary = car.spec
 	var m: float = sp.mass
-	var mu: float = sp.tire_mu * (0.86 + 0.13 * skill)
+	var mu: float = sp.tire_mu * Perf.ARCADE_GRIP * (0.86 + 0.13 * skill)
 	var cl: float = 0.5 * AIR * sp.cl_a / m
 	var cd: float = 0.5 * AIR * sp.cd_a / m
 	var p: float = sp.power_kw * 1000.0 * 0.85
@@ -123,6 +124,17 @@ var _cars: Array = []
 var react := 0.3          # start reaction time
 var pressure := 0.0       # 0..1, someone right behind
 var side_by_side := 0.0   # >0 we hold the inside of the next bend, <0 the outside
+# racecraft (build 12): each driver has a line of their own that wanders a little, attacks with a
+# late dive on the inside, and makes one defensive move per corner. Fair: no catch-up speed,
+# no moving over on a car that is already alongside.
+var wander := 0.0         # own line: metres off the racing line, drifts slowly
+var wander_to := 0.0
+var wander_t := 0.0
+var attack_t := 0.0       # committed to a move up the inside: hold that line, don't defend
+var defend_used := false  # one defensive move per approach
+var defend_t := 0.0
+var hp_prev := 0.0
+var sat_t := 0.0          # how long the steering has been at the grip limit
 var _prog_s := 0.0
 var _prog_t := 0.0
 
@@ -151,6 +163,9 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		_decide(cars)
 	pressure = move_toward(pressure, 0.0, dt * 0.5)
 	side_by_side = 0.0
+	# cars alongside: the racing line may swing across the road, but we never swing into a car
+	var wall_r := INF
+	var wall_l := -INF
 	var bend := 0.0
 	for k in range(6, 34, 4):
 		bend += track.curv[track.idx(idx + k)]
@@ -166,16 +181,39 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 			# wheel to wheel into a bend: the inside car has the corner
 			var inside := signf(-dlat) == signf(bend)
 			side_by_side = 1.0 if inside else -1.0
-		if ds > 0.0 and ds < 30.0 and absf(dlat) < 2.3:
+		if ds > 0.0 and ds < 30.0 and (absf(dlat) < 2.3 or (ds < 14.0 and absf(dlat) < 3.0 and absf(bend) > 0.05)):
 			# car ahead in our path: hold a gap that shrinks with speed difference
 			var ov: float = o.speed
-			var want := ov + (ds - 5.5 - maxf(v, 0.0) * 0.22) * 0.8
+			var want := ov + (ds - 5.5 - maxf(v, 0.0) * 0.22 - 4.0 * hp_prev) * 0.8
 			follow_v = minf(follow_v, maxf(want, 0.0))
+		if ds > -5.5 and ds < 7.0 and absf(dlat) < 5.0:
+			if dlat > 0.0:
+				wall_r = minf(wall_r, olat - 2.3)
+			else:
+				wall_l = maxf(wall_l, olat + 2.3)
 		if absf(ds) < 6.5 and absf(dlat) < 2.9:
 			# alongside: lean away so we do not lean on them
 			var push := (2.9 - absf(dlat)) * (-signf(dlat) if dlat != 0.0 else 1.0)
 			lat_off += push * dt * 2.5
+	# hairpins: single file on the racing line, no room for two abreast
+	var hp := 0.0
+	for k in range(0, 24, 3):
+		hp = maxf(hp, absf(track.curv[track.idx(idx + k)]))
+	hp = clampf((hp - 0.05) / 0.05, 0.0, 1.0)
+	if hp > 0.0:
+		lat_off = move_toward(lat_off, 0.0, dt * 2.5 * hp)
 	lat_off = clampf(lat_off, -4.5, 4.5)
+	# own line: a driver doesn't trace the ideal line to the centimetre
+	wander_t -= dt
+	if wander_t <= 0.0:
+		wander_t = rng.randf_range(2.5, 6.0)
+		var w := 0.3 + 0.8 * (1.0 - skill) + 0.35 * clampf(aggression, 0.0, 1.0)
+		wander_to = rng.randf_range(-w, w)
+	wander = move_toward(wander, wander_to, dt * 0.35)
+	attack_t = maxf(0.0, attack_t - dt)
+	defend_t = maxf(0.0, defend_t - dt)
+	if defend_t <= 0.0 and absf(bend) < 0.03:
+		defend_used = false
 	if car.pit_cap >= 0.0:
 		# pit lane: keep to the right-hand edge, out of the way
 		lat_off = move_toward(lat_off, track.half[idx] - 2.2 - track.line[idx], dt * 3.0)
@@ -186,7 +224,17 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	lat_cmd = move_toward(lat_cmd, lat_off, dt * 2.4)
 	# in very tight hairpins keep a car's width off the inside kerb so long cars do not clip it
 	var margin := 1.3 + 1.3 * clampf((absf(track.curv[ti]) - 0.04) / 0.05, 0.0, 1.0)
-	var off := clampf(track.line[ti] + lat_cmd, -half + margin, half - margin)
+	# own line on the straights only: through a bend the car holds the racing line
+	var calm := clampf(1.0 - absf(bend) * 8.0, 0.0, 1.0)
+	var off := clampf(track.line[ti] + lat_cmd + wander * calm, -half + margin, half - margin)
+	if wall_l > -INF or wall_r < INF:
+		if wall_l > wall_r:
+			off = (wall_l + wall_r) * 0.5
+		else:
+			var lo := maxf(wall_l, minf(lat, off))
+			var hi := minf(wall_r, maxf(lat, off))
+			off = (lo + hi) * 0.5 if lo > hi else clampf(off, lo, hi)
+		off = clampf(off, -half + margin * 0.6, half - margin * 0.6)
 	var tgt: Vector3 = track.pts[ti] + track.right[ti] * off
 	var local: Vector3 = car.global_transform.affine_inverse() * tgt
 	var alpha := atan2(local.x, -local.z)
@@ -195,9 +243,14 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	var lock := deg_to_rad(car.spec.steer_lock)
 	# never ask for more angle than the front tyres can use at this speed
 	var spd := maxf(absf(v), 4.0)
-	var a_lat: float = car.spec.tire_mu * G * (1.0 + 0.5 * AIR * car.spec.cl_a * spd * spd / (car.mass * G))
+	var a_lat: float = car.spec.tire_mu * Perf.ARCADE_GRIP * G * (1.0 + 0.5 * AIR * car.spec.cl_a * spd * spd / (car.mass * G))
 	var peak := deg_to_rad(9.0 if not car.spec.race else 6.5)
 	var lim := clampf(atan(wb * a_lat / (spd * spd)) + peak * 0.25, deg_to_rad(2.5), lock)
+	# asking for more lock than the tyres have: the car is running wide, so lift and scrub speed
+	if absf(delta) > lim and v > 8.0:
+		sat_t = minf(sat_t + dt * clampf((absf(delta) - lim) / lim, 0.3, 1.0) * 2.0, 1.0)
+	else:
+		sat_t = maxf(sat_t - dt * 1.5, 0.0)
 	delta = clampf(delta, -lim, lim)
 	var steer := clampf(delta / lock, -1.0, 1.0)
 	# catch slides: steer into the yaw
@@ -214,6 +267,10 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	vt *= sqrt(car.tyre_grip())
 	# off the line costs grip
 	vt *= 1.0 - clampf(absf(lat_cmd) - 1.5, 0.0, 4.0) * 0.015
+	# off the line in a hairpin the radius shrinks fast
+	vt *= 1.0 - hp * clampf(absf(lat_cmd), 0.0, 3.0) * 0.05
+	vt *= 1.0 - 0.12 * sat_t
+	hp_prev = hp
 	if mistake_t > 0.0:
 		mistake_t -= dt
 		vt *= mistake
@@ -221,7 +278,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		mistake_t = rng.randf_range(0.6, 1.6)
 		mistake = rng.randf_range(0.82, 0.95) if rng.randf() < 0.7 else rng.randf_range(1.03, 1.07)
 	if side_by_side > 0.0:
-		vt *= 1.0 + 0.025 * aggression     # commit: brake a touch later on the inside
+		vt *= 1.0 + 0.025 * clampf(aggression, 0.0, 1.0)   # alongside on the inside: brake a touch later
 	elif side_by_side < 0.0:
 		vt *= 0.975                         # concede on the outside rather than crash
 	vt = minf(vt, follow_v)
@@ -271,7 +328,9 @@ func _decide(cars: Array) -> void:
 			if absf(olat - lat) < 3.2:
 				best_ds = ds
 				target = o
-	if target != null and car.speed > target.speed - 1.5 + (1.0 - aggression) * 3.0:
+	# hairpins and chicanes are single file: queue through them and try again after
+	var tight_zone := target != null and (_tight(idx + 6) or _tight(idx + int(best_ds / track.step)))
+	if target != null and not tight_zone and car.speed > target.speed - 2.5 + (1.0 - aggression) * 3.0:
 		var ti: int = track.idx(idx + int(best_ds / track.step))
 		var half: float = track.half[ti]
 		var olat: float = track.lateral(target.global_position, ti)
@@ -291,21 +350,51 @@ func _decide(cars: Array) -> void:
 			var want := olat + side * 2.9 - line_here
 			lat_off = clampf(want, -half + 1.3 - line_here, half - 1.3 - line_here)
 			blocked = 0.0
+			# a braking zone just ahead and we're on the inside of it: commit to the dive
+			var v_now: float = car.speed
+			# hold the inside line into it rather than drifting back to the racing line
+			var v_bend := profile[track.idx(idx + int(45.0 / track.step))]
+			if race_t > 20.0 and room >= 3.0 and side == pref and best_ds < 22.0 and v_bend < v_now * 0.85 and rng.randf() < 0.35 + 0.6 * aggression:
+				attack_t = 2.2
 		else:
 			blocked += 0.25
-	else:
-		lat_off = move_toward(lat_off, 0.0, 0.25 * (1.2 + aggression))
-	# defend: if someone is right behind going into a braking zone, cover the inside once
+	elif attack_t <= 0.0:
+		# back towards its own line, without snapping onto it
+		lat_off = move_toward(lat_off, 0.0, 0.25 * (0.5 + 0.5 * (1.0 - aggression)))
+	# defend: one move per corner. Into a braking zone, cover the inside; on a straight, move to
+	# the side the car behind has pulled out to, but never once it is already alongside.
+	if defend_used or attack_t > 0.0 or target != null or _tight(idx + 8):
+		return
+	var threat = null
+	var t_ds := -INF
 	for o in cars:
 		if o == car or o.ghost > 0.0:
 			continue
 		var ds := _gap(o)
-		if ds < 0.0 and ds > -12.0 and rng.randf() < 0.15 * aggression:
-			var c2 := 0.0
-			for k in range(6, 30, 4):
-				c2 += track.curv[track.idx(idx + k)]
-			if absf(c2) > 0.08:
-				lat_off = clampf(lat_off + signf(c2) * 1.2, -3.0, 3.0)
+		if ds < -6.0 and ds > -16.0 and ds > t_ds:
+			threat = o
+			t_ds = ds
+	# only a car that is coming at us, and not one about to run into the back of us
+	if threat == null or threat.speed < car.speed - 2.0 or threat.speed > car.speed + 6.0:
+		return
+	if rng.randf() > 0.25 + 0.6 * clampf(aggression, 0.0, 1.0):
+		return
+	var c2 := 0.0
+	for k in range(8, 40, 4):
+		c2 += track.curv[track.idx(idx + k)]
+	var here: float = track.line[idx]
+	var hw: float = track.half[idx] - 1.6
+	if absf(c2) > 0.08:
+		# cover the inside of the coming bend
+		lat_off = clampf(lat_off + signf(c2) * 2.0, -hw - here, hw - here)
+	else:
+		var tl: float = track.lateral(threat.global_position, track.idx(idx + int(t_ds / track.step)))
+		var dl: float = tl - lat
+		if absf(dl) < 1.2:
+			return
+		lat_off = clampf(lat_off + signf(dl) * 1.4, -hw - here, hw - here)
+	defend_used = true
+	defend_t = 4.0
 
 
 func _recover(dt: float, v: float) -> void:

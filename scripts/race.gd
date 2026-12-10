@@ -60,6 +60,7 @@ var autopilot := false
 var _traj: FileAccess   # set by tools: the AI drives the player's car
 var rline: Node3D
 var grid_pos := 1
+var passes := 0   # on-track position changes (test log)
 var _order: Array = []
 var ghost: Node3D
 var wet := false
@@ -115,6 +116,7 @@ func _ready() -> void:
 	var relay := preload("res://scripts/input_relay.gd").new()
 	add_child(relay)
 	relay.got.connect(_always_input)
+	add_child(preload("res://scripts/touch_scroll.gd").new())
 	_show_loading()
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -346,7 +348,10 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	else:
 		var ai := AI.new()
 		ai.name = driver
-		ai.setup(c, track, skill, aggr, hash(driver + str(cars.size())))
+		# the AI level setting also sets how hard they race: Easy drivers give way, Pro ones fight
+		var lvl := clampi(int(game.setting("difficulty")), 0, 3) if game else 1
+		var aggr_eff := clampf(aggr * [0.7, 1.0, 1.15, 1.3][lvl], 0.1, 1.2)
+		ai.setup(c, track, skill, aggr_eff, hash(driver + str(cars.size())))
 		ais[c] = ai
 	_add_smoke(c)
 	if wet:
@@ -872,6 +877,8 @@ func _positions() -> void:
 		var st: Dictionary = state[order[i]]
 		var old: int = st.get("pos", i + 1)
 		st.pos = i + 1
+		if old > i + 1 and phase == "racing" and race_time > 8.0:
+			passes += 1   # places gained on track by anyone, for the test log
 		if order[i] == player and old != i + 1 and phase == "racing" and race_time > 3.0:
 			get_node("/root/Sfx").ui("racing", "position_up" if i + 1 < old else "position_down", -12.0)
 			hud.position_changed(i + 1 < old)
@@ -1092,6 +1099,7 @@ func _show_results() -> void:
 		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress, "grid": grid_pos,
 		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0}
 	if OS.get_environment("APEX_TEST") != "":
+		print("PASSES %d" % passes)
 		for r in rows:
 			print("RESULT P%d %-14s %-32s time %s best %s" % [r.pos, r.name, r.car, GameS.fmt_time(r.time), GameS.fmt_time(r.best)])
 		print("PLAYER contacts ", contacts, " damage ", player.damage)

@@ -383,13 +383,15 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	# --- tyres (substeps)
 	var sub := substeps
 	var h := dt / sub
-	var mu: float = spec.tire_mu * tyre_grip()
+	var mu: float = spec.tire_mu * tyre_grip() * Perf.ARCADE_GRIP
 	var stiff: float = spec.tire_stiff
 	if wear_on:
 		tyre_wear = minf(1.0, tyre_wear + absf(speed) * dt * wear_per_m + dt * 0.0015 * clampf(slip_max - 1.1, 0.0, 1.5))
 	var k_peak := 0.11 / stiff if not spec.race else 0.085 / stiff
 	var a_peak := deg_to_rad(9.0 if not spec.race else 6.5) / stiff
-	var slide := 0.80 if not spec.race else 0.74
+	# past the peak the tyres keep most of their grip and fall off slowly, so a slide is easy to
+	# hold and to catch (arcade feel, build 12; was 0.80/0.74 over a narrower range)
+	var slide := 0.90 if not spec.race else 0.86
 	slip_max = 0.0
 	skid = 0.0
 	for w in wheels:
@@ -420,13 +422,17 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		for s in sub:
 			var kap = (w.omega * w.radius - vx) / denom
 			var sx = kap / k_peak
-			var s_tot := sqrt(sx * sx + sy * sy)
+			# combined slip on a squarer curve than a circle: braking or driving costs less cornering
+			# grip, so the car still turns while braking (arcade feel, build 12)
+			var ax := absf(sx)
+			var ay := absf(sy)
+			var s_tot := pow(ax * ax * ax + ay * ay * ay, 1.0 / 3.0)
 			var fn := 0.0
 			if s_tot > 1e-5:
 				if s_tot < 1.0:
 					fn = sin(s_tot * PI * 0.5)
 				else:
-					fn = 1.0 - (1.0 - slide) * smoothstep(1.0, 3.0, s_tot)
+					fn = 1.0 - (1.0 - slide) * smoothstep(1.0, 4.0, s_tot)
 				fn = fn * fmax / s_tot
 			var fx = fn * sx
 			var fy := -fn * sy
@@ -447,8 +453,11 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		w.fx = fx_acc / sub
 		w.fy = fy_acc / sub
 		w.alpha = atan(tan_a)
-		var force = fdir * w.fx + rdir * w.fy
-		st.apply_force(force, w.hit - xf.origin)
+		# anti-dive and anti-squat: the suspension geometry takes part of the braking and driving
+		# pitch, so hard braking doesn't lift the rear wheels off the road (build 12)
+		var lift: float = maxf(0.0, (com_g - w.hit).dot(up)) * 0.3
+		st.apply_force(fdir * w.fx, w.hit + up * lift - xf.origin)
+		st.apply_force(rdir * w.fy, w.hit - xf.origin)
 		var sl: float = maxf(absf(w.kappa) / k_peak, absf(tan_a) / tan(a_peak))
 		slip_max = maxf(slip_max, sl)
 		if sl > 1.15 and speed_abs > 3.0:
@@ -461,6 +470,17 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		var err := yaw - expected
 		if absf(err) > 0.25:
 			st.apply_torque(-up * err * mass * 0.9)
+
+	# recovery aid, always on: once the car is clearly sliding sideways and the nose keeps
+	# rotating faster than the steering asks, ease the spin so a slide can be caught
+	if not stability_on and grounded >= 3 and speed > 8.0:
+		var beta := atan2(lv.dot(right), absf(speed))
+		if absf(beta) > deg_to_rad(7.0):
+			var yaw2 := av.dot(up)
+			var expected2 := speed * tan(steer_angle) / maxf(wheelbase, 1.0)
+			var err2 := yaw2 - expected2
+			if absf(err2) > 0.3:
+				st.apply_torque(-up * (err2 - signf(err2) * 0.3) * mass * 0.5)
 
 	# g-forces for the HUD and camera
 	var acc := (lv - _prev_vel) / dt
@@ -627,7 +647,12 @@ func _brakes() -> void:
 		if in_handbrake > 0.0 and not w.front:
 			b = maxf(b, in_handbrake * total * 0.9)
 		if abs_on and in_brake > 0.1 and w.contact and speed_abs > 3.0:
-			var lim := -0.13 if not spec.race else -0.10
+			# ABS holds the tyre just under its peak, and further under while it is also turning,
+			# so braking leaves room for steering
+			var kp: float = (0.11 if not spec.race else 0.085) / spec.tire_stiff
+			var ap := tan(deg_to_rad(9.0 if not spec.race else 6.5) / spec.tire_stiff)
+			var sy_w := absf(tan(w.alpha)) / ap
+			var lim := -kp * clampf(1.0 - 0.5 * sy_w, 0.45, 0.95)
 			if w.kappa < lim:
 				w.abs_cut = maxf(0.25, w.abs_cut - 0.25)
 				abs_active = true
@@ -712,7 +737,7 @@ func _update_controls(dt: float) -> void:
 	var target := in_steer
 	if steer_assist and speed_abs > 4.0:
 		# full input asks for roughly the peak-grip steering angle at this speed
-		var a_lat: float = spec.tire_mu * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo
+		var a_lat: float = spec.tire_mu * Perf.ARCADE_GRIP * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo
 		var geo := atan(wheelbase * a_lat / (speed_abs * speed_abs))
 		var peak := deg_to_rad(9.0 if not spec.race else 6.5)
 		var lim_a := clampf(geo + peak * assist_peak, deg_to_rad(3.0), lock)
