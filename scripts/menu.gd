@@ -1055,7 +1055,7 @@ func _page_settings() -> void:
 	v.add_child(UI.rule())
 	var ota := get_node_or_null("/root/Ota")
 	var build: int = ota.installed_build() if ota else 1
-	v.add_child(UI.label("APEXLINE %s  ·  build %d" % [GameS.VERSION, build], 13, UI.MUTED))
+	v.add_child(UI.label("APEXLINE %s  ·  build %d  ·  %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 13, UI.MUTED))
 	var cred := UI.label("Circuit layouts from bacinger/f1-circuits (MIT). Cars: Lowpoly Vehicle Mega Pack. Props: Kenney Racing Kit (CC0), Quaternius Ultimate Nature (CC0). Sound: Vehicle SFX by heyheythere. Fonts: Barlow Condensed and Inter (OFL).", 12, UI.MUTED)
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(cred)

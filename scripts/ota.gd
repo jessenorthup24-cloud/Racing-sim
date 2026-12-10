@@ -11,6 +11,7 @@ var http: HTTPRequest
 var pending_build := 0
 var notes := ""
 var checked := false
+var last_status := "Not checked yet"
 
 
 func installed_build() -> int:
@@ -27,6 +28,10 @@ func installed_build() -> int:
 	return b
 
 
+func _ready() -> void:
+	status.connect(func(t): if t != "": last_status = t)
+
+
 func check() -> void:
 	if checked or OS.has_feature("editor") or DisplayServer.get_name() == "headless":
 		return
@@ -37,13 +42,14 @@ func check() -> void:
 	http.timeout = 20.0
 	add_child(http)
 	http.request_completed.connect(_on_manifest)
+	status.emit("Checking for updates…")
 	if http.request(MANIFEST) != OK:
-		status.emit("")
+		status.emit("Update check failed")
 
 
 func _on_manifest(result: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		status.emit("")
+		status.emit("Update server unreachable")
 		return
 	var m = JSON.parse_string(body.get_string_from_utf8())
 	if not (m is Dictionary):
@@ -75,7 +81,7 @@ func _on_pack(result: int, code: int, _h: PackedStringArray, _b: PackedByteArray
 	var f := FileAccess.open(DIR + "/game.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify({"build": b, "notes": notes}))
 	f.close()
-	status.emit("Update ready")
+	status.emit("Update %d ready: reopen the app" % b)
 	update_ready.emit(b, notes)
 
 

@@ -30,9 +30,15 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 ## Over-the-air updates
 The app checks `https://github.com/jessenorthup24-cloud/racing-sim-updates/releases/latest/download/manifest.json`
 on launch. Manifest: `{"build": N, "pck": "<url of game.pck>", "notes": "...", "min_apk": 1}`.
-Make the pack with `godot --headless --path . --export-pack Android build/game.pck`, bump
-`data/build.json`, attach both to a release in that public repo. The app downloads it in the
-background and applies it on the next launch.
+Updates are patch packs holding only the files changed since the installed APK:
+1. Check out the tag of the APK build (`apk-build-2` = APK 0.1.1) and export the base:
+   `godot --headless --path . --export-pack Android base.pck`
+2. Back on the new code, bump `data/build.json`, then
+   `godot --headless --path . --export-patch Android game.pck --patches base.pck`
+3. Make a release `build-N` in jessenorthup24-cloud/racing-sim-updates with `game.pck` and
+   `manifest.json` (`min_apk` = the APK build the patch was made against).
+The app downloads it in the background and applies it on the next launch. `boot.gd` is not
+updatable this way; a new APK (new base tag) is needed for engine, permission or boot changes.
 
 ## Testing
 `APEX_SCENE=res://scenes/race.tscn APEX_TEST=1 APEX_TRACK=riviera APEX_LAPS=2 APEX_FIELD=7 godot --headless --path . --fixed-fps 60`

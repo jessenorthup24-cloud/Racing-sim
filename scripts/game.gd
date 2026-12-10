@@ -4,7 +4,7 @@ extends Node
 
 const Perf = preload("res://scripts/perf.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.1.1"
+const VERSION := "0.1.2"
 
 signal money_changed(value: int)
 signal garage_changed
