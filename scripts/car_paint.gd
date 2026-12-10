@@ -44,3 +44,152 @@ static func apply(n: Node, lights: Array = []) -> Array:
 	for c in n.get_children():
 		apply(c, lights)
 	return lights
+
+
+# ------------------------------------------------------------------ respray
+# Each car's main body colour was found offline (tools: paint_keys.py) as a colour in its texture
+# atlas. A respray swaps texels near that colour for the new paint, keeping their light and shade,
+# and sets the finish on those texels only; trim, glass and lights keep their own look.
+
+const PALETTE := [
+	["Factory", ""], ["Race red", "d81e2a"], ["Signal orange", "f26a1b"], ["Solar yellow", "f2c230"],
+	["Acid green", "7ed321"], ["Racing green", "125c3a"], ["Teal", "138a8a"], ["Sky blue", "3d8bfd"],
+	["Midnight blue", "1b2a5e"], ["Royal purple", "5b2a86"], ["Hot pink", "e8467c"], ["Pearl white", "f2f2f0"],
+	["Silver", "b8bcc2"], ["Gunmetal", "4a4f57"], ["Gloss black", "141518"],
+]
+const FINISHES := [["gloss", "Gloss"], ["metal", "Metallic"], ["matte", "Matte"]]
+
+const SHADER := """shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rough_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform sampler2D metal_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform bool has_metal = false;
+uniform vec4 albedo_mul : source_color = vec4(1.0);
+uniform bool has_rough = false;
+uniform bool key_sat = true;   // coloured body: match the hue family; else a lightness band of greys
+uniform float key_hue = 0.0;
+uniform float key_v = 0.5;
+uniform vec3 paint_hsv = vec3(0.0, 0.0, 0.5);
+uniform float base_metal = 0.15;
+uniform float p_rough = 0.42;
+uniform float p_rough_abs = -1.0;
+uniform float p_metal = 0.15;
+uniform float p_coat = 0.7;
+uniform float p_coat_rough = 0.06;
+vec3 rgb2hsv(vec3 c){
+	vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+	vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+	vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+	float d = q.x - min(q.w, q.y);
+	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-6)), d / (q.x + 1e-6), q.x);
+}
+vec3 hsv2rgb(vec3 c){
+	vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+	return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+void fragment(){
+	vec3 lin = texture(albedo_tex, UV).rgb * albedo_mul.rgb;
+	vec3 srgb = pow(max(lin, vec3(0.0)), vec3(1.0 / 2.2));
+	vec3 h = rgb2hsv(srgb);
+	float m;
+	if (key_sat) {
+		float hd = abs(fract(h.x - key_hue + 0.5) - 0.5);
+		m = (1.0 - smoothstep(0.035, 0.07, hd)) * smoothstep(0.16, 0.28, h.y) * smoothstep(0.04, 0.1, h.z);
+	} else {
+		m = (1.0 - smoothstep(0.1, 0.18, h.y)) * (1.0 - smoothstep(0.09, 0.15, abs(h.z - key_v)));
+	}
+	// new colour keeps the texel's light and shade relative to the paint's own lightness
+	float v = clamp(paint_hsv.z * h.z / max(key_v, 0.03), 0.0, 1.0);
+	vec3 painted = pow(hsv2rgb(vec3(paint_hsv.x, paint_hsv.y, v)), vec3(2.2));
+	ALBEDO = mix(lin, painted, m);
+	float r = has_rough ? texture(rough_tex, UV).g : 0.5;
+	float base_r = has_rough ? r * 0.42 : 0.2;
+	float pr = p_rough_abs >= 0.0 ? p_rough_abs : (has_rough ? r * p_rough : 0.2 * p_rough / 0.42);
+	ROUGHNESS = mix(base_r, pr, m);
+	float bm = has_metal ? base_metal * texture(metal_tex, UV).b : base_metal;
+	METALLIC = mix(bm, p_metal, m);
+	SPECULAR = 0.6;
+	CLEARCOAT = mix(0.7, p_coat, m);
+	CLEARCOAT_ROUGHNESS = mix(0.06, p_coat_rough, m);
+}"""
+
+static var _keys := {}
+static var _shader: Shader
+
+
+static func keys() -> Dictionary:
+	if _keys.is_empty() and FileAccess.file_exists("res://data/paint_keys.json"):
+		var d = JSON.parse_string(FileAccess.get_file_as_string("res://data/paint_keys.json"))
+		if d is Dictionary:
+			_keys = d
+	return _keys
+
+
+static func can_paint(car_id: String) -> bool:
+	return keys().has(car_id)
+
+
+static func colour_name(hex: String) -> String:
+	for p in PALETTE:
+		if p[1] == hex:
+			return p[0]
+	return "Custom"
+
+
+## Respray a car model. paint = {"c": "rrggbb" or "" for the factory colour, "f": gloss/metal/matte}.
+static func repaint(n: Node, car_id: String, paint: Dictionary) -> void:
+	var k: Dictionary = keys().get(car_id, {})
+	var hex := str(paint.get("c", ""))
+	var fin := str(paint.get("f", "gloss"))
+	if k.is_empty() or (hex == "" and fin == "gloss"):
+		return
+	_repaint(n, k, hex, fin)
+
+
+static func _repaint(n: Node, k: Dictionary, hex: String, fin: String) -> void:
+	if n is MeshInstance3D and String(n.name).begins_with("Body"):
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var orig := mi.mesh.surface_get_material(i)
+			if orig == null or String(orig.resource_name) != str(k.mat):
+				continue
+			var cur := mi.get_surface_override_material(i)
+			var sm: StandardMaterial3D = cur as StandardMaterial3D if cur is StandardMaterial3D else orig as StandardMaterial3D
+			if sm == null:
+				continue
+			if _shader == null:
+				_shader = Shader.new()
+				_shader.code = SHADER
+			var m := ShaderMaterial.new()
+			m.shader = _shader
+			var key: Array = k.key
+			var key_c := Color(key[0], key[1], key[2])
+			m.set_shader_parameter("albedo_tex", sm.albedo_texture)
+			m.set_shader_parameter("albedo_mul", sm.albedo_color)
+			m.set_shader_parameter("has_rough", sm.roughness_texture != null)
+			if sm.roughness_texture:
+				m.set_shader_parameter("rough_tex", sm.roughness_texture)
+			m.set_shader_parameter("key_sat", bool(k.get("sat", true)))
+			m.set_shader_parameter("key_hue", float(k.get("hue", key_c.h)))
+			m.set_shader_parameter("key_v", float(k.get("v", key_c.v)))
+			var pc := Color(hex) if hex != "" else key_c
+			m.set_shader_parameter("paint_hsv", Vector3(pc.h, pc.s, pc.v))
+			m.set_shader_parameter("base_metal", 0.15 if sm.metallic_texture == null else sm.metallic)
+			m.set_shader_parameter("has_metal", sm.metallic_texture != null)
+			if sm.metallic_texture:
+				m.set_shader_parameter("metal_tex", sm.metallic_texture)
+			match fin:
+				"metal":
+					m.set_shader_parameter("p_rough", 0.5)
+					m.set_shader_parameter("p_metal", 0.5)
+					m.set_shader_parameter("p_coat", 0.9)
+					m.set_shader_parameter("p_coat_rough", 0.04)
+				"matte":
+					m.set_shader_parameter("p_rough_abs", 0.78)
+					m.set_shader_parameter("p_metal", 0.0)
+					m.set_shader_parameter("p_coat", 0.0)
+					m.set_shader_parameter("p_coat_rough", 0.6)
+			mi.set_surface_override_material(i, m)
+	for c in n.get_children():
+		_repaint(c, k, hex, fin)

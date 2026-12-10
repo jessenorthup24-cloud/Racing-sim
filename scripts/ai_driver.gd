@@ -155,7 +155,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	for k in range(6, 34, 4):
 		bend += track.curv[track.idx(idx + k)]
 	for o in cars:
-		if o == car:
+		if o == car or o.ghost > 0.0 or car.ghost > 0.0:
 			continue
 		var ds := _gap(o)
 		var olat: float = track.lateral(o.global_position, track.idx(idx + int(ds / track.step)))
@@ -176,12 +176,17 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 			var push := (2.9 - absf(dlat)) * (-signf(dlat) if dlat != 0.0 else 1.0)
 			lat_off += push * dt * 2.5
 	lat_off = clampf(lat_off, -4.5, 4.5)
+	if car.pit_cap >= 0.0:
+		# pit lane: keep to the right-hand edge, out of the way
+		lat_off = move_toward(lat_off, track.half[idx] - 2.2 - track.line[idx], dt * 3.0)
 	# -------- steering: pure pursuit on the (offset) racing line
 	var look := clampf(6.0 + absf(v) * 0.42, 8.0, 40.0)
 	var ti: int = track.idx(idx + int(look / track.step))
 	var half: float = track.half[ti]
 	lat_cmd = move_toward(lat_cmd, lat_off, dt * 2.4)
-	var off := clampf(track.line[ti] + lat_cmd, -half + 1.3, half - 1.3)
+	# in very tight hairpins keep a car's width off the inside kerb so long cars do not clip it
+	var margin := 1.3 + 1.3 * clampf((absf(track.curv[ti]) - 0.04) / 0.05, 0.0, 1.0)
+	var off := clampf(track.line[ti] + lat_cmd, -half + margin, half - margin)
 	var tgt: Vector3 = track.pts[ti] + track.right[ti] * off
 	var local: Vector3 = car.global_transform.affine_inverse() * tgt
 	var alpha := atan2(local.x, -local.z)
@@ -205,6 +210,8 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	var ahead := int(clampf(v * 0.12, 1.0, 8.0) / track.step) + 1
 	var vt := profile[track.idx(idx + ahead)]
 	vt *= (0.9 + 0.1 * skill) * boost
+	# worn tyres: corner speed goes with the square root of grip
+	vt *= sqrt(car.tyre_grip())
 	# off the line costs grip
 	vt *= 1.0 - clampf(absf(lat_cmd) - 1.5, 0.0, 4.0) * 0.015
 	if mistake_t > 0.0:
@@ -218,6 +225,8 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	elif side_by_side < 0.0:
 		vt *= 0.975                         # concede on the outside rather than crash
 	vt = minf(vt, follow_v)
+	if car.pit_cap >= 0.0:
+		vt = minf(vt, car.pit_cap)
 	var err := vt - v
 	var thr := 0.0
 	var brk := 0.0
@@ -254,7 +263,7 @@ func _decide(cars: Array) -> void:
 	var best_ds := INF
 	var target = null
 	for o in cars:
-		if o == car:
+		if o == car or o.ghost > 0.0:
 			continue
 		var ds := _gap(o)
 		if ds > 0.0 and ds < 40.0 and ds < best_ds:
@@ -288,7 +297,7 @@ func _decide(cars: Array) -> void:
 		lat_off = move_toward(lat_off, 0.0, 0.25 * (1.2 + aggression))
 	# defend: if someone is right behind going into a braking zone, cover the inside once
 	for o in cars:
-		if o == car:
+		if o == car or o.ghost > 0.0:
 			continue
 		var ds := _gap(o)
 		if ds < 0.0 and ds > -12.0 and rng.randf() < 0.15 * aggression:
@@ -300,6 +309,13 @@ func _decide(cars: Array) -> void:
 
 
 func _recover(dt: float, v: float) -> void:
+	if car.pit_cap >= 0.0:
+		# slow or stopped on purpose in the pits
+		stuck = 0.0
+		_prog_t = 0.0
+		_prog_s = s
+		car.force_reverse = false
+		return
 	var up: Vector3 = car.global_transform.basis.y
 	if up.y < 0.35:
 		flip_t += dt
@@ -335,16 +351,38 @@ func _recover(dt: float, v: float) -> void:
 		_prog_s = s
 
 
+func _tight(j: int) -> bool:
+	for k in range(-3, 9):
+		if absf(track.curv[track.idx(j + k)]) > 0.045:
+			return true
+	return false
+
+
+var _resp_t := -100.0
+var _resp_s := -1000.0
+
+
 func respawn(clear_ahead := false) -> void:
+	# put back at the same spot again soon after: something there keeps catching it, so go past it
+	var ds := absf(fposmod(s - _resp_s + track.length * 0.5, track.length) - track.length * 0.5)
+	if race_t - _resp_t < 25.0 and ds < 60.0:
+		clear_ahead = true
+	_resp_t = race_t
+	_resp_s = s
 	var i: int = track.idx(idx - 4)
 	var lat_p: float = track.line[i]
+	# never put a car down inside a hairpin: from a standstill it cannot make the turn
+	if _tight(i):
+		clear_ahead = true
 	if clear_ahead:
-		# first spot past the trouble with no car within 8 m
+		# first spot past the trouble, out of tight bends, with no car within 8 m
 		var found := false
-		for k in [6, 10, 15, 21, 28]:
+		for k in [6, 10, 15, 21, 28, 36, 46, 58, 72]:
 			var j: int = track.idx(idx + k)
+			if _tight(j):
+				continue
 			for lo in [0.0, -3.0, 3.0]:
-				var l: float = clampf(track.line[j] + lo, -track.half[j] + 1.5, track.half[j] - 1.5)
+				var l: float = clampf(track.line[j] + lo, -track.half[j] + 2.0, track.half[j] - 2.0)
 				var p: Vector3 = track.pts[j] + track.right[j] * l
 				var free := true
 				for c in _cars:
@@ -358,6 +396,8 @@ func respawn(clear_ahead := false) -> void:
 					break
 			if found:
 				break
+	if OS.get_environment("APEX_AIDBG") != "":
+		print("RESPAWN %s t%.0f clear %s from s%.0f idx %d -> idx %d lat %.1f pos %s" % [name, race_t, clear_ahead, s, idx, i, lat_p, track.pose(i, lat_p).origin])
 	car.reset_to(track.pose(i, lat_p))
 	idx = i
 	s = track.progress(track.pts[i], i)

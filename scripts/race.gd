@@ -18,6 +18,10 @@ const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
 const TT_GOLD := 1.035
+const PIT_SPEED := 16.7    # 60 km/h in the pit lane
+const PIT_BOX := 140.0     # metres past the line where the crew waits
+const PIT_END := 320.0     # pit exit
+const PIT_TIME := 4.2      # seconds stationary
 
 var game
 var cfg: Dictionary
@@ -62,6 +66,12 @@ var _wlog: FileAccess
 var _wlog_on := OS.get_environment("APEX_WLOG") != ""
 var _ui_test_on := OS.get_environment("APEX_UI_TEST") != ""
 var _ui_step := 0
+var rewind            # rolls the race back a few seconds (not in time trials)
+var _phase_before := "racing"
+var _pad_look := false
+var tyres_on := false
+var replay     # tyre wear and pit stops (endurance events, 5+ lap races)
+var _rw_test := float(OS.get_environment("APEX_REWIND_AT")) if OS.get_environment("APEX_REWIND_AT") != "" else -1.0
 
 
 func _ready() -> void:
@@ -85,13 +95,21 @@ func _ready() -> void:
 			game.save.owned[cfg.car] = {"upgrades": {}, "tune": {}, "damage": {}}
 		cfg.reward = 4000
 		cfg.weather = cfg.get("weather", "dry")
+		cfg.tyres = OS.get_environment("APEX_TYRES") != ""
 		game.pending = cfg
 	overlay = CanvasLayer.new()
 	overlay.layer = 10
 	add_child(overlay)
+	var relay := preload("res://scripts/input_relay.gd").new()
+	add_child(relay)
+	relay.got.connect(_always_input)
 	_show_loading()
 	await get_tree().process_frame
 	await get_tree().process_frame
+	if OS.get_environment("APEX_LOADSHOT") != "":
+		await get_tree().create_timer(0.6).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("/tmp/loading.png")
 	_build()
 
 
@@ -101,11 +119,20 @@ func _show_loading() -> void:
 	loading.set_anchors_preset(Control.PRESET_FULL_RECT)
 	loading.theme = UI.theme()
 	overlay.add_child(loading)
+	var art := TextureRect.new()
+	art.texture = load("res://assets/ui/apexgt_splash.png")
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	loading.add_child(art)
 	var info: Dictionary = game.tracks.get(cfg.track, {})
-	var v := UI.vbox(6)
-	v.set_anchors_preset(Control.PRESET_CENTER_LEFT)
-	v.position = Vector2(80, -80)
-	loading.add_child(v)
+	var p := UI.panel(Vector4(22, 16, 24, 18), Color(0.07, 0.085, 0.13, 0.8), 16)
+	p.position = Vector2(26, 24)
+	p.custom_minimum_size = Vector2(360, 0)
+	loading.add_child(p)
+	var v := UI.vbox(3)
+	p.add_child(v)
 	var what := "Quick race"
 	if str(cfg.get("event", "")) != "":
 		what = str(game.event(cfg.event).get("name", what))
@@ -113,20 +140,22 @@ func _show_loading() -> void:
 		what = "Daily challenge"
 	elif cfg.mode == "practice":
 		what = "Practice"
-	v.add_child(UI.label(what, 18, UI.MUTED, UI.body(500)))
-	v.add_child(UI.heading(info.get("name", cfg.track), 64))
+	v.add_child(UI.label(what, 14, UI.MUTED, UI.body(500)))
+	v.add_child(UI.heading(info.get("name", cfg.track), 32))
 	var car_name: String = game.base(cfg.car).name if game.by_id.has(cfg.car) else ""
 	var bits := "%s, %.2f km, after the %s" % [info.get("city", ""), info.get("length", 0.0) / 1000.0, info.get("inspired", "")]
-	v.add_child(UI.label(bits, 16, UI.MUTED))
-	v.add_child(UI.label("%s%s" % [car_name, "   In the rain" if str(cfg.get("weather", "dry")) == "wet" else ""], 16, UI.TEXT, UI.body(500)))
-	v.add_child(UI.spacer(0, 26))
-	# a thin line with a light running along it while the circuit is built
+	v.add_child(UI.label(bits, 14, UI.MUTED))
+	v.add_child(UI.spacer(0, 6))
+	v.add_child(UI.label("%s%s" % [car_name, "   In the rain" if str(cfg.get("weather", "dry")) == "wet" else ""], 15, UI.TEXT, UI.body(600)))
+	# a thin red line along the bottom edge with a light running along it while the circuit is built
 	var bar := Control.new()
-	bar.custom_minimum_size = Vector2(320, 3)
+	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	bar.offset_top = -3
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var t0 := Time.get_ticks_msec()
 	bar.draw.connect(func():
-		bar.draw_rect(Rect2(Vector2.ZERO, bar.size), Color(1, 1, 1, 0.1))
-		var k := fposmod((Time.get_ticks_msec() - t0) / 900.0, 1.0)
+		bar.draw_rect(Rect2(Vector2.ZERO, bar.size), Color(0, 0, 0, 0.35))
+		var k := fposmod((Time.get_ticks_msec() - t0) / 1100.0, 1.0)
 		var x := (k * 1.4 - 0.4) * bar.size.x
 		bar.draw_rect(Rect2(maxf(x, 0.0), 0, minf(bar.size.x * 0.4, bar.size.x - maxf(x, 0.0)) + minf(x, 0.0), bar.size.y), UI.ACCENT))
 	var redraw := Timer.new()
@@ -134,8 +163,9 @@ func _show_loading() -> void:
 	redraw.autostart = true
 	redraw.timeout.connect(bar.queue_redraw)
 	bar.add_child(redraw)
-	v.add_child(bar)
-	UI.slide_in(v, Vector2(0, 12), 0.4)
+	loading.add_child(bar)
+	UI.fade_in(art, 0.3)
+	UI.slide_in(p, Vector2(-14, 0), 0.4, 0.1)
 
 
 func _build() -> void:
@@ -154,7 +184,15 @@ func _build() -> void:
 		print("TIMING track data %d ms, build %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
 	skids = preload("res://scripts/skidmarks.gd").new()
 	add_child(skids)
+	tyres_on = bool(cfg.get("tyres", false)) or (int(cfg.laps) >= 5 and cfg.mode in ["quick", "race", "champ"])
 	_spawn()
+	if tyres_on:
+		var lap_wear := 0.15 if cfg.get("tyres", false) else 0.11
+		for c in cars:
+			c.wear_on = true
+			c.wear_per_m = lap_wear / track.length
+			if OS.get_environment("APEX_PITTEST") != "":
+				state[c].pit_at = 0.0
 	var lm: String = game.line_mode()
 	if lm != "off":
 		rline = preload("res://scripts/racing_line.gd").new()
@@ -184,6 +222,17 @@ func _build() -> void:
 	if (int(game.save.stats.races) < 2 and not autopilot) or OS.get_environment("APEX_HINTS") != "":
 		hud.show_hints()
 	_prepare_mode()
+	replay = preload("res://scripts/replay.gd").new()
+	replay.name = "Replay"
+	add_child(replay)
+	replay.setup(self)
+	if cfg.mode != "tt":
+		rewind = preload("res://scripts/rewind.gd").new()
+		rewind.name = "Rewind"
+		add_child(rewind)
+		rewind.setup(self)
+	hud.rewind_pressed.connect(rewind_now)
+	hud.pit_pressed.connect(toggle_pit)
 	var ld := loading
 	var lt := ld.create_tween()
 	lt.tween_property(ld, "modulate:a", 0.0, 0.45).set_trans(UI.TRANS).set_ease(UI.EASE)
@@ -233,6 +282,8 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	c.name = ("Player" if is_player else "AI_" + str(cars.size()))
 	var scn: PackedScene = load("res://assets/cars/" + sp.file)
 	c.setup(sp, scn)
+	if is_player:
+		preload("res://scripts/car_paint.gd").repaint(c.model, id, game.paint(id))
 	c.is_player = is_player
 	c.driver_name = driver
 	c.damage_enabled = game.setting("damage")
@@ -249,7 +300,9 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	c.substeps = 4 if is_player else 3
 	cars.append(c)
 	state[c] = {"idx": track.nearest(xf.origin), "s": 0.0, "lap": 0, "lap_start": 0.0, "best": 0.0, "last": 0.0, "half": false, "finished": false,
-		"finish": 0.0, "progress": 0.0, "dist": 0.0, "trace": PackedFloat32Array(), "best_trace": PackedFloat32Array(), "name": driver}
+		"finish": 0.0, "progress": 0.0, "dist": 0.0, "trace": PackedFloat32Array(), "best_trace": PackedFloat32Array(), "name": driver,
+		"pit": "", "pit_t": 0.0, "pits": 0, "pit_at": 0.5 + 0.15 * float(hash(driver) % 100) / 100.0}
+	c.add_to_group("cars")
 	var a := CarAudio.new()
 	c.add_child(a)
 	a.wet = wet
@@ -364,6 +417,17 @@ func _prepare_mode() -> void:
 func _physics_process(delta: float) -> void:
 	if phase == "loading":
 		return
+	if phase == "replay":
+		return
+	if phase == "rewind":
+		if rewind.step(delta):
+			phase = _phase_before
+			replay.cut(race_time)
+			hud.show_message("Go", "", 0.6, UI.GOOD)
+			if autopilot:
+				var st1: Dictionary = state[player]
+				print("REWIND_DONE t=%.2f s=%.1f lap=%d contacts=%d used=%d" % [race_time, st1.s, st1.lap, contacts, rewind.used])
+		return
 	if phase == "intro":
 		if cam.intro <= 0.0:
 			phase = "lights"
@@ -427,12 +491,122 @@ func _physics_process(delta: float) -> void:
 		if on:
 			_lap_logic(c, st, s)
 		st.s = s
+		if st.pit in ["in", "stop", "out"]:
+			_pit_update(c, st, delta)
 		st.progress = (st.lap - 1) * track.length + s if st.lap >= 1 else s - track.length
 	_pack_pressure(delta)
 	for c in ais:
 		ais[c].update(delta, cars, on)
 	if on:
 		_positions()
+		if results_ui == null:
+			replay.record()
+		if rewind and not player_finished:
+			rewind.tick(delta)
+			if autopilot and _rw_test > 0.0 and race_time > _rw_test and phase != "rewind":
+				_rw_test = -1.0 if rewind.used >= 1 else _rw_test + 6.0
+				var st0: Dictionary = state[player]
+				print("REWIND_AT t=%.2f s=%.1f lap=%d contacts=%d dmg=%s" % [race_time, st0.s, st0.lap, contacts, player.damage])
+				rewind_now()
+
+
+# ------------------------------------------------------------------ pit stops
+## AI: one stop when the tyres are past their point and there are laps left to use new ones.
+func _ai_wants_pit(c, st: Dictionary) -> bool:
+	var laps_left: int = int(cfg.laps) - int(st.lap) + 1
+	if int(st.pits) == 0 and c.tyre_wear > float(st.pit_at) and laps_left >= 2:
+		return true
+	return c.tyre_wear > 0.78 and laps_left >= 1
+
+
+func pit_status() -> String:
+	if not tyres_on or player == null or player_finished or not phase in ["racing", "finished", "rewind"]:
+		return "none"
+	var st: Dictionary = state[player]
+	if st.pit == "req":
+		return "req"
+	if st.pit in ["in", "stop", "out"]:
+		return "pit"
+	if int(st.lap) >= int(cfg.laps):
+		return "none"
+	return "none" if player.tyre_wear < 0.12 and int(st.lap) < int(cfg.laps) - 2 else "ok"
+
+
+## Ask the crew for new tyres next time over the line (tap again to cancel).
+func toggle_pit() -> void:
+	if not tyres_on or player_finished or phase != "racing":
+		return
+	var st: Dictionary = state[player]
+	if st.pit == "req":
+		st.pit = ""
+		hud.show_message("Staying out", "", 1.2)
+	elif st.pit == "":
+		if int(st.lap) >= int(cfg.laps):
+			hud.show_message("Last lap", "No time to stop", 1.4)
+			return
+		st.pit = "req"
+		hud.show_message("Box this lap", "New tyres at the line", 1.6, UI.ACCENT)
+		get_node("/root/Sfx").ui("racing", "checkpoint", -10.0)
+
+
+func _pit_enter(c, st: Dictionary) -> void:
+	if autopilot:
+		print("PIT_IN %s t=%.1f wear %.2f" % [st.name, race_time, c.tyre_wear])
+	st.pit = "in"
+	c.pit_cap = PIT_SPEED
+	c.set_ghost(999.0)
+	if c == player:
+		hud.show_message("Pit lane", "Limited to 60 km/h", 1.8)
+
+
+func _pit_update(c, st: Dictionary, delta: float) -> void:
+	var s: float = st.s
+	if s > track.length * 0.6:
+		s = 0.0   # still before the line after a rewind
+	match st.pit:
+		"in":
+			if s >= PIT_BOX:
+				c.pit_cap = 0.0
+				if c.speed_abs < 0.8:
+					st.pit = "stop"
+					st.pit_t = PIT_TIME if c == player else PIT_TIME + randf_range(-0.4, 1.4)
+					if c == player:
+						get_node("/root/Sfx").ui("others", "impact_wrench_01", -4.0)
+						get_node("/root/Sfx").ui("racing", "pit_stop", -6.0)
+		"stop":
+			st.pit_t -= delta
+			if c == player:
+				hud.show_message("%.1f" % maxf(st.pit_t, 0.0), "Changing tyres", 0.2)
+				if st.pit_t < PIT_TIME * 0.5 and st.pit_t + delta >= PIT_TIME * 0.5:
+					get_node("/root/Sfx").ui("others", "impact_wrench_02", -4.0)
+			if st.pit_t <= 0.0:
+				c.tyre_wear = 0.0
+				st.pits = int(st.pits) + 1
+				st.pit = "out"
+				c.pit_cap = PIT_SPEED
+				if c == player:
+					hud.show_message("Go go go", "New tyres", 1.2, UI.GOOD)
+		"out":
+			if s >= PIT_END:
+				if autopilot:
+					print("PIT_OUT %s t=%.1f wear %.2f" % [st.name, race_time, c.tyre_wear])
+				st.pit = ""
+				c.pit_cap = -1.0
+				c.ghost = 1.0
+
+
+func can_rewind() -> bool:
+	return rewind != null and phase in ["racing", "finished"] and not player_finished and results_ui == null and rewind.available()
+
+
+## Roll the race back five seconds; each use takes 15% off this race's credits.
+func rewind_now() -> void:
+	if not can_rewind() or paused_ui:
+		return
+	_phase_before = phase
+	phase = "rewind"
+	_stuck_t = 0.0
+	rewind.start()
 
 
 ## Keep the field honest: AI well behind the player find a little extra pace (up to 2.5%), so a
@@ -463,13 +637,59 @@ func _player_input(delta: float) -> void:
 		steer = -1.0
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
 		steer = 1.0
+	var hb := 1.0 if Input.is_physical_key_pressed(KEY_SPACE) else 0.0
+	# controller: left stick steers, triggers are analogue throttle and brake, A is the handbrake
+	for j in Input.get_connected_joypads():
+		var sx := Input.get_joy_axis(j, JOY_AXIS_LEFT_X)
+		if absf(sx) > 0.1:
+			var x := (absf(sx) - 0.1) / 0.9
+			steer = signf(sx) * pow(minf(x, 1.0), 1.35)
+		var rt := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT)
+		var lt := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT)
+		if rt > 0.04:
+			thr = maxf(thr, clampf((rt - 0.04) / 0.9, 0.0, 1.0))
+		if lt > 0.04:
+			brk = maxf(brk, clampf((lt - 0.04) / 0.9, 0.0, 1.0))
+		if Input.is_joy_button_pressed(j, JOY_BUTTON_A):
+			hb = 1.0
+		var rx := Input.get_joy_axis(j, JOY_AXIS_RIGHT_X)
+		var ry := Input.get_joy_axis(j, JOY_AXIS_RIGHT_Y)
+		if cam and (absf(rx) > 0.2 or absf(ry) > 0.2):
+			cam.look(-rx * delta * 3.2 if absf(rx) > 0.2 else 0.0, ry * delta * 1.6 if absf(ry) > 0.2 else 0.0)
+			cam.look_hold = true
+			_pad_look = true
+		elif _pad_look and cam:
+			cam.look_hold = false
+			_pad_look = false
 	player.in_throttle = thr
 	player.in_brake = brk
 	player.in_steer = steer
-	player.in_handbrake = 1.0 if Input.is_physical_key_pressed(KEY_SPACE) else 0.0
+	player.in_handbrake = hb
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		if paused_ui or results_ui:
+			return
+		match event.button_index:
+			JOY_BUTTON_START:
+				_pause()
+			JOY_BUTTON_BACK:
+				_cycle_cam()
+			JOY_BUTTON_Y:
+				rewind_now()
+			JOY_BUTTON_B:
+				toggle_pit()
+			JOY_BUTTON_X:
+				if can_reset():
+					_reset_player()
+			JOY_BUTTON_RIGHT_SHOULDER:
+				if player and not player.auto_gears:
+					player.shift_up()
+			JOY_BUTTON_LEFT_SHOULDER:
+				if player and not player.auto_gears:
+					player.shift_down()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_C:
@@ -478,6 +698,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				_pause()
 			KEY_R:
 				_reset_player()
+			KEY_T, KEY_BACKSPACE:
+				rewind_now()
+			KEY_B:
+				toggle_pit()
 			KEY_E:
 				player.shift_up()
 			KEY_Q:
@@ -556,13 +780,17 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 				get_node("/root/Sfx").ui("racing", "lap_complete", -8.0)
 	st.lap += 1
 	if autopilot:
-		print("LAP %s lap->%d time %.2f lt %.2f" % [st.name, st.lap, race_time, lt])
+		print("LAP %s lap->%d time %.2f lt %.2f wear %.2f" % [st.name, st.lap, race_time, lt, c.tyre_wear])
 	if st.lap > cfg.laps:
 		st.finished = true
 		st.finish = race_time
+		st.pit = ""
 		finish_order.append(c)
 		if c == player:
 			_player_finish()
+	elif tyres_on:
+		if st.pit == "req" or (c != player and _ai_wants_pit(c, st)) or (c == player and autopilot and _ai_wants_pit(c, st)):
+			_pit_enter(c, st)
 
 
 func _medal(t: float) -> int:
@@ -637,7 +865,7 @@ func _on_player_impact(_c, strength: float, _pos: Vector3, _other) -> void:
 func player_info() -> Dictionary:
 	var st: Dictionary = state.get(player, {})
 	var lap_time := 0.0
-	if phase == "racing" or phase == "finished":
+	if phase in ["racing", "finished", "rewind"]:
 		lap_time = race_time - st.get("lap_start", 0.0) if st.get("lap", 0) >= 1 else race_time
 	var delta := 0.0
 	var dv := false
@@ -675,7 +903,7 @@ func _mode_line() -> String:
 			return "Beat " + cfg.field[0].name
 		"champ":
 			return "Round %d of %d" % [cfg.round + 1, game.event(cfg.event).tracks.size()]
-	return "%d laps" % cfg.laps
+	return "%d laps%s" % [cfg.laps, "  ·  Tyres wear, pit with the Pit button" if tyres_on else ""]
 
 
 var _shot_cfg := []
@@ -741,8 +969,9 @@ func _process(delta: float) -> void:
 	# smoke, skids, nearest engines
 	for c in cars:
 		var sm: GPUParticles3D = c.get_meta("smoke")
-		sm.emitting = c.skid > 0.35 and c.grounded >= 2
-		skids.track_car(c)
+		sm.emitting = c.skid > 0.35 and c.grounded >= 2 and not phase in ["rewind", "replay"]
+		if not phase in ["rewind", "replay"]:
+			skids.track_car(c)
 	_audio_t -= delta
 	if _audio_t <= 0.0:
 		_audio_t = 0.4
@@ -802,7 +1031,7 @@ func _show_results() -> void:
 			fastest = false
 	var res := {"position": ppos if not (cfg.mode in ["tt", "practice"]) else 0, "best_lap": st.best, "damage": player.damage.duplicate(),
 		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress, "grid": grid_pos,
-		"fastest": fastest and cars.size() > 1}
+		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0}
 	if OS.get_environment("APEX_TEST") != "":
 		for r in rows:
 			print("RESULT P%d %-14s %-32s time %s best %s" % [r.pos, r.name, r.car, GameS.fmt_time(r.time), GameS.fmt_time(r.best)])
@@ -813,6 +1042,7 @@ func _show_results() -> void:
 	var out: Dictionary = game.finish_race(res) if cfg.mode != "practice" else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
 	results_ui = _results_panel(rows, out)
 	overlay.add_child(results_ui)
+	_pad_focus_in.call_deferred(results_ui)
 	if out.get("level_up", false) or "New class record" in out.get("notes", []):
 		get_tree().create_timer(0.6).timeout.connect(func(): get_node("/root/Sfx").ui("racing", "new_record", -6.0))
 	elif not out.get("goals", []).is_empty():
@@ -822,12 +1052,28 @@ func _show_results() -> void:
 		await get_tree().create_timer(1.0).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/results.png")
+		if OS.get_environment("APEX_REPLAY") != "":
+			_open_replay()
+			for shot in [["tv", 0, 6.0], ["chase", 1, 9.0], ["orbit", 2, 12.0]]:
+				replay._set_cam(shot[1])
+				replay.t = shot[2]
+				await get_tree().create_timer(1.2).timeout
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("/tmp/replay_%s.png" % shot[0])
+			replay._photo_mode()
+			await get_tree().create_timer(3.5).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/replay_photo.png")
+			replay.stop()
+			await get_tree().create_timer(0.6).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/replay_back.png")
 		get_tree().quit()
 
 
 func _results_panel(rows: Array, out: Dictionary) -> Control:
 	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.035, 0.045, 0.82)
+	bg.color = Color(0.028, 0.035, 0.055, 0.82)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.theme = UI.theme()
 	var p := UI.panel(Vector4(32, 26, 32, 26))
@@ -924,11 +1170,24 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		bh.add_child(UI.button("Retry", _retry, false, 160))
 	if cfg.mode == "champ" and not out.champ.has("final"):
 		bh.add_child(UI.button("Next round", func(): game.start_event(game.event(cfg.event)), true, 220))
+	if replay and replay.can_play():
+		bh.add_child(UI.button("Replay", _open_replay, false, 150))
 	bh.add_child(UI.button("Continue", _to_menu, cfg.mode != "champ" or out.champ.has("final"), 200))
 	v.add_child(bh)
 	UI.fade_in(bg, 0.3)
 	_rise.call_deferred(p)
 	return bg
+
+
+func _open_replay() -> void:
+	if results_ui == null:
+		return
+	results_ui.visible = false
+	hud.visible_all(false)
+	replay.start(func():
+		results_ui.visible = true
+		hud.visible_all(true)
+		_pad_focus_in(results_ui))
 
 
 func _rise(p: Control) -> void:
@@ -1056,6 +1315,7 @@ func _pause() -> void:
 	else:
 		v.add_child(UI.button("Quit to menu", _quit_race))
 	UI.fade_in(paused_ui, 0.15)
+	_pad_focus_in.call_deferred(paused_ui)
 
 
 ## Leaving mid-race: the damage taken so far stays on the car.
@@ -1087,6 +1347,7 @@ func _confirm_retire() -> void:
 	h.add_child(UI.button("Keep racing", _resume, true, 190))
 	h.add_child(UI.button("Retire", _retire, false, 190))
 	v.add_child(h)
+	_pad_focus_in.call_deferred(paused_ui)
 
 
 func _retire() -> void:
@@ -1101,6 +1362,20 @@ func _retire() -> void:
 	game.finish_race({"position": 0, "best_lap": 0.0, "damage": player.damage.duplicate(), "contacts": contacts, "medal": 0,
 		"order": rows, "distance": maxf(state[player].progress, 0.0), "grid": grid_pos, "fastest": false})
 	_to_menu()
+
+
+## Controller on the pause and results screens: Start or B resumes, focus lands on a button.
+func _always_input(event: InputEvent) -> void:
+	if paused_ui and event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_START, JOY_BUTTON_B]:
+		_resume()
+		get_viewport().set_input_as_handled()
+
+
+func _pad_focus_in(c: Control) -> void:
+	if game.pad_mode and is_instance_valid(c):
+		var f := UI.first_focus(c)
+		if f:
+			f.grab_focus()
 
 
 func _resume() -> void:
@@ -1124,5 +1399,5 @@ func _exit_tree() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and phase == "racing":
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and phase in ["racing", "rewind"]:
 		_pause()

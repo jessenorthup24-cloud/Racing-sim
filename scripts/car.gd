@@ -66,6 +66,7 @@ var damage_enabled := true
 var _last_hit_time := -10.0
 var _deform_cooldown := 0.0
 var _body_mesh: MeshInstance3D
+var _pristine: ArrayMesh
 var _deform_arrays := []
 
 var wheels: Array = []
@@ -83,7 +84,12 @@ var misalign := 0.0
 var lights_mat: Array = []
 var brake_light := 0.0
 var night := false
-var ghost := 0.0
+var ghost := 0.0          # seconds left passing through other cars (pit lane, after a reset)
+# tyres: wear 0..1 costs up to 18% grip; only on in long races
+var tyre_wear := 0.0
+var wear_on := false
+var wear_per_m := 0.0      # set by the race from the lap length
+var pit_cap := -1.0        # m/s speed limit in the pit lane, 0 = stopped in the box, <0 = none
 # set by the race each tick: 0..1 share of the slipstream of a car ahead
 var draft := 0.0
 var curb_grip := 0.96   # lower in the wet: painted kerbs get slippery
@@ -263,6 +269,9 @@ func set_night(on: bool) -> void:
 
 # ---------------------------------------------------------------- physics
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
+	# frozen for a rewind or a replay: the pose is set from outside, no physics of our own
+	if freeze:
+		return
 	var dt := st.step
 	var xf := st.transform
 	var basis := xf.basis
@@ -277,6 +286,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	var space := st.get_space_state()
 	if ghost > 0.0:
 		ghost -= dt
+		if ghost <= 0.0:
+			_unghost.call_deferred()
 
 	_update_controls(dt)
 
@@ -360,8 +371,10 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	# --- tyres (substeps)
 	var sub := substeps
 	var h := dt / sub
-	var mu: float = spec.tire_mu
+	var mu: float = spec.tire_mu * tyre_grip()
 	var stiff: float = spec.tire_stiff
+	if wear_on:
+		tyre_wear = minf(1.0, tyre_wear + absf(speed) * dt * wear_per_m + dt * 0.0015 * clampf(slip_max - 1.1, 0.0, 1.5))
 	var k_peak := 0.11 / stiff if not spec.race else 0.085 / stiff
 	var a_peak := deg_to_rad(9.0 if not spec.race else 6.5) / stiff
 	var slide := 0.80 if not spec.race else 0.74
@@ -622,6 +635,16 @@ func _update_controls(dt: float) -> void:
 	if frozen_input:
 		in_throttle = 0.0
 		in_brake = 1.0
+	if pit_cap >= 0.0:
+		# pit lane limiter: no throttle over the limit, firm brakes in the box
+		if pit_cap <= 0.01:
+			in_throttle = 0.0
+			in_brake = 1.0
+		elif speed > pit_cap:
+			in_throttle = 0.0
+			in_brake = maxf(in_brake, clampf((speed - pit_cap) * 0.25, 0.0, 0.8))
+		elif speed > pit_cap - 1.5:
+			in_throttle = minf(in_throttle, 0.25)
 	# reverse: hold brake at a stop to back up, brake pedal becomes the throttle
 	var thr := in_throttle
 	var brk := in_brake
@@ -634,7 +657,7 @@ func _update_controls(dt: float) -> void:
 	elif gear < 0 and not allow_auto_reverse:
 		gear = 1
 		shift_timer = 0.0
-	if not force_reverse and allow_auto_reverse and gear >= 0 and speed < 0.8 and in_brake > 0.5 and in_throttle < 0.1 and not frozen_input:
+	if not force_reverse and allow_auto_reverse and gear >= 0 and speed < 0.8 and in_brake > 0.5 and in_throttle < 0.1 and not frozen_input and not (pit_cap >= 0.0 and pit_cap <= 0.01):
 		reverse_hold += dt
 		if reverse_hold > 0.35:
 			gear = -1
@@ -677,7 +700,7 @@ func _update_controls(dt: float) -> void:
 	var target := in_steer
 	if steer_assist and speed_abs > 4.0:
 		# full input asks for roughly the peak-grip steering angle at this speed
-		var a_lat: float = spec.tire_mu * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo
+		var a_lat: float = spec.tire_mu * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo
 		var geo := atan(wheelbase * a_lat / (speed_abs * speed_abs))
 		var peak := deg_to_rad(9.0 if not spec.race else 6.5)
 		var lim_a := clampf(geo + peak * assist_peak, deg_to_rad(3.0), lock)
@@ -796,6 +819,20 @@ func _apply_damage(world_pos: Vector3, strength: float, imp: Vector3) -> void:
 		_deform(lp, strength, (global_transform.basis.inverse() * imp).normalized())
 
 
+## The body mesh as it is now (dents are never made in place, so this is a safe snapshot).
+func body_mesh_ref() -> Mesh:
+	return _body_mesh.mesh if _body_mesh else null
+
+
+## Put back a body mesh from a snapshot: undoes dents made since.
+func restore_body(m: Mesh) -> void:
+	if _body_mesh == null or m == null or _body_mesh.mesh == m:
+		return
+	if not m.has_meta("deformable") and _pristine:
+		m = _pristine
+	_body_mesh.mesh = m
+
+
 func _deform(lp: Vector3, strength: float, dir: Vector3) -> void:
 	if _body_mesh == null or not is_inside_tree():
 		return
@@ -803,26 +840,28 @@ func _deform(lp: Vector3, strength: float, dir: Vector3) -> void:
 	if cam and cam.global_position.distance_to(global_position) > 80.0:
 		return
 	var src := _body_mesh.mesh
-	var am: ArrayMesh
 	if not (src is ArrayMesh) or not src.has_meta("deformable"):
-		am = ArrayMesh.new()
+		# first dent: a copy of the body with its paint baked into the surfaces
+		var base := ArrayMesh.new()
 		for s in src.get_surface_count():
-			var arr := src.surface_get_arrays(s)
-			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-			am.surface_set_material(s, _body_mesh.get_active_material(s))
-		am.set_meta("deformable", true)
-		for s in am.get_surface_count():
+			var arr0 := src.surface_get_arrays(s)
+			base.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr0)
+			base.surface_set_material(s, _body_mesh.get_active_material(s))
+		base.set_meta("deformable", true)
+		for s in base.get_surface_count():
 			_body_mesh.set_surface_override_material(s, null)
-		_body_mesh.mesh = am
-	else:
-		am = src as ArrayMesh
+		_pristine = base
+		src = base
+	# each dent makes a new mesh so earlier ones stay intact for rewinds
+	var am := ArrayMesh.new()
+	am.set_meta("deformable", true)
 	var radius := 0.6 + strength * 0.9
 	var depth := 0.05 + strength * 0.16
 	var push := -dir if dir.length() > 0.1 else (Vector3(0, 0, 0) - lp).normalized()
 	var surfaces := []
-	for s in am.get_surface_count():
-		var arr := am.surface_get_arrays(s)
-		var mat := am.surface_get_material(s)
+	for s in src.get_surface_count():
+		var arr := src.surface_get_arrays(s)
+		var mat := src.surface_get_material(s)
 		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var changed := false
 		for i in verts.size():
@@ -833,14 +872,65 @@ func _deform(lp: Vector3, strength: float, dir: Vector3) -> void:
 				changed = true
 		arr[Mesh.ARRAY_VERTEX] = verts
 		surfaces.append([arr, mat, changed])
-	am.clear_surfaces()
 	for s in surfaces:
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s[0])
 		am.surface_set_material(am.get_surface_count() - 1, s[1])
+	_body_mesh.mesh = am
 
 
 func damage_total() -> float:
 	return clampf(damage.body * 0.5 + damage.engine * 0.25 + damage.aero * 0.15 + damage.susp * 0.1, 0.0, 1.0)
+
+
+func tyre_grip() -> float:
+	return 1.0 - 0.18 * pow(tyre_wear, 1.5)
+
+
+## Pass through other cars for t seconds (pit lane, resets); slightly see-through meanwhile.
+func set_ghost(t: float) -> void:
+	ghost = maxf(ghost, t)
+	if collision_layer != 4:
+		collision_layer = 4
+		collision_mask = 1
+		_see_through(0.45)
+
+
+func _unghost() -> void:
+	if ghost > 0.0 or not is_inside_tree():
+		return
+	# wait until nobody is overlapping before becoming solid again
+	for o in get_tree().get_nodes_in_group("cars"):
+		if o != self and o.global_position.distance_to(global_position) < 5.0:
+			ghost = 0.3
+			return
+	collision_layer = 2
+	collision_mask = 1 | 2
+	_see_through(0.0)
+
+
+func _see_through(a: float) -> void:
+	if model == null:
+		return
+	for mi in model.find_children("*", "GeometryInstance3D", true, false):
+		(mi as GeometryInstance3D).transparency = a
+
+
+func tyre_state() -> Array:
+	return [tyre_wear, pit_cap, ghost, collision_layer]
+
+
+func set_tyre_state(a: Array) -> void:
+	tyre_wear = a[0]
+	pit_cap = a[1]
+	ghost = a[2]
+	if int(a[3]) == 4:
+		collision_layer = 4
+		collision_mask = 1
+		_see_through(0.45)
+	else:
+		collision_layer = 2
+		collision_mask = 1 | 2
+		_see_through(0.0)
 
 
 func reset_to(xf: Transform3D) -> void:
@@ -852,4 +942,4 @@ func reset_to(xf: Transform3D) -> void:
 		w.omega = 0.0
 	gear = 1
 	shift_timer = 0.0
-	ghost = 2.0
+	set_ghost(2.0)

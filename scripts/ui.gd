@@ -1,20 +1,20 @@
 extends RefCounted
 ## Shared look: fonts, colours, theme and small widget builders for the menus and HUD.
 
-# "Pit wall at night": graphite glass over the showroom, barrier-white text and main actions,
-# and the timing screen's fastest-lap purple used only for selection and focus.
-const BG := Color("15171c")
-const PANEL := Color(0.098, 0.106, 0.129, 0.86)
-const PANEL2 := Color("22252d")
+# Apex GT: night-navy glass over the showroom, barrier-white text and main actions,
+# and the logo's racing red used only for selection, progress and focus.
+const BG := Color("131722")
+const PANEL := Color(0.086, 0.1, 0.137, 0.86)
+const PANEL2 := Color("1f2431")
 const LINE := Color(1, 1, 1, 0.09)
 const TEXT := Color("f2f4f7")
 const MUTED := Color("8b929d")
 const FAINT := Color("5d636d")
-const ACCENT := Color("9f6bff")
+const ACCENT := Color("ee2a35")
 const CTA := Color("f2f4f7")
-const CTA_TEXT := Color("15171c")
+const CTA_TEXT := Color("131722")
 const GOOD := Color("3ddc84")
-const BAD := Color("ff5468")
+const BAD := Color("ff6b4a")
 const GOLD := Color("f2c94c")
 const SILVER := Color("c9ced6")
 const BRONZE := Color("cd8a57")
@@ -22,6 +22,8 @@ const EASE := Tween.EASE_OUT
 const TRANS := Tween.TRANS_CUBIC
 
 static var _fonts := {}
+static var _focus_sb: StyleBoxFlat
+static var pad_mode := false
 static var _theme: Theme
 
 
@@ -59,6 +61,37 @@ static func sb(bg: Color, border: Color = Color(0, 0, 0, 0), radius := 12, bw :=
 	return s
 
 
+## The focus ring: drawn only while a controller is in use (touch hides it again).
+static func focus_box() -> StyleBoxFlat:
+	if _focus_sb == null:
+		_focus_sb = StyleBoxFlat.new()
+		_focus_sb.draw_center = false
+		_focus_sb.set_border_width_all(2)
+		_focus_sb.set_corner_radius_all(12)
+		_focus_sb.set_expand_margin_all(3)
+		_focus_sb.border_color = Color(ACCENT, 1.0 if pad_mode else 0.0)
+		_focus_sb.anti_aliasing = true
+	return _focus_sb
+
+
+static func set_pad_mode(on: bool) -> void:
+	pad_mode = on
+	focus_box().border_color = Color(ACCENT, 1.0 if on else 0.0)
+
+
+## First focusable control under a node (for controller navigation).
+static func first_focus(n: Node) -> Control:
+	if n.is_queued_for_deletion():
+		return null
+	if n is Control and (n as Control).focus_mode == Control.FOCUS_ALL and (n as Control).is_visible_in_tree() and not (n is BaseButton and (n as BaseButton).disabled):
+		return n
+	for c in n.get_children():
+		var r := first_focus(c)
+		if r:
+			return r
+	return null
+
+
 static func theme() -> Theme:
 	if _theme:
 		return _theme
@@ -80,7 +113,9 @@ static func theme() -> Theme:
 	t.set_stylebox("pressed", "Button", sb(Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.3), 12))
 	t.set_stylebox("hover_pressed", "Button", sb(Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.3), 12))
 	t.set_stylebox("disabled", "Button", sb(Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.06), 12))
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	t.set_stylebox("focus", "Button", focus_box())
+	t.set_stylebox("focus", "CheckButton", focus_box())
+	t.set_stylebox("focus", "HSlider", focus_box())
 	t.set_stylebox("panel", "Panel", sb(PANEL, Color(0, 0, 0, 0), 22))
 	t.set_stylebox("panel", "PanelContainer", sb(PANEL, Color(0, 0, 0, 0), 22, 0, Vector4(24, 20, 24, 20)))
 	t.set_constant("separation", "VBoxContainer", 10)
@@ -108,7 +143,7 @@ static func theme() -> Theme:
 		t.set_icon(ic, "CheckButton", on_t)
 	for ic in ["unchecked", "unchecked_mirrored"]:
 		t.set_icon(ic, "CheckButton", off_t)
-	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+	for st in ["normal", "hover", "pressed", "hover_pressed"]:
 		t.set_stylebox(st, "CheckButton", StyleBoxEmpty.new())
 	t.set_stylebox("scroll", "VScrollBar", sb(Color(1, 1, 1, 0.0), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
 	t.set_stylebox("grabber", "VScrollBar", sb(Color(1, 1, 1, 0.16), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
@@ -125,7 +160,7 @@ static func paint(b: Button, selected: bool, sel_bg: Color = CTA, radius := 10, 
 		off_bg: Color = Color(1, 1, 1, 0.0), off_border: Color = Color(0, 0, 0, 0), off_font: Color = MUTED, sel_border: Color = Color(0, 0, 0, 0)) -> void:
 	var states := ["normal", "hover", "pressed", "hover_pressed", "disabled"]
 	var fonts := ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]
-	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.add_theme_stylebox_override("focus", focus_box())
 	if selected:
 		var on := sb(sel_bg, sel_border, radius, 2 if sel_border.a > 0.0 else 0, pad)
 		for st in states:

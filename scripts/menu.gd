@@ -41,6 +41,11 @@ var _first_page := true
 var _cam_len := 0.0
 var _spin_vel := 0.22
 var _dragging := false
+var header_logo: TextureRect
+var show_inst: Node3D
+var _title_start := Callable()
+var _titled := false
+var _after_title: Array[Callable] = []
 
 
 func _ready() -> void:
@@ -49,9 +54,16 @@ func _ready() -> void:
 	_build_ui()
 	_opening()
 	game.money_changed.connect(func(_v): _refresh_money())
+	game.pad_mode_changed.connect(func(on):
+		if on:
+			_pad_focus()
+		else:
+			var f := get_viewport().gui_get_focus_owner()
+			if f:
+				f.release_focus())
 	var ota := get_node_or_null("/root/Ota")
 	if ota:
-		ota.update_ready.connect(func(b, notes): _toast("Update %d downloaded. Close and reopen the app to apply it." % b, 6.0))
+		ota.update_ready.connect(func(b, notes): _later(func(): _toast("Update %d downloaded. Close and reopen the app to apply it." % b, 6.0)))
 		ota.check()
 	if not game.save.starter or game.save.owned.is_empty():
 		_starter_modal()
@@ -70,10 +82,10 @@ func _ready() -> void:
 		game.return_page = "home"
 	if int(game.refund.total) > 0 and not game.get_meta("refund_note", false):
 		game.set_meta("refund_note", true)
-		_toast("Formula cars have left the game. Refunded $%s for %s." % [GameS.fmt_money(int(game.refund.total)), ", ".join(game.refund.names)], 7.0)
+		_later(func(): _toast("Formula cars have left the game. Refunded $%s for %s." % [GameS.fmt_money(int(game.refund.total)), ", ".join(game.refund.names)], 7.0))
 	if game.load_source == "backup" and not game.get_meta("load_note", false):
 		game.set_meta("load_note", true)
-		_toast("Your last save could not be read, so the previous copy was restored.", 6.0)
+		_later(func(): _toast("Your last save could not be read, so the previous copy was restored.", 6.0))
 	if OS.get_environment("APEX_MENU_SHOTS") != "":
 		_menu_shots.call_deferred(OS.get_environment("APEX_MENU_SHOTS").split(","))
 
@@ -89,6 +101,10 @@ func _menu_shots(pages: PackedStringArray) -> void:
 		game.save.starter = true
 		_close_modal()
 	game.add_money(600000)
+	if OS.get_environment("APEX_PAINT") != "":
+		var pp := OS.get_environment("APEX_PAINT").split(":")
+		game.set_paint(game.current(), pp[0], pp[1] if pp.size() > 1 else "gloss")
+		show_id = ""
 	var n := 1
 	for p in pages:
 		var parts := p.split(":")
@@ -144,7 +160,7 @@ func _menu_shots(pages: PackedStringArray) -> void:
 func _showroom() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.035, 0.038, 0.045)
+	env.background_color = Color(0.03, 0.038, 0.06)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.5, 0.53, 0.6)
 	env.ambient_light_energy = 0.35
@@ -153,7 +169,7 @@ func _showroom() -> void:
 	env.glow_intensity = 0.4
 	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.035, 0.038, 0.045)
+	env.fog_light_color = Color(0.03, 0.038, 0.06)
 	env.fog_density = 0.018
 	# a studio "sky" that only the paint sees: soft boxes overhead and a light strip at the horizon
 	var sky := Sky.new()
@@ -179,9 +195,9 @@ func _showroom() -> void:
 varying vec3 wp;
 void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz; }
 void fragment(){ float d = length(wp.xz); float pool = exp(-d * d * 0.02);
-vec3 c = mix(vec3(0.02,0.022,0.026), vec3(0.11,0.115,0.125), pool);
+vec3 c = mix(vec3(0.017,0.021,0.034), vec3(0.1,0.11,0.14), pool);
 float ring = smoothstep(3.55, 3.6, d) * (1.0 - smoothstep(3.6, 3.65, d));
-c += vec3(0.62, 0.42, 1.0) * ring * 0.32;
+c += vec3(1.0, 0.16, 0.2) * ring * 0.3;
 ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.6; }"""
 	fm.shader = sh
 	floor.material_override = fm
@@ -209,7 +225,7 @@ ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.6; }"""
 	fill.position = Vector3(-3, 1.5, 4)
 	fill.omni_range = 9.0
 	fill.light_energy = 1.2
-	fill.light_color = Color(0.62, 0.45, 1.0)
+	fill.light_color = Color(0.75, 0.8, 1.0)
 	add_child(fill)
 	cam = Camera3D.new()
 	cam.fov = 34.0
@@ -252,6 +268,9 @@ func show_car(id: String) -> void:
 	var inst := scn.instantiate()
 	turntable.add_child(inst)
 	_fix_mats(inst)
+	if game.owned(id):
+		CarPaint.repaint(inst, id, game.paint(id))
+	show_inst = inst
 	_frame_cam(base.dims.length)
 	inst.scale = Vector3.ONE * 0.96
 	inst.position.y = 0.5
@@ -266,12 +285,43 @@ func _fix_mats(n: Node) -> void:
 
 func _process(delta: float) -> void:
 	# slow turntable; a swipe across the showroom spins it and it eases back to the slow turn
-	_spin_vel = lerpf(_spin_vel, 0.22, 1.0 - exp(-delta * (0.8 if not _dragging else 0.0)))
+	var rs := 0.0
+	for j in Input.get_connected_joypads():
+		var ax := Input.get_joy_axis(j, JOY_AXIS_RIGHT_X)
+		if absf(ax) > 0.2:
+			rs = ax
+	if rs != 0.0:
+		_spin_vel = lerpf(_spin_vel, rs * 2.5, 1.0 - exp(-delta * 6.0))
+	_spin_vel = lerpf(_spin_vel, 0.22, 1.0 - exp(-delta * (0.8 if not _dragging and rs == 0.0 else 0.0)))
 	_spin += delta * _spin_vel
 	turntable.rotation.y = _spin
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# controller: B goes back, the shoulder buttons step through the pages
+	if _titled:
+		if (event is InputEventJoypadButton or event is InputEventKey) and event.pressed and _title_start.is_valid():
+			_title_start.call()
+			get_viewport().set_input_as_handled()
+		return
+	if event.is_action_pressed("ui_cancel"):
+		if modal:
+			_close_modal()
+			_pad_focus.call_deferred()
+		elif page != "home":
+			UI._click()
+			_go("home")
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventJoypadButton and event.pressed and modal == null:
+		var order := ["home", "career", "quick", "garage", "dealer", "daily", "settings"]
+		var k := order.find(page)
+		if event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
+			UI._click()
+			_go(order[(k + 1) % order.size()])
+		elif event.button_index == JOY_BUTTON_LEFT_SHOULDER:
+			UI._click()
+			_go(order[(k - 1 + order.size()) % order.size()])
 	if modal:
 		return
 	if event is InputEventScreenTouch:
@@ -293,8 +343,8 @@ func _build_ui() -> void:
 	# left gradient so text reads over the showroom
 	var shade := TextureRect.new()
 	var g := Gradient.new()
-	g.set_color(0, Color(0.03, 0.033, 0.04, 0.96))
-	g.set_color(1, Color(0.03, 0.033, 0.04, 0.0))
+	g.set_color(0, Color(0.026, 0.032, 0.05, 0.96))
+	g.set_color(1, Color(0.026, 0.032, 0.05, 0.0))
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
 	gt.fill_from = Vector2(0, 0)
@@ -306,7 +356,7 @@ func _build_ui() -> void:
 	shade.custom_minimum_size = Vector2(900, 0)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(shade)
-	# nav rail: plain words, a purple marker slides to the page you are on
+	# nav rail: plain words, a red marker slides to the page you are on
 	var rail := UI.vbox(2)
 	rail.position = Vector2(22, 96)
 	ui.add_child(rail)
@@ -331,9 +381,15 @@ func _build_ui() -> void:
 	nav_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(nav_marker)
 	# top bar: the name on the left; level and credits on the right, as plain figures
-	var logo := UI.label("APEXLINE", 30, UI.TEXT, UI.display(700))
-	logo.position = Vector2(30, 24)
+	var logo := TextureRect.new()
+	logo.texture = load("res://assets/ui/apexgt_logo_small.png")
+	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+	logo.size = Vector2(140, 45)
+	logo.position = Vector2(22, 18)
+	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(logo)
+	header_logo = logo
 	header = UI.hbox(30)
 	header.anchor_left = 1.0
 	header.anchor_right = 1.0
@@ -375,17 +431,138 @@ func _build_ui() -> void:
 	ui.add_child(toast_box)
 
 
+## Cold start: the key art with "Tap to start". Returning from a race skips it.
+func _title() -> bool:
+	if game.has_meta("title_done") or OS.get_environment("APEX_MENU_SHOTS") != "" and OS.get_environment("APEX_TITLE") == "":
+		return false
+	if DisplayServer.get_name() == "headless":
+		return false
+	game.set_meta("title_done", true)
+	_titled = true
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.theme = UI.theme()
+	layer.add_child(root)
+	var art := TextureRect.new()
+	art.texture = load("res://assets/ui/apexgt_splash.png")
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(art)
+	# a soft shade along the bottom so the prompt reads over the road
+	var shade := TextureRect.new()
+	var g := Gradient.new()
+	g.set_color(0, Color(0.03, 0.04, 0.09, 0.0))
+	g.set_color(1, Color(0.03, 0.04, 0.09, 0.75))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(0, 1)
+	shade.texture = gt
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	shade.offset_top = -120
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(shade)
+	var tap := UI.label("Tap to start", 20, UI.TEXT, UI.display(600), HORIZONTAL_ALIGNMENT_CENTER)
+	tap.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	tap.offset_left = -200
+	tap.offset_right = 200
+	tap.offset_top = -46
+	tap.offset_bottom = -18
+	tap.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	tap.add_theme_constant_override("shadow_offset_y", 2)
+	tap.modulate.a = 0.0
+	root.add_child(tap)
+	var ver := UI.label("v%s" % GameS.VERSION, 13, Color(1, 1, 1, 0.55))
+	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver.offset_left = -120
+	ver.offset_right = -22
+	ver.offset_top = -38
+	ver.offset_bottom = -16
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	root.add_child(ver)
+	# picks up seamlessly from the launch splash with a slow push-in; then the prompt breathes
+	art.pivot_offset = get_viewport().get_visible_rect().size * Vector2(0.5, 0.42)
+	var tw := art.create_tween()
+	tw.tween_property(art, "scale", Vector2(1.04, 1.04), 8.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	var pulse := tap.create_tween()
+	pulse.tween_interval(0.7)
+	pulse.tween_property(tap, "modulate:a", 1.0, 0.5)
+	pulse.tween_callback(func():
+		var loop := tap.create_tween().set_loops()
+		loop.tween_property(tap, "modulate:a", 0.45, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		loop.tween_property(tap, "modulate:a", 1.0, 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT))
+	ui.visible = false
+	var done := [false]
+	var start := func():
+		if done[0]:
+			return
+		done[0] = true
+		UI._click()
+		ui.visible = true
+		_titled = false
+		_opening(true)
+		if modal == null:
+			_first_page = true
+			_go(page)
+		for cb in _after_title:
+			cb.call()
+		_after_title.clear()
+		var out := root.create_tween()
+		out.tween_property(root, "modulate:a", 0.0, 0.45).set_trans(UI.TRANS).set_ease(UI.EASE)
+		out.tween_callback(layer.queue_free)
+	root.gui_input.connect(func(ev: InputEvent):
+		if (ev is InputEventMouseButton or ev is InputEventScreenTouch) and not ev.pressed:
+			start.call())
+	_title_start = start
+	if OS.get_environment("APEX_TITLE") != "":
+		_title_shot.call_deferred()
+	return true
+
+
+func _title_shot() -> void:
+	for i in 10:
+		await get_tree().process_frame
+	await get_tree().create_timer(2.6).timeout
+	await RenderingServer.frame_post_draw
+	DirAccess.make_dir_recursive_absolute("/tmp/menu")
+	get_viewport().get_texture().get_image().save_png("/tmp/menu/title.png")
+	if _title_start.is_valid():
+		_title_start.call()
+	await get_tree().create_timer(1.4).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("/tmp/menu/title_after.png")
+	get_tree().quit()
+
+
+func _later(cb: Callable) -> void:
+	if _titled:
+		_after_title.append(cb)
+	else:
+		cb.call()
+
+
 ## Credits count to their new value instead of jumping.
-func _opening() -> void:
-	var veil := ColorRect.new()
-	veil.color = Color(0.03, 0.035, 0.045)
-	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ui.add_child(veil)
-	ui.move_child(veil, 0)
-	var tw := veil.create_tween()
-	tw.tween_property(veil, "modulate:a", 0.0, 0.6).set_trans(UI.TRANS).set_ease(UI.EASE)
-	tw.tween_callback(veil.queue_free)
+func _opening(after_title := false) -> void:
+	if not after_title and _title():
+		return
+	if not after_title:
+		var veil := ColorRect.new()
+		veil.color = Color(0.028, 0.035, 0.055)
+		veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+		veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ui.add_child(veil)
+		ui.move_child(veil, 0)
+		var tw := veil.create_tween()
+		tw.tween_property(veil, "modulate:a", 0.0, 0.6).set_trans(UI.TRANS).set_ease(UI.EASE)
+		tw.tween_callback(veil.queue_free)
+	UI.fade_in(header_logo, 0.4, 0.05)
 	UI.stagger(nav_rail, 0.035, 0.3, 0.1)
 	UI.fade_in(header, 0.4, 0.2)
 	UI.fade_in(nav_marker, 0.4, 0.35)
@@ -401,7 +578,7 @@ func _refresh_money() -> void:
 
 
 func _toast(text: String, t := 2.6) -> void:
-	var p := UI.panel(Vector4(20, 12, 20, 12), Color(0.13, 0.14, 0.17, 0.97), 14)
+	var p := UI.panel(Vector4(20, 12, 20, 12), Color(0.12, 0.137, 0.18, 0.97), 14)
 	var tl := UI.label(text, 16, UI.TEXT, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
 	tl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	p.add_child(tl)
@@ -449,6 +626,7 @@ func _go(p: String) -> void:
 		var b: Button = nav_buttons[k]
 		UI.paint(b, k == p, Color(0, 0, 0, 0), 10, Vector4(14, 8, 14, 8), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
 	_move_marker.call_deferred(p)
+	_pad_focus.call_deferred()
 	_clear()
 	match p:
 		"home":
@@ -619,7 +797,7 @@ func _event_card(e: Dictionary) -> Control:
 	var v := UI.vbox(4)
 	p.add_child(v)
 	var top := UI.hbox(8)
-	var tname: String = {"race": "Race", "champ": "Championship", "tt": "Time trial", "duel": "Duel", "overtake": "Comeback", "clean": "Clean race"}[e.type]
+	var tname: String = "Endurance" if e.get("tyres", false) else {"race": "Race", "champ": "Championship", "tt": "Time trial", "duel": "Duel", "overtake": "Comeback", "clean": "Clean race"}[e.type]
 	top.add_child(UI.caps(tname, 12))
 	top.add_child(UI.spacer(0, 0, true))
 	if st.get("done", false):
@@ -717,7 +895,7 @@ func _event_modal(e: Dictionary) -> void:
 func _modal(w := 520.0) -> VBoxContainer:
 	_close_modal()
 	modal = ColorRect.new()
-	(modal as ColorRect).color = Color(0.03, 0.035, 0.045, 0.66)
+	(modal as ColorRect).color = Color(0.028, 0.035, 0.055, 0.66)
 	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ui.add_child(modal)
 	var p := UI.panel(Vector4(32, 28, 32, 28), Color(0.11, 0.118, 0.143, 0.98), 22)
@@ -729,6 +907,7 @@ func _modal(w := 520.0) -> VBoxContainer:
 	p.add_child(v)
 	UI.fade_in(modal, 0.18)
 	_pop_in.call_deferred(p)
+	_pad_focus.call_deferred()
 	return v
 
 
@@ -756,6 +935,23 @@ func _close_modal() -> void:
 
 
 # ------------------------------------------------------------------ quick race
+## Controller: put focus on something sensible on the page or dialog in front.
+func _pad_focus() -> void:
+	if not game.pad_mode:
+		return
+	var where: Node = modal if modal else content
+	for sc in where.find_children("*", "ScrollContainer", true, false):
+		(sc as ScrollContainer).follow_focus = true
+	var f := get_viewport().gui_get_focus_owner()
+	if f and f.is_visible_in_tree() and where.is_ancestor_of(f):
+		return
+	var first := UI.first_focus(where)
+	if first:
+		first.grab_focus()
+	elif nav_buttons.has(page):
+		nav_buttons[page].grab_focus()
+
+
 func _page_quick() -> void:
 	show_car(game.current())
 	var v := _page_panel(640)
@@ -789,15 +985,30 @@ func _page_quick() -> void:
 	var insp := UI.label("Layout based on the " + t.inspired + ".", 13, UI.MUTED)
 	v.add_child(insp)
 	v.add_child(_choice_row("Direction", ["Normal", "Reverse"], 1 if q_rev else 0, func(i): q_rev = i == 1))
-	v.add_child(_choice_row("Laps", ["1", "2", "3", "4", "5"], q_laps - 1, func(i): q_laps = i + 1))
-	v.add_child(_choice_row("Opponents", ["0", "3", "5", "7", "9", "11"], [0, 3, 5, 7, 9, 11].find(q_opp), func(i): q_opp = [0, 3, 5, 7, 9, 11][i]))
+	var lap_hint := UI.label("", 13, UI.MUTED)
+	var set_hint := func():
+		var pay := int(GameS.CLASS_PAY[game.cls(game.current()).id] * 0.7 * (0.55 + 0.15 * q_laps) * GameS.DIFFS[q_diff].pay)
+		lap_hint.text = "Win pays $%s%s" % [GameS.fmt_money(pay), ". Five laps: tyres wear, so plan a pit stop." if q_laps >= 5 and q_opp > 0 else "."]
+	v.add_child(_choice_row("Laps", ["1", "2", "3", "4", "5"], q_laps - 1, func(i):
+		q_laps = i + 1
+		set_hint.call()))
+	v.add_child(_choice_row("Opponents", ["0", "3", "5", "7", "9", "11"], [0, 3, 5, 7, 9, 11].find(q_opp), func(i):
+		q_opp = [0, 3, 5, 7, 9, 11][i]
+		set_hint.call()))
 	var dn := []
 	for d in GameS.DIFFS:
 		dn.append(d.name)
-	v.add_child(_choice_row("AI", dn, q_diff, func(i): q_diff = i))
+	v.add_child(_choice_row("AI", dn, q_diff, func(i):
+		q_diff = i
+		set_hint.call()))
 	v.add_child(_choice_row("Weather", ["Dry", "Wet", "Random"], q_weather, func(i): q_weather = i))
+	set_hint.call()
 	var bh := UI.hbox()
 	bh.alignment = BoxContainer.ALIGNMENT_END
+	lap_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lap_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lap_hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	bh.add_child(lap_hint)
 	bh.add_child(UI.button("Race", func(): game.start_quick(q_track + ("_r" if q_rev else ""), q_laps, q_opp, q_diff, ["dry", "wet", "random"][q_weather]), true, 220, 60))
 	v.add_child(bh)
 
@@ -862,7 +1073,7 @@ func _page_garage() -> void:
 			_go("garage")))
 	v.add_child(strip)
 	var tabs := UI.hbox(6)
-	for t in [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["info", "Info"]]:
+	for t in [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["paint", "Paint"], ["info", "Info"]]:
 		var tb := Button.new()
 		tb.text = t[1]
 		tb.custom_minimum_size = Vector2(130, 42)
@@ -893,6 +1104,8 @@ func _page_garage() -> void:
 			_upgrades(v, id)
 		"tuning":
 			_tuning(v, id)
+		"paint":
+			_paint(v, id)
 		"info":
 			_info(v, id)
 
@@ -977,6 +1190,85 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 			h.add_child(rb)
 		v.add_child(row)
 	v.add_child(UI.label("Removing a part is free but gives no refund. Use it to drop back into a class.", 12, UI.MUTED))
+
+
+## Respray: a swatch grid and the finish. Free, and shown on the car straight away.
+func _paint(v: VBoxContainer, id: String) -> void:
+	if not CarPaint.can_paint(id):
+		v.add_child(UI.label("This car keeps its factory livery.", 16, UI.MUTED))
+		return
+	var cur: Dictionary = game.paint(id)
+	var name_l := UI.label(CarPaint.colour_name(str(cur.c)), 18, UI.TEXT, UI.body(600))
+	var grid := GridContainer.new()
+	grid.columns = 8
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	var swatches := []
+	var key: Array = CarPaint.keys()[id].key
+	for p in CarPaint.PALETTE:
+		var hex: String = p[1]
+		var col := Color(hex) if hex != "" else Color(key[0], key[1], key[2])
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(52, 52)
+		b.tooltip_text = p[0]
+		b.focus_mode = Control.FOCUS_ALL
+		var sel := [str(cur.c) == hex]
+		b.draw.connect(func():
+			var r := Rect2(Vector2(6, 6), b.size - Vector2(12, 12))
+			b.draw_rect(r, col)
+			b.draw_rect(r, Color(1, 1, 1, 0.18), false, 1.0)
+			if hex == "":
+				# factory: a small diagonal mark
+				b.draw_line(r.position + Vector2(r.size.x - 12, r.size.y - 4), r.position + Vector2(r.size.x - 4, r.size.y - 12), Color(1, 1, 1, 0.8), 2.0)
+			if sel[0]:
+				b.draw_rect(Rect2(Vector2(1, 1), b.size - Vector2(2, 2)), UI.TEXT, false, 2.0)
+			elif b.has_focus():
+				b.draw_rect(Rect2(Vector2(1, 1), b.size - Vector2(2, 2)), UI.ACCENT, false, 2.0))
+		for st in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		swatches.append([b, sel])
+		b.pressed.connect(func():
+			UI._click()
+			for sw in swatches:
+				sw[1][0] = false
+				sw[0].queue_redraw()
+			sel[0] = true
+			b.queue_redraw()
+			var f: String = game.paint(id).f
+			game.set_paint(id, hex, f)
+			name_l.text = p[0]
+			_respray(id))
+		b.focus_entered.connect(b.queue_redraw)
+		b.focus_exited.connect(b.queue_redraw)
+		grid.add_child(b)
+	var top := UI.hbox(10)
+	top.add_child(UI.label("Colour", 16, UI.MUTED, UI.body(500)))
+	top.add_child(name_l)
+	v.add_child(top)
+	v.add_child(grid)
+	v.add_child(UI.spacer(0, 4))
+	var fi := 0
+	for i in CarPaint.FINISHES.size():
+		if CarPaint.FINISHES[i][0] == str(cur.f):
+			fi = i
+	var names := []
+	for f in CarPaint.FINISHES:
+		names.append(f[1])
+	v.add_child(_choice_row("Finish", names, fi, func(k: int):
+		game.set_paint(id, str(game.paint(id).c), CarPaint.FINISHES[k][0])
+		_respray(id)))
+	v.add_child(UI.label("Resprays are free and you can change back any time.", 14, UI.MUTED))
+
+
+func _respray(id: String) -> void:
+	if show_inst == null or not is_instance_valid(show_inst) or show_id != id:
+		return
+	CarPaint.apply(show_inst)
+	CarPaint.repaint(show_inst, id, game.paint(id))
+	# a quick sheen across the car so the change reads
+	var tw := show_inst.create_tween()
+	tw.tween_property(show_inst, "scale", Vector3.ONE * 1.02, 0.12).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(show_inst, "scale", Vector3.ONE, 0.25).set_trans(Tween.TRANS_SINE)
 
 
 func _tuning(v: VBoxContainer, id: String) -> void:
@@ -1221,6 +1513,12 @@ func _page_settings() -> void:
 	v.add_child(_choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
 	v.add_child(_choice_row("Camera", ["Chase", "Close", "Hood", "Bumper"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
 	v.add_child(_choice_row("Racing line", ["Off", "Braking", "Full"], ["off", "braking", "full"].find(game.line_mode()), func(i): game.set_setting("line", ["off", "braking", "full"][i])))
+	v.add_child(_choice_row("Touch size", ["Small", "Medium", "Large"], int(game.setting("touch_size")), func(i): game.set_setting("touch_size", i)))
+	v.add_child(_slider_row("Touch opacity", 0.2, 1.0, game.setting("touch_opacity"), func(x): game.set_setting("touch_opacity", x)))
+	v.add_child(_toggle_row("Left-handed", "left_handed", "Pedals on the left, steering on the right"))
+	var pad_l := UI.label("Controllers work too: left stick steers, triggers are throttle and brake, A handbrake, Y rewind, X reset, bumpers shift, View changes camera, Menu pauses. In menus, B goes back and the bumpers change page.", 13, UI.MUTED)
+	pad_l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(pad_l)
 	v.add_child(UI.spacer(0, 4))
 	v.add_child(UI.label("Assists", 24, UI.TEXT, UI.display(600)))
 	v.add_child(_toggle_row("Steering assist", "steer_assist", "Full input asks for the grip-limited angle"))
@@ -1240,10 +1538,21 @@ func _page_settings() -> void:
 	v.add_child(_choice_row("Units", ["MPH", "KM/H"], 0 if game.setting("units") == "mph" else 1, func(i): game.set_setting("units", "mph" if i == 0 else "kmh")))
 	v.add_child(_slider_row("Engine volume", 0.0, 1.0, game.setting("engine"), func(x): game.set_setting("engine", x)))
 	v.add_child(_toggle_row("Vibration", "haptics", ""))
+	v.add_child(UI.spacer(0, 4))
+	v.add_child(UI.label("Your progress", 24, UI.TEXT, UI.display(600)))
+	var bl := UI.label("Progress is saved on this phone and in your Android backup. For a copy you control, copy a backup code and keep it in a note or an email to yourself; paste it back here to restore, on this phone or a new one.", 13, UI.MUTED)
+	bl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(bl)
+	var bh0 := UI.hbox(10)
+	bh0.add_child(UI.button("Copy backup code", func():
+		DisplayServer.clipboard_set(game.backup_code())
+		_toast("Backup code copied. Paste it somewhere safe.", 3.5), false, 0, 46))
+	bh0.add_child(UI.button("Restore from code", _restore_modal, false, 0, 46))
+	v.add_child(bh0)
 	v.add_child(UI.rule())
 	var ota := get_node_or_null("/root/Ota")
 	var build: int = ota.installed_build() if ota else 1
-	v.add_child(UI.label("APEXLINE %s, build %d. %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 13, UI.MUTED))
+	v.add_child(UI.label("Apex GT %s, build %d. %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 13, UI.MUTED))
 	var cred := UI.label("Circuit layouts from bacinger/f1-circuits (MIT). Cars: Lowpoly Vehicle Mega Pack. Props: Kenney Racing Kit (CC0), Quaternius Ultimate Nature (CC0). Sound: Vehicle SFX by heyheythere. Fonts: Barlow Condensed and Inter (OFL).", 12, UI.MUTED)
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(cred)
@@ -1263,6 +1572,38 @@ func _page_settings() -> void:
 			_refresh_money()
 			_starter_modal(), true, 140))
 		mv.add_child(bh), false, 220, 46))
+
+
+func _restore_modal() -> void:
+	var r: Dictionary = game.read_backup(DisplayServer.clipboard_get())
+	var mv := _modal(500)
+	if not r.ok:
+		mv.add_child(UI.heading("Nothing to restore", 32))
+		var l := UI.label("Copy your backup code first, then tap Restore from code. %s" % r.why, 16, UI.MUTED)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD
+		mv.add_child(l)
+		var bh := UI.hbox(10)
+		bh.alignment = BoxContainer.ALIGNMENT_END
+		bh.add_child(UI.button("Close", _close_modal, true, 130))
+		mv.add_child(bh)
+		return
+	var d: Dictionary = r.data
+	var cars_n: int = (d.owned as Dictionary).size() if d.owned is Dictionary else 0
+	var races_n := int(d.get("stats", {}).get("races", 0)) if d.get("stats") is Dictionary else 0
+	mv.add_child(UI.heading("Restore this backup?", 32))
+	var l2 := UI.label("$%s, %d car%s, %d race%s run. This replaces your progress on this phone; settings stay as they are." % [
+		GameS.fmt_money(int(d.money)), cars_n, "" if cars_n == 1 else "s", races_n, "" if races_n == 1 else "s"], 16, UI.MUTED)
+	l2.autowrap_mode = TextServer.AUTOWRAP_WORD
+	mv.add_child(l2)
+	var bh2 := UI.hbox(10)
+	bh2.alignment = BoxContainer.ALIGNMENT_END
+	bh2.add_child(UI.button("Cancel", _close_modal, false, 130))
+	bh2.add_child(UI.button("Restore", func():
+		game.restore_backup(d)
+		_close_modal()
+		game.return_page = "settings"
+		game.go_scene("res://scenes/menu.tscn"), true, 150))
+	mv.add_child(bh2)
 
 
 func _find_button(n: Node, text: String) -> Button:
@@ -1317,6 +1658,7 @@ func _starter_modal() -> void:
 	(modal as ColorRect).color = Color(0.02, 0.022, 0.03, 0.82)
 	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ui.add_child(modal)
+	_pad_focus.call_deferred()
 	var v := UI.vbox(16)
 	v.set_anchors_preset(Control.PRESET_CENTER)
 	v.position = Vector2(-500, -250)

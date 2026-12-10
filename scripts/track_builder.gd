@@ -722,7 +722,7 @@ func _start_area() -> void:
 	var beam := _box(mid, Vector3(span, 1.4, 0.8), r.cross(Vector3.UP), mats.dark)
 	beam.transform.basis = Basis(r, Vector3.UP, r.cross(Vector3.UP).normalized())
 	var label := Label3D.new()
-	label.text = "APEXLINE"
+	label.text = "APEX GT"
 	label.font_size = 160
 	label.pixel_size = 0.006
 	label.outline_size = 0

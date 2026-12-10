@@ -8,6 +8,8 @@ const GameS = preload("res://scripts/game.gd")
 signal pause_pressed
 signal camera_pressed
 signal reset_pressed
+signal rewind_pressed
+signal pit_pressed
 
 var race
 var car
@@ -29,6 +31,13 @@ var msg_sub: Label
 var dmg_l: Label
 var assist_l: Label
 var reset_b: Control
+var rewind_b: Button
+var pit_b: Button
+var tyre_box: HBoxContainer
+var tyre_l: Label
+var tyre_bar: Control
+var _pit_shown := ""
+var _rw_left := -1
 var _msg_t := 0.0
 var _lights_on := 0
 var _lights_green := false
@@ -114,6 +123,21 @@ func _build_top() -> void:
 	h.get_parent().remove_child(h)
 	tlv.add_child(h)
 	tlv.add_child(gap_l)
+	# tyre wear, only in long races: a label and a thin bar
+	tyre_box = UI.hbox(8)
+	tyre_l = UI.label("Tyres 100%", 13, UI.TEXT, UI.body(600))
+	tyre_bar = Control.new()
+	tyre_bar.custom_minimum_size = Vector2(64, 4)
+	tyre_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tyre_bar.draw.connect(func():
+		tyre_bar.draw_rect(Rect2(Vector2.ZERO, tyre_bar.size), Color(1, 1, 1, 0.12))
+		var g: float = 1.0 - car.tyre_wear
+		var col := UI.GOOD if g > 0.55 else (UI.GOLD if g > 0.3 else UI.BAD)
+		tyre_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(tyre_bar.size.x * g, tyre_bar.size.y)), col))
+	tyre_box.add_child(tyre_l)
+	tyre_box.add_child(tyre_bar)
+	tyre_box.visible = false
+	tlv.add_child(tyre_box)
 	tl.add_child(tlv)
 	# timing, top centre
 	var tc := _corner_panel()
@@ -142,13 +166,31 @@ func _build_top() -> void:
 	map.draw.connect(_draw_map)
 	root.add_child(map)
 	var bar := UI.hbox(8)
-	bar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	bar.position = Vector2(-190, 16)
+	bar.anchor_left = 1.0
+	bar.anchor_right = 1.0
+	bar.offset_right = -20
+	bar.offset_left = -20
+	bar.offset_top = 16
+	bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	bar.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(bar)
-	bar.add_child(_icon_button("cam", func(): camera_pressed.emit()))
-	bar.add_child(_icon_button("pause", func(): pause_pressed.emit()))
 	reset_b = _icon_button("reset", func(): reset_pressed.emit())
 	bar.add_child(reset_b)
+	pit_b = Button.new()
+	pit_b.text = "Pit"
+	pit_b.custom_minimum_size = Vector2(74, 50)
+	pit_b.focus_mode = Control.FOCUS_NONE
+	pit_b.add_theme_font_override("font", UI.display(700))
+	pit_b.add_theme_font_size_override("font_size", 20)
+	pit_b.pressed.connect(func(): pit_pressed.emit())
+	pit_b.visible = false
+	bar.add_child(pit_b)
+	rewind_b = _icon_button("rewind", func(): rewind_pressed.emit()) as Button
+	rewind_b.custom_minimum_size = Vector2(76, 50)
+	rewind_b.visible = false
+	bar.add_child(rewind_b)
+	bar.add_child(_icon_button("cam", func(): camera_pressed.emit()))
+	bar.add_child(_icon_button("pause", func(): pause_pressed.emit()))
 
 
 func _icon_button(kind: String, cb: Callable) -> Control:
@@ -157,6 +199,8 @@ func _icon_button(kind: String, cb: Callable) -> Control:
 	b.add_theme_stylebox_override("normal", UI.sb(Color(0.05, 0.055, 0.07, 0.62), UI.LINE, 12))
 	b.add_theme_stylebox_override("hover", UI.sb(Color(0.1, 0.11, 0.13, 0.8), UI.LINE, 12))
 	b.add_theme_stylebox_override("pressed", UI.sb(UI.ACCENT.darkened(0.2), UI.ACCENT, 12))
+	b.add_theme_stylebox_override("disabled", UI.sb(Color(0.05, 0.055, 0.07, 0.35), Color(1, 1, 1, 0.04), 12))
+	b.focus_mode = Control.FOCUS_NONE
 	b.pressed.connect(cb)
 	b.draw.connect(_draw_icon.bind(b, kind))
 	return b
@@ -172,6 +216,15 @@ func _draw_icon(b: Control, kind: String) -> void:
 		"cam":
 			b.draw_rect(Rect2(c + Vector2(-11, -6), Vector2(16, 13)), col, false, 2.0)
 			b.draw_colored_polygon(PackedVector2Array([c + Vector2(6, -2), c + Vector2(12, -6), c + Vector2(12, 7), c + Vector2(6, 3)]), col)
+		"rewind":
+			var on := (b as Button).disabled == false
+			var ic := col if on else Color(col, 0.35)
+			var x0 := c.x - 24.0
+			for k in 2:
+				var x := x0 + k * 11.0
+				b.draw_colored_polygon(PackedVector2Array([Vector2(x, c.y), Vector2(x + 12, c.y - 8), Vector2(x + 12, c.y + 8)]), ic)
+			var f := UI.display(700)
+			b.draw_string(f, Vector2(c.x + 8, c.y + 8), str(maxi(_rw_left, 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, ic)
 		"reset":
 			b.draw_arc(c, 9, -PI * 0.2, PI * 1.5, 24, col, 2.5, true)
 			b.draw_colored_polygon(PackedVector2Array([c + Vector2(6, -11), c + Vector2(12, -4), c + Vector2(4, -3)]), col)
@@ -243,14 +296,49 @@ func _build_pads() -> void:
 		tilt_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tilt_meter.draw.connect(_draw_tilt)
 		root.add_child(tilt_meter)
+	# size and see-through from the settings; left-handed puts the pedals on the left
+	var game := get_node("/root/Game")
+	var k: float = [0.86, 1.0, 1.16][int(game.setting("touch_size"))]
+	var lh: bool = game.setting("left_handed") or OS.get_environment("APEX_LH") != ""
+	var place := func(name: String, r: Rect2, right: bool):
+		# scale about the screen corner the pad is anchored to
+		var rr := Rect2(r.position * k, r.size * k)
+		if lh:
+			right = not right
+			rr.position.x = -(rr.position.x + rr.size.x)
+		_pad(name, rr, right)
 	if not tilt:
-		_pad("left", Rect2(24, -214, 150, 190), false)
-		_pad("right", Rect2(186, -214, 150, 190), false)
-	_pad("brake", Rect2(-346, -200, 140, 176), true)
-	_pad("gas", Rect2(-194, -250, 170, 226), true)
+		# mirrored, the arrows keep their order: left arrow on the left of the pair
+		place.call("left", Rect2(186 if lh else 24, -214, 150, 190), false)
+		place.call("right", Rect2(24 if lh else 186, -214, 150, 190), false)
+	place.call("brake", Rect2(-346, -200, 140, 176), true)
+	place.call("gas", Rect2(-194, -250, 170, 226), true)
 	if manual:
-		_pad("up", Rect2(-112, -330, 88, 66), true)
-		_pad("down", Rect2(-206, -330, 88, 66), true)
+		place.call("up", Rect2(-112, -330, 88, 66), true)
+		place.call("down", Rect2(-206, -330, 88, 66), true)
+	if tilt and lh:
+		tilt_meter.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		tilt_meter.position = Vector2(-328, -120)
+	var op: float = game.setting("touch_opacity")
+	for n in pads:
+		pads[n].modulate.a = op
+	if tilt_meter:
+		tilt_meter.modulate.a = op
+	set_touch_visible(not game.pad_mode)
+	game.pad_mode_changed.connect(func(on): set_touch_visible(not on))
+
+
+func visible_all(on: bool) -> void:
+	if root:
+		root.visible = on
+
+
+## Hidden while a controller drives; back as soon as the screen is touched.
+func set_touch_visible(on: bool) -> void:
+	for n in pads:
+		pads[n].visible = on
+	if tilt_meter:
+		tilt_meter.visible = on
 
 
 func _draw_pad(c: Control, name: String) -> void:
@@ -581,6 +669,28 @@ func _process(delta: float) -> void:
 	assist_l.text = "  ".join(a)
 	assist_l.add_theme_color_override("font_color", UI.ACCENT if car.draft > 0.3 else UI.MUTED)
 	reset_b.visible = race.can_reset()
+	if race.tyres_on:
+		tyre_box.visible = true
+		tyre_l.text = "Tyres %d%%" % int(round((1.0 - car.tyre_wear) * 100.0))
+		tyre_bar.queue_redraw()
+		var ps: String = race.pit_status()
+		pit_b.visible = ps != "none"
+		if ps != _pit_shown:
+			_pit_shown = ps
+			pit_b.text = {"req": "Pit in", "pit": "In pit"}.get(ps, "Pit")
+			var on := ps in ["req", "pit"]
+			pit_b.add_theme_stylebox_override("normal", UI.sb(UI.ACCENT if on else Color(0.05, 0.055, 0.07, 0.62), UI.ACCENT if on else UI.LINE, 12))
+			pit_b.add_theme_stylebox_override("hover", UI.sb(UI.ACCENT if on else Color(0.1, 0.11, 0.13, 0.8), UI.ACCENT if on else UI.LINE, 12))
+			pit_b.add_theme_stylebox_override("pressed", UI.sb(UI.ACCENT.darkened(0.2), UI.ACCENT, 12))
+			pit_b.disabled = ps == "pit"
+	if race.rewind:
+		rewind_b.visible = race.phase in ["racing", "finished", "rewind"] and not race.player_finished
+		var can: bool = race.can_rewind()
+		var n: int = race.rewind.left()
+		if rewind_b.disabled == can or n != _rw_left:
+			rewind_b.disabled = not can
+			_rw_left = n
+			rewind_b.queue_redraw()
 	map.queue_redraw()
 
 

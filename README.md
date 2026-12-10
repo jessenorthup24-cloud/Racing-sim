@@ -1,4 +1,4 @@
-# APEXLINE — street circuit racing simulator (Godot 4.4, Android)
+# Apex GT — street circuit racing simulator (Godot 4.4, Android)
 
 Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscape, touch controls.
 
@@ -17,10 +17,24 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   some dailies and as a Quick race option. **Slipstream** between all cars (`race_fx.gd`).
 - **Progression**: race bonuses (clean race, fastest lap, places gained), driver XP and levels
   with cash rewards, 34 career goals, time-trial ghosts per circuit and class (`ghost.gd`).
+- **Rewind** (`rewind.gd`): the last 10 s of every car, the clock and the race state are kept;
+  three rewinds of 5 s per race, each taking 15% off that race's credits. Not in time trials.
+- **Replays and photo mode** (`replay.gd`): every car recorded at 20 Hz; TV, chase and orbit
+  cameras, speed, scrubbing, any car; photo mode hides the interface.
+- **Paint** (`car_paint.gd`, `data/paint_keys.json` from `tools/paint_keys.py`): each car's body
+  colour family is found from its model; a respray shader recolours those texels with 15 colours
+  and gloss, metallic or matte finishes.
+- **Tyres and pit stops**: Endurance events (and races of 5+ laps) wear tyres (up to 18% grip
+  lost); a pit stop at the line (pit lane limit, ~4 s stop, cars pass through each other) fits
+  new ones. AI pick their own stop lap.
+- **Controllers**: stick and triggers drive; menus navigate with focus rings, B goes back.
+  Touch controls have size, opacity and left-handed options.
 - **Saves** (`game.gd`): written to `save.tmp.json`, read back, then swapped in with the previous
   save kept as `save.bak.json`; loading falls back to the temp copy, then the backup, and keeps
   an unreadable file as `save.damaged.json`. Every field is type- and range-checked on load.
-  Saved on every purchase/result and whenever the app goes to the background.
+  Saved on every purchase/result and whenever the app goes to the background. Settings can copy
+  the whole save as a backup code (gzip + base64 + checksum) and restore it; Android auto backup
+  is on in the export.
 
 ## Layout
 - `scenes/` boot, menu, race. `boot.gd` loads an OTA pack, then creates the Game/Sfx/Ota nodes.
@@ -36,7 +50,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 2. Editor settings need an Android SDK path; a stub with `platform-tools/adb` and
    `build-tools/35.0.0/apksigner` is enough because the export is unsigned.
 3. `godot --headless --path . --import` then
-   `godot --headless --path . --export-release Android build/APEXLINE-unsigned.apk`
+   `godot --headless --path . --export-release Android build/ApexGT-unsigned.apk`
 4. Sign the APK (uber-apk-signer). The signing key is not stored in this repo.
 
 ## Over-the-air updates

@@ -191,6 +191,33 @@ func _run() -> void:
 	if not same(after, g.save):
 		_diff(after, g.save, "")
 	print("RESULT notes ", out.notes, " xp ", out.xp, " level ", out.level)
+	# 10. paint survives a restart; junk paint is dropped
+	g.set_paint(other, "d81e2a", "metal")
+	for oid in g.save.owned:
+		if oid != other:
+			g.save.owned[oid].paint = {"c": "zzzzzz", "f": "chrome"}
+	g.save_game()
+	g.free()
+	g = _game()
+	check("paint persisted", g.paint(other).c == "d81e2a" and g.paint(other).f == "metal")
+	check("bad paint dropped", g.save.owned.values().filter(func(e): return e.has("paint") and e.paint.c == "zzzzzz").is_empty())
+	# 11. backup code: round trip, damaged codes refused, restore keeps this phone's settings
+	var code: String = g.backup_code()
+	var snap2: Dictionary = g.save.duplicate(true)
+	var rb: Dictionary = g.read_backup(code)
+	check("backup code reads back", rb.ok and int(rb.data.money) == int(g.save.money))
+	check("backup code: cut short refused", not g.read_backup(code.substr(0, code.length() - 12)).ok)
+	check("backup code: wrong text refused", not g.read_backup("hello").ok)
+	var tampered := code.replace(".%s." % code.split(".")[2], ".0000000000.")
+	check("backup code: checksum checked", not g.read_backup(tampered).ok)
+	g.add_money(-int(g.save.money) + 5)
+	g.set_setting("units", "kmh")
+	g.restore_backup(rb.data)
+	check("restore: money back", int(g.save.money) == int(snap2.money))
+	check("restore: settings kept", g.setting("units") == "kmh")
+	g.free()
+	g = _game()
+	check("restore persisted", int(g.save.money) == int(snap2.money) and g.paint(other).c == "d81e2a")
 	g.free()
 	print("SAVE TESTS ", "OK" if fails == 0 else "%d FAILED" % fails, " (money check %d)" % money_before)
 	# put the original save back

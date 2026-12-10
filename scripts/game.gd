@@ -3,8 +3,9 @@ extends Node
 ## championships, daily challenges, settings and the hand-off to and from races.
 
 const Perf = preload("res://scripts/perf.gd")
+const UI = preload("res://scripts/ui.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.1.7"
+const VERSION := "0.2.0"
 
 signal money_changed(value: int)
 signal garage_changed
@@ -63,6 +64,7 @@ func default_save() -> Dictionary:
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9,
 			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
+			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false,
 		},
 	}
 
@@ -177,6 +179,11 @@ func _sanitize() -> void:
 				if e.damage.has(key):
 					dm[key] = clampf(float(e.damage[key]), 0.0, 1.0)
 		owned[str(id)] = {"upgrades": up, "tune": tn, "damage": dm, "races": maxi(int(e.get("races", 0)), 0), "wins": maxi(int(e.get("wins", 0)), 0)}
+		if e.get("paint") is Dictionary:
+			var hx := str(e.paint.get("c", "")).to_lower()
+			var fn := str(e.paint.get("f", "gloss"))
+			if (hx == "" or (hx.length() == 6 and hx.is_valid_hex_number())) and fn in ["gloss", "metal", "matte"]:
+				owned[str(id)].paint = {"c": hx, "f": fn}
 	save.owned = owned
 	if not save.owned.has(save.current):
 		save.current = save.owned.keys()[0] if not save.owned.is_empty() else ""
@@ -269,6 +276,8 @@ func _sanitize() -> void:
 	st.steer_sens = clampf(st.steer_sens, 0.5, 2.0)
 	st.sfx = clampf(st.sfx, 0.0, 1.0)
 	st.engine = clampf(st.engine, 0.0, 1.0)
+	st.touch_size = clampi(st.touch_size, 0, 2)
+	st.touch_opacity = clampf(st.touch_opacity, 0.2, 1.0)
 
 
 static func line_mode_from(v) -> String:
@@ -324,6 +333,88 @@ func line_mode() -> String:
 	if typeof(v) == TYPE_BOOL:
 		return "full" if v else "off"
 	return String(v) if String(v) in ["off", "braking", "full"] else "full"
+
+
+# ------------------------------------------------------------------ backup codes
+## The whole save as one line of text, to keep somewhere safe (a note, an email to yourself)
+## and paste back on this or another phone. Settings stay with the phone.
+const CODE_TAG := "APEXGT1"
+
+
+func backup_code() -> String:
+	var d := save.duplicate(true)
+	d.erase("settings")
+	var txt := JSON.stringify(d)
+	var raw := txt.to_utf8_buffer()
+	var packed := raw.compress(FileAccess.COMPRESSION_GZIP)
+	return "%s.%d.%s.%s" % [CODE_TAG, raw.size(), txt.md5_text().substr(0, 10), Marshalls.raw_to_base64(packed)]
+
+
+## Read a backup code. Returns {"ok": true, "data": Dictionary} or {"ok": false, "why": String}.
+func read_backup(code: String) -> Dictionary:
+	var parts := code.strip_edges().replace("\n", "").replace(" ", "").split(".")
+	if parts.size() != 4 or parts[0] != CODE_TAG:
+		return {"ok": false, "why": "That is not an Apex GT backup code."}
+	var n := int(parts[1])
+	if n <= 0 or n > 8 * 1024 * 1024:
+		return {"ok": false, "why": "The backup code is damaged."}
+	var packed := Marshalls.base64_to_raw(parts[3])
+	if packed.is_empty():
+		return {"ok": false, "why": "The backup code is incomplete. Copy all of it and try again."}
+	var raw := packed.decompress(n, FileAccess.COMPRESSION_GZIP)
+	var txt := raw.get_string_from_utf8()
+	if raw.size() != n or txt.md5_text().substr(0, 10) != parts[2]:
+		return {"ok": false, "why": "The backup code is incomplete. Copy all of it and try again."}
+	var j := JSON.new()
+	if j.parse(txt) != OK or not (j.data is Dictionary) or not j.data.has("money") or not j.data.has("owned"):
+		return {"ok": false, "why": "The backup code is damaged."}
+	return {"ok": true, "data": j.data}
+
+
+## Replace progress with a backup (the current progress is written to save.bak.json first).
+func restore_backup(d: Dictionary) -> void:
+	save_game()
+	if FileAccess.file_exists(SAVE_PATH):
+		DirAccess.copy_absolute(SAVE_PATH, BAK_PATH)
+	var keep: Dictionary = save.settings.duplicate()
+	save = default_save()
+	for k in d:
+		if k == "stats" and d.stats is Dictionary:
+			for sk in d.stats:
+				save.stats[sk] = d.stats[sk]
+		elif k != "settings":
+			save[k] = d[k]
+	save.settings = keep
+	_sanitize()
+	save.version = VERSION
+	save_game()
+	money_changed.emit(int(save.money))
+
+
+## Controller or touch: the last device used decides whether focus rings and touch controls show.
+signal pad_mode_changed(on: bool)
+var pad_mode := false
+
+
+func _input(event: InputEvent) -> void:
+	var pad := false
+	var touch := false
+	if event is InputEventJoypadButton and event.pressed:
+		pad = true
+	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.5:
+		pad = true
+	elif event is InputEventScreenTouch or (event is InputEventMouseButton and event.pressed):
+		touch = true
+	if pad and not pad_mode:
+		_set_pad_mode(true)
+	elif touch and pad_mode:
+		_set_pad_mode(false)
+
+
+func _set_pad_mode(on: bool) -> void:
+	pad_mode = on
+	UI.set_pad_mode(on)
+	pad_mode_changed.emit(on)
 
 
 func setting(key: String):
@@ -425,6 +516,18 @@ func set_current(id: String) -> void:
 		save.current = id
 		save_game()
 		garage_changed.emit()
+
+
+## The car's paint: {"c": "rrggbb" or "" for factory, "f": "gloss" / "metal" / "matte"}.
+func paint(id: String) -> Dictionary:
+	return entry(id).get("paint", {"c": "", "f": "gloss"}) if owned(id) else {"c": "", "f": "gloss"}
+
+
+func set_paint(id: String, hex: String, finish: String) -> void:
+	if not owned(id):
+		return
+	save.owned[id].paint = {"c": hex, "f": finish}
+	save_soon()
 
 
 func give_car(id: String) -> void:
@@ -607,11 +710,14 @@ func _build_events() -> void:
 		_events.append({"id": id + "_duel", "cls": id, "type": "duel", "name": "Duel: %s" % RIVALS[id], "tracks": [t[2]], "laps": laps + 1, "field": 1, "reward": int(pay * 1.3)})
 		_events.append({"id": id + "_comeback", "cls": id, "type": "overtake", "name": "%s Comeback" % tn, "tracks": [t[4]], "laps": laps, "field": 10, "reward": int(pay * 1.2), "goal": 3})
 		_events.append({"id": id + "_clean", "cls": id, "type": "clean", "name": "%s Clean Race" % tn, "tracks": [t[3] + "_r"], "laps": laps, "field": 8, "reward": int(pay * 1.1), "goal": 5})
+		_events.append({"id": id + "_endurance", "cls": id, "type": "race", "name": "%s Endurance" % tn, "tracks": [t[1] + "_r"], "laps": 5 if id in ["D", "C"] else 6, "field": 10, "reward": int(pay * 2.4), "tyres": true})
 
 
 func event_desc(e: Dictionary) -> String:
 	match e.type:
 		"race":
+			if e.get("tyres", false):
+				return "%d laps against %d drivers. Tyres wear out: choose when to pit for new ones." % [e.laps, e.field]
 			return "%d laps against %d drivers. Win for the full purse." % [e.laps, e.field]
 		"champ":
 			return "%d rounds, points 25-18-15-12-10-8-6-4-2-1. Bonus for the title." % e.tracks.size()
@@ -679,7 +785,7 @@ func start_event(e: Dictionary) -> void:
 		field = opponents(car, e.field, diff.skill, seed_v, e.cls)
 	pending = {"mode": e.type, "event": e.id, "track": track_id, "laps": e.laps, "car": car, "field": field,
 		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i,
-		"weather": event_weather(e, round_i)}
+		"weather": event_weather(e, round_i), "tyres": e.get("tyres", false)}
 	_go_race()
 
 
@@ -689,7 +795,7 @@ func start_quick(track_id: String, laps: int, n_opp: int, diff_i: int, weather :
 	var diff: Dictionary = DIFFS[diff_i]
 	var field := opponents(car, n_opp, diff.skill, Time.get_ticks_msec())
 	pending = {"mode": "quick" if n_opp > 0 else "practice", "event": "", "track": track_id, "laps": laps, "car": car, "field": field,
-		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.7), "cls": cls(car).id, "goal": 0, "round": 0, "weather": q_weather(weather)}
+		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.7 * (0.55 + 0.15 * laps)), "cls": cls(car).id, "goal": 0, "round": 0, "weather": q_weather(weather)}
 	_go_race()
 
 
@@ -721,7 +827,7 @@ func go_scene(path: String) -> void:
 		layer.process_mode = Node.PROCESS_MODE_ALWAYS
 		add_child(layer)
 		_fader = ColorRect.new()
-		_fader.color = Color(0.03, 0.035, 0.045)
+		_fader.color = Color(0.028, 0.035, 0.055)
 		_fader.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_fader.modulate.a = 0.0
 		layer.add_child(_fader)
@@ -893,6 +999,12 @@ func finish_race(r: Dictionary) -> Dictionary:
 		if old <= 0.0 or r.best_lap < old:
 			save.records[key] = r.best_lap
 			notes.append("New class record")
+	# rewinds: each one used takes 15% off what this race paid
+	var rw := int(r.get("rewinds", 0))
+	if rw > 0 and earned > 0:
+		var cut := int(earned * minf(0.15 * rw, 0.45))
+		earned -= cut
+		notes.append("%d rewind%s used -$%s" % [rw, "" if rw == 1 else "s", fmt_money(cut)])
 	if earned > 0:
 		add_money(earned, false)
 	# driver XP: distance, result, clean driving and the fastest lap, more on harder AI

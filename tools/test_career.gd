@@ -74,6 +74,25 @@ func _run() -> void:
 	g.start_event(e)
 	out = _finish(1)
 	check("repeat pays less (no first bonus)", g.money() - m0 < int(e.reward * 1.5) and not "First completion bonus" in out.notes, g.money() - m0)
+	# rewinds: two uses take 30% off the race's credits
+	g.start_event(e)
+	out = _finish(1)
+	var full: int = out.earned
+	g.start_event(e)
+	out = _finish(1, {"rewinds": 2})
+	var cut: int = out.earned
+	check("two rewinds take 30%", absi(cut - int(full * 0.7)) <= 2 and out.notes.any(func(n): return str(n).begins_with("2 rewinds used")), [full, cut, out.notes])
+	# endurance: tyres on, longer, pays more than a sprint
+	var en: Dictionary = g.event("D_endurance")
+	g.start_event(en)
+	check("endurance has tyre wear", g.pending.get("tyres", false) and int(g.pending.laps) >= 5 and en.reward > e.reward * 2)
+	out = _finish(1)
+	check("endurance win recorded", g.save.career.D_endurance.done)
+	# quick race pay grows with laps
+	g.start_quick("riviera", 1, 5, 1)
+	var r1: int = g.pending.reward
+	g.start_quick("riviera", 5, 5, 1)
+	check("quick race pay grows with laps", g.pending.reward > r1 * 1.6)
 	# duel: loss pays a little, win pays the purse
 	e = g.event("D_duel")
 	g.start_event(e)

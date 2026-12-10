@@ -98,7 +98,7 @@ func _run() -> void:
 	for c in ["C", "B", "A", "S", "R"]:
 		states.append(["career", {"career_cls": c}])
 		states.append(["dealer", {"dealer_cls": c}])
-	for t in ["upgrades", "tuning", "info"]:
+	for t in ["upgrades", "tuning", "paint", "info"]:
 		states.append(["garage", {"garage_tab": t}])
 	for st in states:
 		var page: String = st[0]
@@ -114,7 +114,7 @@ func _run() -> void:
 		await _open(page)
 		var n := _page_controls().size()
 		print("PAGE %s %s controls=%d" % [page, pre, n])
-		for i in mini(n, 45):
+		for i in mini(n, 60):
 			for k in pre:
 				menu.set(k, pre[k])
 			await _open(page)
@@ -122,7 +122,7 @@ func _run() -> void:
 			if i >= cs.size():
 				break
 			var label := _label(cs[i])
-			if label.to_upper().contains("RESET PROGRESS"):
+			if label.to_upper().contains("RESET PROGRESS") or label.to_upper().contains("RESTORE"):
 				continue
 			print("ACTION %s%s #%d %s" % [page, pre, i, label])
 			_press(cs[i])
