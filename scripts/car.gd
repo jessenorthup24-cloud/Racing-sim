@@ -43,6 +43,8 @@ var engine_load := 0.0
 var _since_shift := 0.0
 var dbg_te := 0.0
 var tc_cut := 1.0
+var assist_geo := 1.0
+var assist_peak := 0.2
 
 # --- telemetry for HUD, audio, AI
 var speed := 0.0         # m/s along the car's forward
@@ -117,6 +119,7 @@ class Wheel:
 	var drive_t := 0.0
 	var inertia := 1.1
 	var abs_cut := 1.0
+	var mesh_basis := Basis()
 
 
 func setup(car_spec: Dictionary, scene: PackedScene) -> void:
@@ -205,6 +208,8 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	# visual wheel pivots
 	for w in wheels:
 		var mi: Node3D = model.find_child(w.name, true, false)
+		if mi == null:
+			mi = model.find_child(w.name + "_*", true, false)
 		w.pivot = Node3D.new()
 		w.pivot.position = w.pos
 		add_child(w.pivot)
@@ -213,8 +218,9 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 			mi.get_parent().remove_child(mi)
 			w.pivot.add_child(mi)
 			mi.transform = Transform3D(t.basis, Vector3.ZERO)
+			w.mesh_basis = t.basis
 			w.mesh = mi
-	_body_mesh = model.find_child("Body", true, false) as MeshInstance3D
+	_body_mesh = model.find_child("Body*", true, false) as MeshInstance3D
 	_ray_q.collision_mask = 1
 	_ray_q.exclude = [get_rid()]
 	_ray_q.hit_from_inside = false
@@ -662,17 +668,19 @@ func _update_controls(dt: float) -> void:
 	var target := in_steer
 	if steer_assist and speed_abs > 4.0:
 		# full input asks for roughly the peak-grip steering angle at this speed
-		var a_lat: float = spec.tire_mu * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * 0.85
+		var a_lat: float = spec.tire_mu * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo
 		var geo := atan(wheelbase * a_lat / (speed_abs * speed_abs))
 		var peak := deg_to_rad(9.0 if not spec.race else 6.5)
-		var lim_a := clampf(geo + peak * 0.72, deg_to_rad(3.0), lock)
+		var lim_a := clampf(geo + peak * assist_peak, deg_to_rad(3.0), lock)
 		target = in_steer * lim_a / lock
 		# counter-steer help when the rear steps out
 		var vel_local := global_transform.basis.inverse() * linear_velocity
 		var slip_ang := atan2(vel_local.x, maxf(-vel_local.z, 1.0))
-		if absf(slip_ang) > 0.08 and speed > 6.0:
+		# only when the rear is stepping out (slip against the steering), never to add lock
+		var oversteer := absf(in_steer) < 0.15 or signf(slip_ang) != signf(in_steer)
+		if oversteer and absf(slip_ang) > 0.08 and speed > 6.0:
 			target += clampf(slip_ang * 1.2, -0.6, 0.6) * (1.0 - absf(in_steer) * 0.5)
-	var rate := 3.2 if absf(target) > absf(_steer_smooth) else 5.0
+	var rate := 4.2 if absf(target) > absf(_steer_smooth) else 6.0
 	_steer_smooth = move_toward(_steer_smooth, clampf(target, -1.0, 1.0), dt * rate)
 	steer_angle = _steer_smooth * lock + misalign
 	# ackermann
@@ -700,7 +708,8 @@ func _process(delta: float) -> void:
 		w.spin += w.omega * delta
 		w.pivot.rotation = Vector3(0, -w.steer if w.front else 0.0, 0)
 		if w.mesh:
-			w.mesh.rotation = Vector3(-w.spin, 0, 0)
+			# spin about the axle, keeping the wheel's own orientation (left wheels are mirrored)
+			w.mesh.transform.basis = Basis(Vector3.RIGHT, -fposmod(w.spin, TAU)) * w.mesh_basis
 	if not lights_mat.is_empty():
 		var e := (2.6 if night else 0.6) + brake_light * 2.0
 		lights_mat[0].emission_energy_multiplier = e

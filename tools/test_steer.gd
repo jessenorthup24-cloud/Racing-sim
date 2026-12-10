@@ -8,6 +8,7 @@ var log_t := 0.0
 var phase := 0
 var vt := 60.0
 var steer := 0.3
+var acc := [0.0, 0.0, 0.0, 0.0]
 
 func _init() -> void:
 	var cars: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json"))
@@ -31,6 +32,9 @@ func _init() -> void:
 	root.add_child(car)
 	car.position = Vector3(0, 0.3, 0)
 	car.steer_assist = OS.get_environment("ASSIST") != ""
+	if OS.get_environment("GK") != "":
+		car.assist_geo = float(OS.get_environment("GK"))
+		car.assist_peak = float(OS.get_environment("PK"))
 	print("CAR ", base.name, " ", base.type, " ", base.drive, " mass ", base.mass, " mu ", base.tire_mu, " wf ", base.weight_front, " cog ", base.cog_height)
 	physics_frame.connect(_tick)
 
@@ -48,7 +52,13 @@ func _tick() -> void:
 	elif phase == 1:
 		car.in_steer = steer
 		car.in_throttle = clampf((vt - v) * 0.1 + 0.15, 0.0, 1.0)
+		if t > 2.5:
+			acc[0] += car.lat_g
+			acc[1] += absf(rad_to_deg(car.wheels[0].alpha))
+			acc[2] += car.speed * 3.6
+			acc[3] += 1.0
 		if t > 6.0:
+			print("SUMMARY latg %.3f alphaF %.1f v %.1f" % [acc[0] / acc[3], acc[1] / acc[3], acc[2] / acc[3]])
 			quit()
 	log_t += dt
 	if log_t >= (0.25 if phase == 1 else 2.0):

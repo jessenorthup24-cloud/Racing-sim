@@ -92,12 +92,70 @@ static func theme() -> Theme:
 	t.set_icon("grabber", "HSlider", gt)
 	t.set_icon("grabber_highlight", "HSlider", gt)
 	t.set_stylebox("panel", "ScrollContainer", StyleBoxEmpty.new())
+	var on_t := _switch_tex(true)
+	var off_t := _switch_tex(false)
+	for ic in ["checked", "checked_mirrored"]:
+		t.set_icon(ic, "CheckButton", on_t)
+	for ic in ["unchecked", "unchecked_mirrored"]:
+		t.set_icon(ic, "CheckButton", off_t)
+	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		t.set_stylebox(st, "CheckButton", StyleBoxEmpty.new())
 	t.set_stylebox("scroll", "VScrollBar", sb(Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
 	t.set_stylebox("grabber", "VScrollBar", sb(Color(1, 1, 1, 0.18), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
 	t.set_stylebox("scroll", "HScrollBar", sb(Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), 3, 0, Vector4(0, 2, 0, 2)))
 	t.set_stylebox("grabber", "HScrollBar", sb(Color(1, 1, 1, 0.18), Color(0, 0, 0, 0), 3, 0, Vector4(0, 2, 0, 2)))
 	_theme = t
 	return t
+
+
+## Style every state of a button so a selection shows even while a finger still "hovers" it
+## (touch screens leave the last tapped button in the hover state).
+static func paint(b: Button, selected: bool, sel_bg: Color = ACCENT, radius := 10, pad := Vector4(12, 6, 12, 6), sel_font: Color = Color.WHITE,
+		off_bg: Color = Color(1, 1, 1, 0.04), off_border: Color = LINE, off_font: Color = MUTED, sel_border: Color = Color(0, 0, 0, 0)) -> void:
+	var states := ["normal", "hover", "pressed", "hover_pressed", "disabled"]
+	var fonts := ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	if selected:
+		var on := sb(sel_bg, sel_border, radius, 2 if sel_border.a > 0.0 else 0, pad)
+		for st in states:
+			b.add_theme_stylebox_override(st, on)
+		for fc in fonts:
+			b.add_theme_color_override(fc, sel_font)
+	else:
+		b.add_theme_stylebox_override("normal", sb(off_bg, off_border, radius, 1, pad))
+		b.add_theme_stylebox_override("hover", sb(off_bg.lightened(0.04) if off_bg.a > 0.0 else Color(1, 1, 1, 0.05), off_border.lightened(0.2), radius, 1, pad))
+		b.add_theme_stylebox_override("pressed", sb(sel_bg.darkened(0.25), sel_bg, radius, 1, pad))
+		b.add_theme_stylebox_override("hover_pressed", sb(sel_bg.darkened(0.25), sel_bg, radius, 1, pad))
+		b.add_theme_stylebox_override("disabled", sb(off_bg, off_border, radius, 1, pad))
+		b.add_theme_color_override("font_color", off_font)
+		b.add_theme_color_override("font_hover_color", TEXT)
+		b.add_theme_color_override("font_pressed_color", Color.WHITE)
+		b.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+		b.add_theme_color_override("font_focus_color", off_font)
+
+
+static func _switch_tex(on: bool) -> ImageTexture:
+	var w := 56
+	var h := 32
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var track_col := ACCENT if on else Color("3a3f4a")
+	var r := h * 0.5
+	var knob := Vector2(w - r, r) if on else Vector2(r, r)
+	for y in h:
+		for x in w:
+			var p := Vector2(x + 0.5, y + 0.5)
+			# capsule distance
+			var cx := clampf(p.x, r, w - r)
+			var d := p.distance_to(Vector2(cx, r))
+			var a := clampf(r - d, 0.0, 1.0)
+			var col := Color(track_col, a)
+			var dk := p.distance_to(knob)
+			var ka := clampf(r - 3.0 - dk, 0.0, 1.0)
+			col = col.lerp(Color(1, 1, 1, 1), ka)
+			col.a = maxf(a, ka)
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
 
 
 static func label(text: String, size := 18, color := TEXT, f: Font = null, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:

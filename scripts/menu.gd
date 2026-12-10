@@ -60,6 +60,28 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	var n := 1
 	for p in pages:
 		var parts := p.split(":")
+		if parts[0] == "tap":
+			var bt := _find_button(ui, parts[1])
+			if bt:
+				var c := bt.get_global_rect().get_center()
+				for pressed in [true, false]:
+					var ev := InputEventMouseButton.new()
+					ev.button_index = MOUSE_BUTTON_LEFT
+					ev.pressed = pressed
+					ev.position = c
+					ev.global_position = c
+					Input.parse_input_event(ev)
+					await get_tree().process_frame
+				var mv := InputEventMouseMotion.new()
+				mv.position = c
+				mv.global_position = c
+				Input.parse_input_event(mv)
+			for i in 10:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_tap_%s.png" % [n, parts[1]])
+			n += 1
+			continue
 		if parts.size() > 1:
 			match parts[0]:
 				"career":
@@ -294,12 +316,7 @@ func _go(p: String) -> void:
 	page = p
 	for k in nav_buttons:
 		var b: Button = nav_buttons[k]
-		if k == p:
-			b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 12, 0, Vector4(18, 10, 18, 10)))
-			b.add_theme_color_override("font_color", UI.TEXT)
-		else:
-			b.add_theme_stylebox_override("normal", UI.sb(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 12, 0, Vector4(18, 10, 18, 10)))
-			b.add_theme_color_override("font_color", UI.MUTED)
+		UI.paint(b, k == p, Color(1, 1, 1, 0.08), 12, Vector4(18, 10, 18, 10), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
 	_clear()
 	match p:
 		"home":
@@ -422,12 +439,7 @@ func _class_tabs(sel: String, cb: Callable, with_all := false) -> HBoxContainer:
 		b.text = id
 		b.custom_minimum_size = Vector2(52 if id != "All" else 64, 44)
 		var col: Color = UI.TEXT if id == "All" else Perf.CLASSES[Perf.class_index(id)].color
-		if id == sel:
-			b.add_theme_stylebox_override("normal", UI.sb(col, Color(0, 0, 0, 0), 10, 0, Vector4(10, 6, 10, 6)))
-			b.add_theme_color_override("font_color", UI.BG)
-		else:
-			b.add_theme_stylebox_override("normal", UI.sb(Color(0, 0, 0, 0), Color(col, 0.6), 10, 1, Vector4(10, 6, 10, 6)))
-			b.add_theme_color_override("font_color", col)
+		UI.paint(b, id == sel, col, 10, Vector4(10, 6, 10, 6), UI.BG, Color(0, 0, 0, 0), Color(col, 0.6), col)
 		var cid: String = id
 		b.pressed.connect(func():
 			UI._click()
@@ -605,7 +617,7 @@ func _page_quick() -> void:
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(285, 76)
 		b.text = ""
-		b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.06) if sel else Color(1, 1, 1, 0.025), UI.ACCENT if sel else UI.LINE, 12))
+		UI.paint(b, sel, Color(1, 1, 1, 0.07), 12, Vector4(18, 10, 18, 10), UI.TEXT, Color(1, 1, 1, 0.025), UI.LINE, UI.MUTED, UI.ACCENT)
 		var bv := UI.vbox(0)
 		bv.position = Vector2(16, 10)
 		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -650,13 +662,7 @@ func _choice_row(name: String, opts: Array, sel: int, cb: Callable) -> Control:
 		h.add_child(b)
 	var paint := func(k: int):
 		for i in buttons.size():
-			var bb: Button = buttons[i]
-			if i == k:
-				bb.add_theme_stylebox_override("normal", UI.sb(UI.ACCENT, Color(0, 0, 0, 0), 10, 0, Vector4(12, 6, 12, 6)))
-				bb.add_theme_color_override("font_color", Color.WHITE)
-			else:
-				bb.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.04), UI.LINE, 10, 1, Vector4(12, 6, 12, 6)))
-				bb.add_theme_color_override("font_color", UI.MUTED)
+			UI.paint(buttons[i], i == k)
 	paint.call(sel)
 	for i in buttons.size():
 		var k := i
@@ -700,8 +706,7 @@ func _page_garage() -> void:
 		tb.text = t[1].to_upper()
 		tb.custom_minimum_size = Vector2(130, 42)
 		var on: bool = garage_tab == t[0]
-		tb.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.08) if on else Color(0, 0, 0, 0), UI.ACCENT if on else UI.LINE, 10))
-		tb.add_theme_color_override("font_color", UI.TEXT if on else UI.MUTED)
+		UI.paint(tb, on, Color(1, 1, 1, 0.08), 10, Vector4(18, 8, 18, 8), UI.TEXT, Color(0, 0, 0, 0), UI.LINE, UI.MUTED, UI.ACCENT)
 		var key: String = t[0]
 		tb.pressed.connect(func():
 			UI._click()
@@ -734,8 +739,7 @@ func _page_garage() -> void:
 func _thumb_button(id: String, selected: bool, cb: Callable) -> Control:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(140, 84)
-	b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.05), UI.ACCENT if selected else UI.LINE, 10, 2 if selected else 1, Vector4(0, 0, 0, 0)))
-	b.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.08), UI.ACCENT, 10, 1, Vector4(0, 0, 0, 0)))
+	UI.paint(b, selected, Color(1, 1, 1, 0.08), 10, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.05), UI.LINE, UI.MUTED, UI.ACCENT)
 	var tr := TextureRect.new()
 	tr.texture = _thumb(id)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -958,8 +962,7 @@ func _dealer_card(c: Dictionary) -> Control:
 	var sel: bool = c.id == dealer_sel
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(158, 128)
-	b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.06) if sel else Color(1, 1, 1, 0.025), UI.ACCENT if sel else UI.LINE, 12, 2 if sel else 1, Vector4(0, 0, 0, 0)))
-	b.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 12, 1, Vector4(0, 0, 0, 0)))
+	UI.paint(b, sel, Color(1, 1, 1, 0.07), 12, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.025), UI.LINE, UI.MUTED, UI.ACCENT)
 	var tr := TextureRect.new()
 	tr.texture = _thumb(c.id)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -1029,6 +1032,7 @@ func _page_settings() -> void:
 	v.add_child(UI.caps("Controls", 12, UI.ACCENT))
 	v.add_child(_choice_row("Steering", ["Buttons", "Tilt"], 1 if game.setting("controls") == "tilt" else 0, func(i): game.set_setting("controls", "tilt" if i == 1 else "buttons")))
 	v.add_child(_slider_row("Tilt sensitivity", 0.5, 2.0, game.setting("steer_sens"), func(x): game.set_setting("steer_sens", x)))
+	v.add_child(_toggle_row("Invert tilt", "tilt_invert", "Only if tilting right steers left on your phone"))
 	v.add_child(_choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
 	v.add_child(_choice_row("Camera", ["Chase", "Close", "Hood", "Bumper"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
 	v.add_child(UI.caps("Assists", 12, UI.ACCENT))
@@ -1071,6 +1075,16 @@ func _page_settings() -> void:
 			_refresh_money()
 			_starter_modal(), true, 140))
 		mv.add_child(bh), false, 220, 46))
+
+
+func _find_button(n: Node, text: String) -> Button:
+	if n is Button and (n as Button).text == text and (n as Button).is_visible_in_tree():
+		return n
+	for c in n.get_children():
+		var r := _find_button(c, text)
+		if r:
+			return r
+	return null
 
 
 func _toggle_row(name: String, key: String, hint: String) -> Control:

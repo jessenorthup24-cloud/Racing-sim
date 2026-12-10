@@ -4,7 +4,7 @@ extends Camera3D
 var target: Node3D
 var mode := 0
 const MODES := ["Chase", "Close", "Hood", "Bumper"]
-var _yaw := 0.0
+var _dir := Vector3.FORWARD  # direction the chase camera looks along (flat)
 var _pos := Vector3.ZERO
 var _shake := 0.0
 var _fov := 62.0
@@ -15,10 +15,14 @@ var orbit_center := Vector3.ZERO
 func snap() -> void:
 	if target == null:
 		return
-	var b: Basis = target.global_transform.basis
-	_yaw = atan2(-b.z.x, -b.z.z)
+	_dir = _flat(-target.global_transform.basis.z, Vector3.FORWARD)
 	_pos = _desired()
 	global_position = _pos
+
+
+static func _flat(v: Vector3, fallback: Vector3) -> Vector3:
+	v.y = 0.0
+	return v.normalized() if v.length() > 0.01 else fallback
 
 
 func shake(a: float) -> void:
@@ -30,13 +34,11 @@ func _desired() -> Vector3:
 	var d: Dictionary = car.spec.dims
 	var L: float = d.length
 	var H: float = d.height
-	var fwd := Vector3(sin(_yaw), 0, cos(_yaw)) * -1.0
-	fwd = Vector3(-sin(_yaw), 0, -cos(_yaw))
 	match mode:
 		0:
-			return car.global_position - fwd * (L * 0.5 + 4.6) + Vector3.UP * (H + 1.15)
+			return car.global_position - _dir * (L * 0.5 + 4.6) + Vector3.UP * (H + 1.15)
 		1:
-			return car.global_position - fwd * (L * 0.5 + 2.6) + Vector3.UP * (H + 0.55)
+			return car.global_position - _dir * (L * 0.5 + 2.6) + Vector3.UP * (H + 0.55)
 	return car.global_position
 
 
@@ -58,13 +60,15 @@ func _physics_process(delta: float) -> void:
 			snap()
 		return
 	var d: Dictionary = car.spec.dims
-	var car_yaw := atan2(-b.z.x, -b.z.z)
 	if mode <= 1:
-		# follow the direction of travel a little, the nose mostly
-		var vel: Vector3 = car.linear_velocity
-		var vyaw := atan2(-vel.x, -vel.z) if spd > 4.0 else car_yaw
-		var want := lerp_angle(car_yaw, vyaw, 0.35)
-		_yaw = lerp_angle(_yaw, want, 1.0 - exp(-delta * (5.5 if mode == 0 else 7.5)))
+		# look along the nose, leaning a little toward the direction of travel in slides
+		var nose := _flat(-b.z, _dir)
+		var vel := _flat(car.linear_velocity, nose) if spd > 4.0 else nose
+		if vel.dot(nose) < 0.0:
+			vel = nose  # reversing: keep looking forward
+		var want := (nose * 0.75 + vel * 0.25).normalized()
+		var k := 1.0 - exp(-delta * (5.5 if mode == 0 else 7.5))
+		_dir = _dir.slerp(want, k).normalized() if _dir.dot(want) > -0.95 else want
 		var des := _desired()
 		_pos = _pos.lerp(des, 1.0 - exp(-delta * 14.0))
 		# keep height tight to the car so crests do not swing the camera
@@ -78,8 +82,7 @@ func _physics_process(delta: float) -> void:
 			global_position = hit.position - dir * 0.35 + Vector3.UP * 0.4
 		else:
 			global_position = _pos
-		var fwd := Vector3(-sin(_yaw), 0, -cos(_yaw))
-		look_at(car.global_position + fwd * 5.0 + Vector3.UP * (d.height * 0.55), Vector3.UP)
+		look_at(car.global_position + _dir * 5.0 + Vector3.UP * (d.height * 0.55), Vector3.UP)
 	elif mode == 2:
 		global_transform = xf * Transform3D(Basis(), Vector3(0, d.height * 0.84, d.front * 0.05))
 	else:

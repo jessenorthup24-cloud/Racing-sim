@@ -2,7 +2,7 @@ extends Node
 ## First scene. Loads a downloaded update pack if one is newer than this build, then creates
 ## the game services and opens the menu. Keep this file small: it cannot be updated over the air.
 
-const BUILD := 1
+const BUILD := 2
 const PACK := "user://ota/game.pck"
 const PACK_INFO := "user://ota/game.json"
 

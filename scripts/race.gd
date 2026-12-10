@@ -285,6 +285,7 @@ func _physics_process(delta: float) -> void:
 		if cam.intro <= 0.0:
 			phase = "lights"
 			lights_t = 0.0
+			hud.recenter_tilt()
 			hud.show_message(game.tracks[cfg.track].name, _mode_line(), 2.6)
 	elif phase == "lights":
 		lights_t += delta
@@ -777,6 +778,10 @@ func _pause() -> void:
 		v.add_child(UI.button("Restart", func():
 			get_tree().paused = false
 			get_tree().reload_current_scene()))
+	if hud.tilt:
+		v.add_child(UI.button("Recenter tilt", func():
+			hud.recenter_tilt()
+			_resume()))
 	var line := "Assists: %s%s%s" % ["ABS " if player.abs_on else "", "TC " if player.tc_on else "", "Steer" if player.steer_assist else ""]
 	v.add_child(UI.label(line, 14, UI.MUTED))
 	v.add_child(UI.button("Quit to menu", _to_menu))

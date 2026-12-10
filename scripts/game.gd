@@ -4,7 +4,7 @@ extends Node
 
 const Perf = preload("res://scripts/perf.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.1.0"
+const VERSION := "0.1.1"
 
 signal money_changed(value: int)
 signal garage_changed
@@ -57,7 +57,7 @@ func default_save() -> Dictionary:
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": true, "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9,
-			"haptics": true, "difficulty": 1, "damage": true,
+			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
 		},
 	}
 

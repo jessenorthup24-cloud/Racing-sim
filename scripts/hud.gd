@@ -42,6 +42,12 @@ var steer_r := false
 var gas := false
 var brake := false
 var tilt := false
+var tilt_invert := false
+var tilt_value := 0.0
+var _tilt_zero := 0.0
+var _tilt_f := 0.0
+var _tilt_cal := false
+var tilt_meter: Control
 var sens := 1.0
 var manual := false
 
@@ -51,6 +57,7 @@ func setup(r, c) -> void:
 	car = c
 	var game := get_node("/root/Game")
 	tilt = game.setting("controls") == "tilt"
+	tilt_invert = bool(game.setting("tilt_invert"))
 	sens = game.setting("steer_sens")
 	manual = not game.setting("auto_gears")
 	root = Control.new()
@@ -216,6 +223,14 @@ func _pad(name: String, rect: Rect2, anchor_right: bool) -> Control:
 
 
 func _build_pads() -> void:
+	if tilt:
+		tilt_meter = Control.new()
+		tilt_meter.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+		tilt_meter.position = Vector2(28, -120)
+		tilt_meter.size = Vector2(300, 90)
+		tilt_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tilt_meter.draw.connect(_draw_tilt)
+		root.add_child(tilt_meter)
 	if not tilt:
 		_pad("left", Rect2(24, -214, 150, 190), false)
 		_pad("right", Rect2(186, -214, 150, 190), false)
@@ -252,6 +267,19 @@ func _draw_pad(c: Control, name: String) -> void:
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
 		"down":
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "−", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
+
+
+func _draw_tilt() -> void:
+	var c := tilt_meter
+	var w := c.size.x
+	var y := 54.0
+	c.draw_style_box(UI.sb(Color(0.04, 0.045, 0.06, 0.38), Color(1, 1, 1, 0.18), 18, 1), Rect2(Vector2.ZERO, c.size))
+	c.draw_string(UI.body(600), Vector2(0, 26), "TILT", HORIZONTAL_ALIGNMENT_CENTER, w, 12, UI.MUTED)
+	c.draw_line(Vector2(24, y), Vector2(w - 24, y), Color(1, 1, 1, 0.2), 4.0, true)
+	c.draw_line(Vector2(w * 0.5, y - 10), Vector2(w * 0.5, y + 10), Color(1, 1, 1, 0.35), 2.0, true)
+	var x := w * 0.5 + tilt_value * (w * 0.5 - 24.0)
+	c.draw_line(Vector2(w * 0.5, y), Vector2(x, y), UI.ACCENT, 4.0, true)
+	c.draw_circle(Vector2(x, y), 9.0, UI.TEXT)
 
 
 func _build_center() -> void:
@@ -364,23 +392,44 @@ func _refresh_pads() -> void:
 
 
 ## Steering from buttons or the phone's tilt, -1..1.
+## Tilt reads the phone's roll like a steering wheel: Godot reports gravity in screen
+## coordinates (x to the right of the screen, y up it), so rolling the right edge down pushes
+## gravity toward +x whichever way round the phone is held. The angle is measured from the
+## position the phone was in when the start lights came on.
 func steer_input() -> float:
 	if tilt:
-		var g := Input.get_gravity()
-		if g.length() < 0.1:
-			return 0.0
-		var a := atan2(g.y, -g.x) if absf(g.x) > 0.01 else 0.0
-		# landscape: rolling the phone like a wheel changes the gravity's y component
-		var v := clampf(g.y / 9.81, -1.0, 1.0)
-		var o := DisplayServer.screen_get_orientation()
-		if o == DisplayServer.SCREEN_REVERSE_LANDSCAPE:
-			v = -v
-		var dz := 0.04
-		var out := 0.0
-		if absf(v) > dz:
-			out = signf(v) * (absf(v) - dz) / 0.42 * sens
-		return clampf(out, -1.0, 1.0)
+		var r := _roll()
+		if not _tilt_cal:
+			_tilt_zero = r
+			_tilt_cal = true
+		_tilt_f = lerpf(_tilt_f, r - _tilt_zero, 0.4)
+		var full := deg_to_rad(24.0) / maxf(sens, 0.2)
+		var x := _tilt_f / full
+		if absf(x) < 0.04:
+			x = 0.0
+		else:
+			x = signf(x) * (absf(x) - 0.04) / 0.96
+		if tilt_invert:
+			x = -x
+		tilt_value = clampf(x, -1.0, 1.0)
+		return tilt_value
 	return (1.0 if steer_r else 0.0) - (1.0 if steer_l else 0.0)
+
+
+func _roll() -> float:
+	var g := Input.get_gravity()
+	if g.length() < 0.5:
+		g = Input.get_accelerometer()
+	if g.length() < 0.5:
+		return _tilt_zero
+	return asin(clampf(g.x / g.length(), -1.0, 1.0))
+
+
+## Take the current hold as straight ahead.
+func recenter_tilt() -> void:
+	_tilt_zero = _roll()
+	_tilt_f = 0.0
+	_tilt_cal = true
 
 
 # ------------------------------------------------------------------ per-frame
@@ -397,6 +446,8 @@ func _process(delta: float) -> void:
 			msg_sub.text = ""
 	_tick -= delta
 	rpm_bar.queue_redraw()
+	if tilt_meter:
+		tilt_meter.queue_redraw()
 	if _tick > 0.0:
 		return
 	_tick = 0.05

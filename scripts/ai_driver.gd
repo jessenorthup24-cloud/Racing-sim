@@ -172,7 +172,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	var spd := maxf(absf(v), 4.0)
 	var a_lat: float = car.spec.tire_mu * G * (1.0 + 0.5 * AIR * car.spec.cl_a * spd * spd / (car.mass * G))
 	var peak := deg_to_rad(9.0 if not car.spec.race else 6.5)
-	var lim := clampf(atan(wb * a_lat / (spd * spd)) + peak * 0.85, deg_to_rad(2.5), lock)
+	var lim := clampf(atan(wb * a_lat / (spd * spd)) + peak * 0.25, deg_to_rad(2.5), lock)
 	delta = clampf(delta, -lim, lim)
 	var steer := clampf(delta / lock, -1.0, 1.0)
 	# catch slides: steer into the yaw
