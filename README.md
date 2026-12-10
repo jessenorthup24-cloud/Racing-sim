@@ -3,7 +3,8 @@
 Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscape, touch controls.
 
 ## What's in it
-- **351 cars** from the Lowpoly Vehicle Mega Pack (road cars and race cars), each with its own
+- **342 cars** from the Lowpoly Vehicle Mega Pack (road cars and race cars; the formula cars were
+  removed in build 6 and owners refunded from `data/retired.json`), each with its own
   physical spec: mass, power and torque curve, gearbox, drivetrain (FWD/RWD/AWD), differential,
   weight distribution, CoG height, tyre grip and stiffness, brakes and bias, spring rates, anti-roll
   bars and aero. Rated with a PI number into classes D, C, B, A, S, R.
@@ -56,5 +57,9 @@ url>` to run the check from an editor or headless build.
 `APEX_SCENE=res://scenes/race.tscn APEX_TEST=1 APEX_TRACK=riviera APEX_LAPS=2 APEX_FIELD=7 godot --headless --path . --fixed-fps 60`
 runs an AI-only race and prints the classification. Add `APEX_WEATHER=wet`, `APEX_MODE=tt`,
 or `APEX_RESULTS=1` (with a display) to render the real results screen to /tmp/results.png.
+`tools/test_career.gd` checks every event type's payout and bookkeeping, `tools/ui_crawl.gd` presses
+every control on every menu page, `tools/test_champ_ui.gd` (with `APEX_UI_TEST=1`) retires from a
+real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race controls.
+`python3 tools/career_sim.py` models a whole career (time and money per class).
 `godot --headless --path . -s tools/test_save.gd` runs the save/load tests (round trip,
 interrupted writes, damaged and old files) and restores any existing save afterwards.

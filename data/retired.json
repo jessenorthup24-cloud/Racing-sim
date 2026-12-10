@@ -1,0 +1,38 @@
+{
+ "RaceCar_004": {
+  "name": "Apex Formula Mirage FX",
+  "price": 6265000
+ },
+ "RaceCar_011": {
+  "name": "Apex Formula Zephyr FX",
+  "price": 7695000
+ },
+ "RaceCar_015": {
+  "name": "Apex Formula Zephyr F2",
+  "price": 5675000
+ },
+ "RaceCar_016": {
+  "name": "Apex Formula Orbit F2",
+  "price": 6575000
+ },
+ "RaceCar_019": {
+  "name": "Apex Formula Maverick F2",
+  "price": 6545000
+ },
+ "RaceCar_020": {
+  "name": "Apex Formula Phantom FX",
+  "price": 5685000
+ },
+ "RaceCar_067": {
+  "name": "Apex Formula Comet FX",
+  "price": 6905000
+ },
+ "RaceCar_092": {
+  "name": "Apex Formula Bandit FX",
+  "price": 5560000
+ },
+ "RaceCar_106": {
+  "name": "Apex Formula Arc Monoposto",
+  "price": 425000
+ }
+}

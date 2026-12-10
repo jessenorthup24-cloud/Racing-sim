@@ -29,7 +29,7 @@ put('muscle_classic', '55 59 65 66 69 70 95 99 103 113 114 116 117 150 162 178 2
 put('muscle', '60 68 71 72 100 102 127 133 141 148 161 164 165 182 198 223 237', 'Car')
 put('hotrod', '238 242 254', 'Car'); put('ev', '140', 'Car'); put('track_toy', '88', 'Car')
 # ---- race cars (RaceCar_###) ----
-put('open_wheel', '4 11 15 16 19 20 67 92', 'RaceCar'); put('vintage_open', '106', 'RaceCar')
+# open-wheel (formula) cars were dropped from the game in build 6: RaceCar 4 11 15 16 19 20 67 92 106
 put('proto', '5 12 23 27 30 33 34 42 50 51 52 55', 'RaceCar')
 put('gt1', '3 21 36 41 46 77', 'RaceCar')
 put('gt3', '1 2 10 13 17 24 25 26 28 29 31 32 35 38 39 40 43 44 45 47 48 49 53 54 56 57 58 59 60 61 62 63 64 66 69 71 72 73 74 75 76 78 80 81 82 83 84 85 87 89 90 93 94 95 98 99', 'RaceCar')

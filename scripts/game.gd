@@ -4,7 +4,7 @@ extends Node
 
 const Perf = preload("res://scripts/perf.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.1.4"
+const VERSION := "0.1.5"
 
 signal money_changed(value: int)
 signal garage_changed
@@ -38,6 +38,10 @@ func _ready() -> void:
 	cars = JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json"))
 	for c in cars:
 		by_id[c.id] = c
+	if FileAccess.file_exists("res://data/retired.json"):
+		var rt = JSON.parse_string(FileAccess.get_file_as_string("res://data/retired.json"))
+		if rt is Dictionary:
+			retired = rt
 	for t in TRACK_IDS:
 		for suffix in ["", "_r"]:
 			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s%s.json" % [t, suffix]))
@@ -70,6 +74,8 @@ const BAD_PATH := "user://save.damaged.json"
 ## Where the save came from on this launch: "main", "recovered" (an unfinished write) or
 ## "backup" (the main file was unreadable), or "new".
 var load_source := "new"
+var retired := {}            # cars taken out of the game: id -> {name, price}
+var refund := {"total": 0, "names": []}   # paid back on this launch for retired cars
 var _save_due := -1.0
 
 
@@ -122,7 +128,7 @@ func load_game() -> void:
 	if (not had_file or old_v.naturalnocasecmp_to("0.1.4") < 0) and high_end_gpu() and int(save.settings.quality) == 1:
 		save.settings.quality = 2
 	save.version = VERSION
-	if load_source in ["recovered", "backup"]:
+	if load_source in ["recovered", "backup"] or int(refund.total) > 0:
 		save_game()
 
 
@@ -140,6 +146,18 @@ func _sanitize() -> void:
 	var owned := {}
 	for id in save.owned:
 		if not by_id.has(id):
+			if retired.has(id):
+				# a car that left the game: pay back what it cost, upgrades included
+				var price := int(retired[id].get("price", 0))
+				var spent := price
+				var e0 = save.owned[id]
+				if e0 is Dictionary and e0.get("upgrades") is Dictionary:
+					for cat in e0.upgrades:
+						for lv in range(1, clampi(int(e0.upgrades[cat]), 0, 3) + 1):
+							spent += Perf.upgrade_cost(price, str(cat), lv)
+				save.money = int(save.money) + spent
+				refund.total += spent
+				refund.names.append(str(retired[id].get("name", id)))
 			continue
 		var e = save.owned[id]
 		if not (e is Dictionary):
@@ -514,8 +532,6 @@ func starter_choices() -> Array:
 # ------------------------------------------------------------------ opponents
 func family(t: String) -> String:
 	match t:
-		"open_wheel", "vintage_open":
-			return "formula"
 		"proto", "gt1", "gt3":
 			return "gt"
 		"touring", "stock":
@@ -687,6 +703,11 @@ func start_daily(d: Dictionary) -> void:
 
 
 func _go_race() -> void:
+	if has_meta("test_no_race"):
+		# UI tests: report what would start instead of loading the race
+		print("RACE_START mode=%s track=%s laps=%s field=%d car=%s weather=%s" % [pending.mode, pending.track, pending.laps, pending.field.size(), pending.car, pending.get("weather", "dry")])
+		set_meta("last_race", pending.duplicate(true))
+		return
 	get_tree().change_scene_to_file("res://scenes/race.tscn")
 
 
@@ -741,7 +762,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 	var fastest: bool = r.get("fastest", false)
 	var wet_race: bool = str(p.get("weather", "dry")) == "wet"
 	if racing and pos >= 1:
-		var base_pay := int(p.reward * SPLIT[mini(pos - 1, SPLIT.size() - 1)] * mult)
+		var base_pay := int(p.reward * SPLIT[mini(pos - 1, SPLIT.size() - 1)] * mult * (0.45 if p.mode == "champ" else 1.0))
 		gained = maxi(int(r.get("grid", pos)) - pos, 0)
 		clean_run = int(r.get("contacts", 0)) == 0
 		if clean_run and p.mode != "clean":
@@ -802,7 +823,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 				table.append([cs.points[who], who])
 			table.sort()
 			table.reverse()
-			var place := 1
+			# no points at all means last, not first
+			var place := table.size() + 1
 			for i in table.size():
 				if table[i][1] == "You":
 					place = i + 1
@@ -886,7 +908,7 @@ func level_progress() -> float:
 
 
 static func level_reward(lv: int) -> int:
-	return int(round((1500.0 + 900.0 * lv + 120.0 * lv * lv) / 100.0) * 100.0)
+	return int(round((1000.0 + 500.0 * lv + 15.0 * lv * lv) / 100.0) * 100.0)
 
 
 # ------------------------------------------------------------------ career goals
@@ -894,38 +916,38 @@ static func level_reward(lv: int) -> int:
 const GOALS := [
 	["win1", "First win", "Win a race", "wins", 1, 3000],
 	["win5", "Regular winner", "Win 5 races", "wins", 5, 8000],
-	["win25", "Front runner", "Win 25 races", "wins", 25, 40000],
-	["win100", "Centurion", "Win 100 races", "wins", 100, 200000],
+	["win25", "Front runner", "Win 25 races", "wins", 25, 30000],
+	["win100", "Centurion", "Win 100 races", "wins", 100, 100000],
 	["pod10", "Podium habit", "Finish on the podium 10 times", "podiums", 10, 7000],
-	["pod50", "Silverware", "Finish on the podium 50 times", "podiums", 50, 50000],
+	["pod50", "Silverware", "Finish on the podium 50 times", "podiums", 50, 35000],
 	["race25", "Regular", "Start 25 races", "races", 25, 6000],
-	["race150", "Lifer", "Start 150 races", "races", 150, 60000],
+	["race150", "Lifer", "Start 150 races", "races", 150, 40000],
 	["clean5", "Clean hands", "Finish 5 races without contact", "clean", 5, 9000],
-	["clean30", "Surgeon", "Finish 30 races without contact", "clean", 30, 60000],
+	["clean30", "Surgeon", "Finish 30 races without contact", "clean", 30, 40000],
 	["ovt25", "Late braker", "Make 25 overtakes", "overtakes", 25, 6000],
-	["ovt150", "Dive bomber", "Make 150 overtakes", "overtakes", 150, 35000],
-	["ovt500", "Through the field", "Make 500 overtakes", "overtakes", 500, 120000],
+	["ovt150", "Dive bomber", "Make 150 overtakes", "overtakes", 150, 25000],
+	["ovt500", "Through the field", "Make 500 overtakes", "overtakes", 500, 60000],
 	["km100", "Road trip", "Drive 100 km", "km", 100, 8000],
-	["km750", "Long haul", "Drive 750 km", "km", 750, 50000],
-	["km3000", "Million-miler", "Drive 3,000 km", "km", 3000, 200000],
+	["km750", "Long haul", "Drive 750 km", "km", 750, 40000],
+	["km3000", "Million-miler", "Drive 3,000 km", "km", 3000, 100000],
 	["fl10", "Purple sector", "Set the fastest lap in 10 races", "fastest", 10, 15000],
 	["wet1", "Rain master", "Win a race in the rain", "wet_wins", 1, 6000],
-	["wet10", "Aquaplane", "Win 10 races in the rain", "wet_wins", 10, 45000],
-	["night5", "Night owl", "Win 5 night races", "night_wins", 5, 20000],
+	["wet10", "Aquaplane", "Win 10 races in the rain", "wet_wins", 10, 30000],
+	["night5", "Night owl", "Win 5 night races", "night_wins", 5, 15000],
 	["gold3", "Hot lapper", "Earn 3 gold medals", "golds", 3, 12000],
-	["gold12", "Stopwatch", "Earn 12 gold medals", "golds", 12, 60000],
-	["title1", "Champion", "Win a championship", "titles", 1, 25000],
-	["title6", "Grand slam", "Win the championship in every class", "title_classes", 6, 500000],
+	["gold12", "Stopwatch", "Earn 12 gold medals", "golds", 12, 45000],
+	["title1", "Champion", "Win a championship", "titles", 1, 20000],
+	["title6", "Grand slam", "Win the championship in every class", "title_classes", 6, 150000],
 	["own3", "Collector", "Own 3 cars", "owned", 3, 10000],
-	["own10", "Car park", "Own 10 cars", "owned", 10, 60000],
-	["own30", "Museum", "Own 30 cars", "owned", 30, 300000],
-	["clsC", "Moving up", "Win a race in class C", "win_C", 1, 12000],
-	["clsB", "National level", "Win a race in class B", "win_B", 1, 30000],
-	["clsA", "Pro ranks", "Win a race in class A", "win_A", 1, 70000],
-	["clsS", "Elite", "Win a race in class S", "win_S", 1, 160000],
-	["clsR", "Legend", "Win a race in class R", "win_R", 1, 400000],
-	["lvl10", "Seasoned", "Reach driver level 10", "level", 10, 50000],
-	["lvl25", "Veteran", "Reach driver level 25", "level", 25, 250000],
+	["own10", "Car park", "Own 10 cars", "owned", 10, 40000],
+	["own30", "Museum", "Own 30 cars", "owned", 30, 120000],
+	["clsC", "Moving up", "Win a race in class C", "win_C", 1, 8000],
+	["clsB", "National level", "Win a race in class B", "win_B", 1, 15000],
+	["clsA", "Pro ranks", "Win a race in class A", "win_A", 1, 30000],
+	["clsS", "Elite", "Win a race in class S", "win_S", 1, 60000],
+	["clsR", "Legend", "Win a race in class R", "win_R", 1, 120000],
+	["lvl10", "Seasoned", "Reach driver level 10", "level", 10, 20000],
+	["lvl25", "Veteran", "Reach driver level 25", "level", 25, 80000],
 ]
 
 

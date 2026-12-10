@@ -47,6 +47,9 @@ func _ready() -> void:
 		_starter_modal()
 	else:
 		_go("home")
+	if int(game.refund.total) > 0 and not game.get_meta("refund_note", false):
+		game.set_meta("refund_note", true)
+		_toast("Formula cars have left the game. Refunded $%s for %s." % [GameS.fmt_money(int(game.refund.total)), ", ".join(game.refund.names)], 7.0)
 	if game.load_source == "backup" and not game.get_meta("load_note", false):
 		game.set_meta("load_note", true)
 		_toast("Your last save could not be read, so the previous copy was restored.", 6.0)
@@ -448,7 +451,7 @@ func _type_name(t: String) -> String:
 		"sports_classic": "Classic sports", "sports": "Sports car", "muscle_classic": "Classic muscle", "muscle": "Muscle car", "gt_classic": "Classic GT",
 		"gt": "Grand tourer", "super_classic": "Classic supercar", "super": "Supercar", "hyper": "Hypercar", "hotrod": "Hot rod", "track_toy": "Track car",
 		"touring": "Touring racer", "stock": "Stock car", "trophy_truck": "Trophy truck", "gt3": "GT3 racer", "gt1": "GT1 racer", "proto": "Prototype",
-		"open_wheel": "Formula car", "vintage_open": "Vintage formula"}
+}
 	return names.get(t, t)
 
 
@@ -588,7 +591,8 @@ func _event_modal(e: Dictionary) -> void:
 	v.add_child(UI.spacer(0, 6))
 	var row := UI.hbox(10)
 	row.add_child(UI.label("Reward up to", 14, UI.MUTED))
-	row.add_child(UI.money(int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if e.type != "champ" else 1.0)), 24, UI.GOLD))
+	var first: bool = e.type != "champ" and not game.career_state(e.id).get("done", false)
+	row.add_child(UI.money(int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if first else 1.0)), 24, UI.GOLD))
 	row.add_child(UI.label("on %s" % GameS.DIFFS[int(game.setting("difficulty"))].name, 14, UI.MUTED))
 	v.add_child(row)
 	if not ok:

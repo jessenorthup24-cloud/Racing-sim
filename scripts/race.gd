@@ -15,6 +15,9 @@ const Perf = preload("res://scripts/perf.gd")
 const RaceFx = preload("res://scripts/race_fx.gd")
 const Ghost = preload("res://scripts/ghost.gd")
 const WET_GRIP := 0.8
+const TT_BRONZE := 1.13
+const TT_SILVER := 1.075
+const TT_GOLD := 1.035
 
 var game
 var cfg: Dictionary
@@ -56,6 +59,8 @@ var rain: GPUParticles3D
 var _q := 1
 var _wlog: FileAccess
 var _wlog_on := OS.get_environment("APEX_WLOG") != ""
+var _ui_test_on := OS.get_environment("APEX_UI_TEST") != ""
+var _ui_step := 0
 
 
 func _ready() -> void:
@@ -308,14 +313,18 @@ func _add_smoke(c) -> void:
 
 func _prepare_mode() -> void:
 	if cfg.mode == "tt" or cfg.mode == "practice":
+		# targets from the car's ideal speed profile (built without touching the player's assists)
 		var ai := AI.new()
-		ai.setup(player, track, 1.0, 0.0, 1)
+		ai.car = player
+		ai.track = track
+		ai.skill = 1.0
+		ai.build_profile()
 		var ideal := 0.0
 		for i in track.n:
 			ideal += track.step / maxf(ai.profile[i], 1.0)
-		player.steer_assist = game.setting("steer_assist")
-		player.auto_gears = game.setting("auto_gears")
-		tt_targets = [ideal * 1.13, ideal * 1.075, ideal * 1.035]
+		tt_targets = [ideal * TT_BRONZE, ideal * TT_SILVER, ideal * TT_GOLD]
+		if autopilot:
+			print("TT ideal %.2f targets %s" % [ideal, tt_targets])
 
 
 # ------------------------------------------------------------------ main loop
@@ -668,6 +677,8 @@ func _process(delta: float) -> void:
 	if phase == "loading":
 		return
 	_shots(delta)
+	if _ui_test_on and phase == "racing":
+		_ui_test()
 	if rline and player:
 		rline.update(state[player].s, player.speed)
 	if ghost and player and phase in ["racing", "finished"] and not state[player].finished:
@@ -844,7 +855,8 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		v.add_child(UI.label("Repairs needed: $%s (in the garage)" % GameS.fmt_money(out.repair), 15, UI.BAD))
 	var bh := UI.hbox(12)
 	bh.alignment = BoxContainer.ALIGNMENT_END
-	bh.add_child(UI.button("Retry", _retry, false, 160))
+	if cfg.mode != "champ":
+		bh.add_child(UI.button("Retry", _retry, false, 160))
 	if cfg.mode == "champ" and not out.champ.has("final"):
 		bh.add_child(UI.button("Next round", func(): game.start_event(game.event(cfg.event)), true, 220))
 	bh.add_child(UI.button("Continue", _to_menu, cfg.mode != "champ" or out.champ.has("final"), 200))
@@ -863,6 +875,75 @@ func _retry() -> void:
 func _to_menu() -> void:
 	get_tree().paused = false
 	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+
+
+## Test hook: drive the in-race controls (camera, pause menu, pads, swipe look, reset, quit).
+func _ui_test() -> void:
+	var t := race_time
+	if _ui_step == 0 and t > 2.0:
+		_ui_step = 1
+		for i in 4:
+			_cycle_cam()
+			print("UI camera -> ", Cam.MODES[cam.mode])
+		var labels := []
+		_pause()
+		for b in paused_ui.find_children("*", "Button", true, false):
+			labels.append(b.text)
+		print("UI pause menu: ", labels)
+		for b in paused_ui.find_children("*", "Button", true, false):
+			if b.text == "RESUME":
+				b.pressed.emit()
+		print("UI resumed paused=", get_tree().paused, " ui=", paused_ui)
+	elif _ui_step == 1 and t > 3.0:
+		_ui_step = 2
+		# touch the pads and swipe the middle of the screen
+		for pad in ["gas", "brake", "left", "right"]:
+			if hud.pads.has(pad):
+				var ev := InputEventScreenTouch.new()
+				ev.index = 3
+				ev.position = hud.pads[pad].get_global_rect().get_center()
+				ev.pressed = true
+				hud._input(ev)
+				var on: bool = {"gas": hud.gas, "brake": hud.brake, "left": hud.steer_l, "right": hud.steer_r}[pad]
+				ev.pressed = false
+				hud._input(ev)
+				print("UI pad ", pad, " pressed=", on)
+		var vs := get_viewport().get_visible_rect().size
+		var down := InputEventScreenTouch.new()
+		down.index = 5
+		down.position = vs * 0.5
+		down.pressed = true
+		hud._input(down)
+		var drag := InputEventScreenDrag.new()
+		drag.index = 5
+		drag.position = vs * 0.5 + Vector2(200, 0)
+		drag.relative = Vector2(200, 40)
+		hud._input(drag)
+		print("UI swipe look yaw=", snappedf(cam.look_yaw, 0.01), " hold=", cam.look_hold)
+		down.pressed = false
+		hud._input(down)
+	elif _ui_step == 2 and t > 5.0:
+		_ui_step = 3
+		print("UI look after release hold=", cam.look_hold, " yaw=", snappedf(cam.look_yaw, 0.01))
+		_reset_player()
+		print("UI reset done")
+	elif _ui_step == 3 and t > 6.0:
+		_ui_step = 4
+		player.damage.body = 0.25
+		_pause()
+		for b in paused_ui.find_children("*", "Button", true, false):
+			if b.text in ["QUIT TO MENU", "RETIRE FROM ROUND"]:
+				print("UI pressing ", b.text)
+				var tree := get_tree()
+				if OS.get_environment("APEX_TEST") != "":
+					tree.create_timer(2.0).timeout.connect(tree.quit)
+				b.pressed.emit()
+				break
+		# a championship asks first
+		for b in paused_ui.find_children("*", "Button", true, false):
+			if is_instance_valid(b) and b.text == "RETIRE":
+				print("UI confirming RETIRE")
+				b.pressed.emit()
 
 
 # ------------------------------------------------------------------ pause & camera
@@ -899,8 +980,56 @@ func _pause() -> void:
 			_resume()))
 	var line := "Assists: %s%s%s" % ["ABS " if player.abs_on else "", "TC " if player.tc_on else "", "Steer" if player.steer_assist else ""]
 	v.add_child(UI.label(line, 14, UI.MUTED))
-	v.add_child(UI.button("Quit to menu", _to_menu))
+	if cfg.mode == "champ" and phase in ["intro", "lights", "racing"]:
+		v.add_child(UI.button("Retire from round", _confirm_retire))
+	else:
+		v.add_child(UI.button("Quit to menu", _quit_race))
 	UI.fade_in(paused_ui, 0.15)
+
+
+## Leaving mid-race: the damage taken so far stays on the car.
+func _quit_race() -> void:
+	_keep_damage()
+	_to_menu()
+
+
+func _keep_damage() -> void:
+	if player and game.owned(cfg.car) and player.damage_enabled and not player_finished:
+		game.save.owned[cfg.car].damage = player.damage.duplicate()
+		game.save_game()
+
+
+## In a championship, leaving a round is a retirement: no points, and the season moves on.
+func _confirm_retire() -> void:
+	var v := UI.vbox(12)
+	for c in paused_ui.get_children():
+		c.queue_free()
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.position = Vector2(-210, -130)
+	v.custom_minimum_size = Vector2(420, 0)
+	paused_ui.add_child(v)
+	v.add_child(UI.heading("Retire?", 44))
+	var l := UI.label("You score no points this round and the championship moves on. Damage stays on the car.", 16, UI.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(l)
+	var h := UI.hbox(10)
+	h.add_child(UI.button("Keep racing", _resume, true, 190))
+	h.add_child(UI.button("Retire", _retire, false, 190))
+	v.add_child(h)
+
+
+func _retire() -> void:
+	get_tree().paused = false
+	_keep_damage()
+	var rows := []
+	for r in _classification():
+		if not r.player:
+			rows.append(r)
+	for i in rows.size():
+		rows[i].pos = i + 1
+	game.finish_race({"position": 0, "best_lap": 0.0, "damage": player.damage.duplicate(), "contacts": contacts, "medal": 0,
+		"order": rows, "distance": maxf(state[player].progress, 0.0), "grid": grid_pos, "fastest": false})
+	_to_menu()
 
 
 func _resume() -> void:

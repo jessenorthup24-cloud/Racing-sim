@@ -305,7 +305,7 @@ func _recover(dt: float, v: float) -> void:
 		flip_t += dt
 	else:
 		flip_t = 0.0
-	if race_t > 6.0 and ((absf(v) < 1.0 and car.in_throttle > 0.3) or (car.force_reverse and stuck > 0.0)):
+	if race_t > 6.0 and ((absf(v) < 1.5 and car.in_throttle > 0.3) or (car.force_reverse and stuck > 0.0)):
 		stuck += dt
 	elif v > 3.0:
 		stuck = maxf(0.0, stuck - dt * 2.0)
@@ -321,13 +321,15 @@ func _recover(dt: float, v: float) -> void:
 		respawn()
 		return
 	# whatever the cause (wedged in a pile-up, rocking between reverse and drive), a car that
-	# has gained under 10 m of track in 7 s goes back on the road just past the jam
+	# has gained under 25 m of track in 7 s goes back on the road just past the jam
 	_prog_t += dt
 	if _prog_t >= 7.0:
 		var gained := fposmod(s - _prog_s, track.length)
 		if gained > track.length * 0.5:
 			gained = 0.0
-		if race_t > 9.0 and gained < 10.0:
+		if OS.get_environment("APEX_AIDBG") != "" and gained < 60.0 and race_t > 9.0:
+			print("AIDBG %s t%.0f s%.0f gained %.1f v %.1f thr %.2f brk %.2f steer %.2f rev %s stuck %.1f lat %.1f latoff %.1f up %.2f grounded %d slip %.2f" % [name, race_t, s, gained, car.speed, car.in_throttle, car.in_brake, car.in_steer, car.force_reverse, stuck, lat, lat_off, car.global_transform.basis.y.y, car.grounded, car.slip_max])
+		if race_t > 9.0 and gained < 25.0:
 			respawn(true)
 		_prog_t = 0.0
 		_prog_s = s
