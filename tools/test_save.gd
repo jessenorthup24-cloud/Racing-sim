@@ -1,0 +1,202 @@
+extends SceneTree
+## Save system tests: round trip, interrupted writes, damaged files, old formats, bad values.
+## Runs against user:// and puts back whatever save was there before.
+
+const GameS = preload("res://scripts/game.gd")
+const FILES := ["user://save.json", "user://save.bak.json", "user://save.tmp.json", "user://save.damaged.json"]
+var stash := {}
+var fails := 0
+
+
+func _init() -> void:
+	for p in FILES:
+		if FileAccess.file_exists(p):
+			stash[p] = FileAccess.get_file_as_string(p)
+		DirAccess.remove_absolute(p)
+	_run.call_deferred()
+
+
+func _game() -> Node:
+	var g: Node = GameS.new()
+	root.add_child(g)   # _ready loads data and the save
+	return g
+
+
+## Same content, ignoring whether a number is stored as int or float.
+func same(a, b) -> bool:
+	if a is Dictionary and b is Dictionary:
+		if a.size() != b.size():
+			return false
+		for k in a:
+			if not b.has(k) or not same(a[k], b[k]):
+				return false
+		return true
+	if a is Array and b is Array:
+		if a.size() != b.size():
+			return false
+		for i in a.size():
+			if not same(a[i], b[i]):
+				return false
+		return true
+	if (a is float or a is int) and (b is float or b is int):
+		return absf(float(a) - float(b)) < 1e-9
+	return typeof(a) == typeof(b) and a == b
+
+
+func check(name: String, ok: bool) -> void:
+	print(("PASS  " if ok else "FAIL  ") + name)
+	if not ok:
+		fails += 1
+
+
+func _diff(a, b, path: String) -> void:
+	if a is Dictionary and b is Dictionary:
+		for k in a:
+			if not b.has(k):
+				print("   missing ", path, "/", k)
+			else:
+				_diff(a[k], b[k], path + "/" + str(k))
+		for k in b:
+			if not a.has(k):
+				print("   extra ", path, "/", k)
+	elif a is Array and b is Array:
+		for i in mini(a.size(), b.size()):
+			_diff(a[i], b[i], path + "[%d]" % i)
+	elif str(a) != str(b) or typeof(a) != typeof(b):
+		if not ((a is float or a is int) and (b is float or b is int) and absf(float(a) - float(b)) < 1e-9):
+			print("   differs ", path, ": ", a, " vs ", b)
+		else:
+			pass
+
+
+func _wipe() -> void:
+	for p in FILES:
+		DirAccess.remove_absolute(p)
+
+
+func _run() -> void:
+	# 1. fresh start
+	var g := _game()
+	check("fresh save is new", g.load_source == "new" and g.save.owned.is_empty() and int(g.save.money) == 20000)
+	# 2. a full round trip of everything the career writes
+	var car: String = g.starter_choices()[0]
+	g.give_car(car)
+	g.save.starter = true
+	g.add_money(500000)
+	var other: String = g.cars[40].id
+	check("buy", g.buy(other))
+	check("upgrade", g.upgrade(other, "engine") and g.upgrade(other, "engine"))
+	g.set_tune(other, "final", 1.07)
+	g.set_setting("controls", "tilt")
+	g.set_setting("steer_sens", 1.35)
+	g.save.career["D_sprint"] = {"done": true, "best": 1, "medal": 0}
+	g.save.champ["D_champ"] = {"round": 2, "points": {"You": 43, "K. Tanaka": 40}, "field": g.opponents(other, 4, 0.9, 7)}
+	g.save.records["riviera|D"] = 171.234567
+	g.save.xp = 12345
+	g.save.goals_claimed = ["win1", "race25"]
+	g.save.stats.distance = 123456.789
+	g.save_game()
+	var snap: Dictionary = g.save.duplicate(true)
+	g.free()
+	g = _game()
+	check("round trip: main file used", g.load_source == "main")
+	check("round trip: identical", same(snap, g.save))
+	if not same(snap, g.save):
+		_diff(snap, g.save, "")
+	check("round trip: upgrades are ints", g.upgrade_level(other, "engine") == 2 and typeof(g.save.owned[other].upgrades.engine) == TYPE_INT)
+	check("round trip: tilt + sensitivity", g.setting("controls") == "tilt" and absf(g.setting("steer_sens") - 1.35) < 1e-6)
+	check("round trip: float precision", absf(float(g.save.records["riviera|D"]) - 171.234567) < 1e-9)
+	check("round trip: championship kept", int(g.save.champ.D_champ.round) == 2)
+	var money_before := int(g.save.money)
+	g.free()
+	# 3. killed while writing: main file cut short -> previous good copy (backup)
+	var main_txt := FileAccess.get_file_as_string("user://save.json")
+	var f := FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string(main_txt.substr(0, main_txt.length() / 2))
+	f.close()
+	g = _game()
+	check("truncated main -> backup used", g.load_source == "backup" and not g.save.owned.is_empty())
+	check("truncated main -> damaged copy kept", FileAccess.file_exists("user://save.damaged.json"))
+	check("truncated main -> main rewritten and readable", GameS._read_json("user://save.json") != null)
+	g.free()
+	# 4. killed between writing the temp file and swapping it in
+	_wipe()
+	g = _game()
+	g.give_car(car)
+	g.save.starter = true
+	g.add_money(777)
+	var tmp_txt: String = JSON.stringify(g.save, "", true, true)
+	g.free()
+	DirAccess.remove_absolute("user://save.json")
+	f = FileAccess.open("user://save.tmp.json", FileAccess.WRITE)
+	f.store_string(tmp_txt)
+	f.close()
+	g = _game()
+	check("unfinished swap -> temp copy recovered", g.load_source == "recovered" and int(g.save.money) == 20777)
+	g.free()
+	# 5. garbage everywhere
+	_wipe()
+	f = FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string("{not json at all")
+	f.close()
+	g = _game()
+	check("garbage file -> new save, no crash", g.load_source == "new" and g.save.owned.is_empty())
+	g.free()
+	# 6. wrong types and stale data from an old version
+	_wipe()
+	var old := {"version": "0.1.0", "money": "lots", "owned": {"Car_067": {"upgrades": {"engine": 7.0}, "damage": {"body": 3.0}}, "NoSuchCar": {}},
+		"current": "NoSuchCar", "starter": true, "career": [], "champ": {"X": {"round": 1, "points": {}, "field": [{"id": "Gone"}]}},
+		"records": {"a|D": -1.0, "b|D": 99.5}, "daily": {"date": 20261210}, "stats": {"wins": 3.0},
+		"settings": {"quality": 9, "fps": 45, "line": true, "controls": "joystick", "abs": "yes", "camera": 2.0}}
+	f = FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(old))
+	f.close()
+	g = _game()
+	check("old save: money falls back", int(g.save.money) == 20000)
+	check("old save: unknown car dropped, current fixed", not g.save.owned.has("NoSuchCar") and g.save.current == "Car_067")
+	check("old save: upgrade clamped", g.upgrade_level("Car_067", "engine") == 3)
+	check("old save: damage clamped", float(g.save.owned.Car_067.damage.body) == 1.0)
+	check("old save: broken champ dropped", g.save.champ.is_empty())
+	check("old save: bad record dropped", not g.save.records.has("a|D") and g.save.records.has("b|D"))
+	check("old save: stats merged", int(g.save.stats.wins) == 3 and g.save.stats.has("races"))
+	check("old save: settings sane", int(g.setting("quality")) <= 2 and int(g.setting("fps")) == 60 and g.setting("line") == "full" and g.setting("controls") == "buttons" and g.setting("abs") == true and int(g.setting("camera")) == 2)
+	check("old save: new fields present", g.save.has("xp") and g.save.goals_claimed is Array)
+	g.free()
+	# 7. no cars at all -> starter offered again
+	_wipe()
+	f = FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify({"money": 5000, "owned": {"Gone": {}}, "starter": true}))
+	f.close()
+	g = _game()
+	check("no valid cars -> starter offered", g.save.starter == false and g.save.current == "")
+	g.free()
+	# 8. a purchase is saved as one step (money and car together)
+	_wipe()
+	g = _game()
+	g.give_car(car)
+	g.save.starter = true
+	g.add_money(400000)
+	var m0 := int(g.save.money)
+	g.buy(other)
+	g.free()
+	g = _game()
+	check("purchase atomic", g.owned(other) and int(g.save.money) == m0 - g.price(other))
+	# 9. a whole career race result survives a restart
+	g.pending = {"mode": "race", "event": "D_sprint", "track": "riviera", "laps": 2, "car": other, "field": [], "grid": "mid", "reward": 4000, "cls": "D", "goal": 0, "round": 0, "weather": "wet"}
+	var out: Dictionary = g.finish_race({"position": 1, "best_lap": 160.5, "damage": {"body": 0.1}, "contacts": 0, "order": [], "distance": 6100.0, "grid": 5, "fastest": true})
+	var after: Dictionary = g.save.duplicate(true)
+	g.free()
+	g = _game()
+	check("race result persisted", same(after, g.save) and int(g.save.stats.wet_wins) == 1 and int(g.save.xp) > 0)
+	if not same(after, g.save):
+		_diff(after, g.save, "")
+	print("RESULT notes ", out.notes, " xp ", out.xp, " level ", out.level)
+	g.free()
+	print("SAVE TESTS ", "OK" if fails == 0 else "%d FAILED" % fails, " (money check %d)" % money_before)
+	# put the original save back
+	_wipe()
+	for p in stash:
+		var w := FileAccess.open(p, FileAccess.WRITE)
+		w.store_string(stash[p])
+		w.close()
+	quit()

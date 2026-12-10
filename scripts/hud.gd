@@ -48,7 +48,8 @@ var _tilt_zero := 0.0
 var _tilt_f := 0.0
 var _tilt_cal := false
 var tilt_meter: Control
-var _sensor_t := 0.0   # how long the motion sensor has given nothing
+var _sensor_t := 0.0
+var _btn_steer := 0.0   # how long the motion sensor has given nothing
 var sens := 1.0
 var manual := false
 
@@ -437,9 +438,20 @@ func steer_input() -> float:
 			x = signf(x) * (absf(x) - 0.04) / 0.96
 		if tilt_invert:
 			x = -x
+		# gentle around the centre for small corrections, full lock still at the same tilt
+		x = signf(x) * pow(minf(absf(x), 1.0), 1.25)
 		tilt_value = clampf(x, -1.0, 1.0)
 		return tilt_value
-	return (1.0 if steer_r else 0.0) - (1.0 if steer_l else 0.0)
+	# buttons build up like a keyboard wheel: a tap is a small correction, a hold is full lock;
+	# letting go or switching sides returns quickly
+	var want := (1.0 if steer_r else 0.0) - (1.0 if steer_l else 0.0)
+	var dt := get_physics_process_delta_time()
+	if want == 0.0 or signf(want) != signf(_btn_steer):
+		_btn_steer = move_toward(_btn_steer, 0.0, dt * 7.0)
+	if want != 0.0:
+		var rate := 2.6 + 3.2 * absf(_btn_steer)
+		_btn_steer = move_toward(_btn_steer, want, dt * rate)
+	return _btn_steer
 
 
 func _roll() -> float:
@@ -505,7 +517,10 @@ func _process(delta: float) -> void:
 		a.append("ABS")
 	if car.tc_active:
 		a.append("TC")
+	if car.draft > 0.3:
+		a.append("SLIPSTREAM")
 	assist_l.text = "  ".join(a)
+	assist_l.add_theme_color_override("font_color", UI.ACCENT if car.draft > 0.3 else UI.MUTED)
 	reset_b.visible = race.can_reset()
 	map.queue_redraw()
 

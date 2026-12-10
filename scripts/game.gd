@@ -4,7 +4,7 @@ extends Node
 
 const Perf = preload("res://scripts/perf.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.1.3"
+const VERSION := "0.1.4"
 
 signal money_changed(value: int)
 signal garage_changed
@@ -54,6 +54,7 @@ func default_save() -> Dictionary:
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
 		"career": {}, "champ": {}, "records": {}, "daily": {"date": "", "done": []},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
+		"xp": 0, "goals_claimed": [], "ghosts_meta": {},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9,
@@ -62,30 +63,236 @@ func default_save() -> Dictionary:
 	}
 
 
+const BAK_PATH := "user://save.bak.json"
+const TMP_PATH := "user://save.tmp.json"
+const BAD_PATH := "user://save.damaged.json"
+
+## Where the save came from on this launch: "main", "recovered" (an unfinished write) or
+## "backup" (the main file was unreadable), or "new".
+var load_source := "new"
+var _save_due := -1.0
+
+
+static func _read_json(path: String):
+	if not FileAccess.file_exists(path):
+		return null
+	var txt := FileAccess.get_file_as_string(path)
+	if txt.strip_edges() == "":
+		return null
+	var j := JSON.new()
+	if j.parse(txt) != OK:
+		return null
+	return j.data if j.data is Dictionary and j.data.has("money") and j.data.has("owned") else null
+
+
 func load_game() -> void:
 	save = default_save()
-	if FileAccess.file_exists(SAVE_PATH):
-		var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
-		if d is Dictionary:
-			for k in d:
-				if k == "settings":
-					for sk in d.settings:
-						save.settings[sk] = d.settings[sk]
-				else:
-					save[k] = d[k]
-	# drop cars that no longer exist after an update
-	for id in save.owned.keys():
+	var had_file := FileAccess.file_exists(SAVE_PATH) or FileAccess.file_exists(BAK_PATH)
+	var d = _read_json(SAVE_PATH)
+	load_source = "main"
+	if d == null:
+		if FileAccess.file_exists(SAVE_PATH):
+			# keep a damaged file aside rather than overwrite it
+			DirAccess.copy_absolute(SAVE_PATH, BAD_PATH)
+		# a write that finished but was not yet moved into place is the newest good copy
+		d = _read_json(TMP_PATH)
+		load_source = "recovered"
+		if d == null:
+			d = _read_json(BAK_PATH)
+			load_source = "backup"
+	if d == null:
+		load_source = "new"
+	else:
+		for k in d:
+			if k == "settings" and d.settings is Dictionary:
+				for sk in d.settings:
+					save.settings[sk] = d.settings[sk]
+			elif k == "stats" and d.stats is Dictionary:
+				for sk in d.stats:
+					save.stats[sk] = d.stats[sk]
+			else:
+				save[k] = d[k]
+	_sanitize()
+	# phones with a flagship GPU start on High graphics (once: the player's choice sticks after)
+	var old_v := str(save.get("version", "0.0.0"))
+	if (not had_file or old_v.naturalnocasecmp_to("0.1.4") < 0) and high_end_gpu() and int(save.settings.quality) == 1:
+		save.settings.quality = 2
+	save.version = VERSION
+	if load_source in ["recovered", "backup"]:
+		save_game()
+
+
+## Make every field the type and range the game expects, whatever an old or damaged file held.
+func _sanitize() -> void:
+	var def := default_save()
+	for k in def:
+		if not save.has(k) or typeof(save[k]) != typeof(def[k]) and not (def[k] is int and save[k] is float):
+			save[k] = def[k]
+	save.money = maxi(int(save.money), 0)
+	save.xp = maxi(int(save.xp), 0)
+	save.current = str(save.current)
+	save.starter = bool(save.starter)
+	# cars: only ones that still exist, each with well-formed upgrades, tuning and damage
+	var owned := {}
+	for id in save.owned:
 		if not by_id.has(id):
-			save.owned.erase(id)
-	if save.current != "" and not save.owned.has(save.current):
+			continue
+		var e = save.owned[id]
+		if not (e is Dictionary):
+			e = {}
+		var up := {}
+		if e.get("upgrades") is Dictionary:
+			for cat in e.upgrades:
+				up[str(cat)] = clampi(int(e.upgrades[cat]), 0, 3)
+		var tn := {}
+		if e.get("tune") is Dictionary:
+			for key in e.tune:
+				tn[str(key)] = float(e.tune[key])
+		var dm := {}
+		if e.get("damage") is Dictionary:
+			for key in ["engine", "aero", "susp", "body"]:
+				if e.damage.has(key):
+					dm[key] = clampf(float(e.damage[key]), 0.0, 1.0)
+		owned[str(id)] = {"upgrades": up, "tune": tn, "damage": dm, "races": maxi(int(e.get("races", 0)), 0), "wins": maxi(int(e.get("wins", 0)), 0)}
+	save.owned = owned
+	if not save.owned.has(save.current):
 		save.current = save.owned.keys()[0] if not save.owned.is_empty() else ""
+	if save.owned.is_empty():
+		save.starter = false   # nothing to drive: offer the starter choice again
+	# championships in progress: drop any whose field no longer resolves
+	var champ := {}
+	for eid in save.champ:
+		var cs = save.champ[eid]
+		if not (cs is Dictionary) or not (cs.get("field") is Array) or not (cs.get("points") is Dictionary):
+			continue
+		var ok := true
+		for f in cs.field:
+			if not (f is Dictionary) or not by_id.has(str(f.get("id", ""))):
+				ok = false
+		if ok:
+			cs.round = maxi(int(cs.get("round", 0)), 0)
+			champ[eid] = cs
+	save.champ = champ
+	for eid in save.champ:
+		var pts := {}
+		for who in save.champ[eid].points:
+			pts[str(who)] = int(save.champ[eid].points[who])
+		save.champ[eid].points = pts
+	for eid in save.career.keys():
+		if not (save.career[eid] is Dictionary):
+			save.career.erase(eid)
+			continue
+		var cr: Dictionary = save.career[eid]
+		cr.done = bool(cr.get("done", false))
+		cr.best = int(cr.get("best", 99))
+		cr.medal = clampi(int(cr.get("medal", 0)), 0, 3)
+	for key in save.records.keys():
+		if not (save.records[key] is float or save.records[key] is int) or float(save.records[key]) <= 0.0:
+			save.records.erase(key)
+	if not (save.daily.get("done") is Array):
+		save.daily = def.daily
+	save.daily.date = str(save.daily.get("date", ""))
+	for sk in def.stats:
+		if not save.stats.has(sk):
+			save.stats[sk] = def.stats[sk]
+	# counters are whole numbers; distance stays a float
+	for sk in save.stats.keys():
+		var sv = save.stats[sk]
+		if sk == "distance":
+			save.stats[sk] = maxf(float(sv), 0.0) if (sv is float or sv is int) else 0.0
+		elif sv is float or sv is int:
+			save.stats[sk] = maxi(int(sv), 0)
+		elif sk == "class_wins" and sv is Dictionary:
+			var cw := {}
+			for c in sv:
+				cw[str(c)] = int(sv[c])
+			save.stats[sk] = cw
+		elif sk == "title_classes" and sv is Array:
+			var tc := []
+			for c in sv:
+				if not str(c) in tc:
+					tc.append(str(c))
+			save.stats[sk] = tc
+		else:
+			save.stats.erase(sk)
+	var claimed := []
+	for g in save.goals_claimed:
+		if not str(g) in claimed:
+			claimed.append(str(g))
+	save.goals_claimed = claimed
+	# settings: right type, valid choice
+	var st: Dictionary = save.settings
+	for sk in def.settings:
+		var dv = def.settings[sk]
+		var v = st.get(sk, dv)
+		match typeof(dv):
+			TYPE_BOOL:
+				st[sk] = bool(v) if (v is bool or v is int or v is float) else dv
+			TYPE_INT:
+				st[sk] = int(v) if (v is int or v is float) else dv
+			TYPE_FLOAT:
+				st[sk] = float(v) if (v is int or v is float) else dv
+			TYPE_STRING:
+				st[sk] = str(v) if v is String else dv
+	if typeof(st.get("line")) != TYPE_STRING:
+		st.line = line_mode_from(st.get("line"))
+	st.controls = st.controls if st.controls in ["buttons", "tilt"] else "buttons"
+	st.units = st.units if st.units in ["mph", "kmh"] else "mph"
+	st.line = st.line if st.line in ["off", "braking", "full"] else "full"
+	st.camera = clampi(st.camera, 0, 3)
+	st.quality = clampi(st.quality, 0, 2)
+	st.difficulty = clampi(st.difficulty, 0, DIFFS.size() - 1)
+	st.fps = st.fps if st.fps in [30, 60, 120] else 60
+	st.steer_sens = clampf(st.steer_sens, 0.5, 2.0)
+	st.sfx = clampf(st.sfx, 0.0, 1.0)
+	st.engine = clampf(st.engine, 0.0, 1.0)
 
 
+static func line_mode_from(v) -> String:
+	if v is bool:
+		return "full" if v else "off"
+	return "full"
+
+
+## Write the save safely: to a temporary file first, read it back, then swap it in and keep
+## the previous save as a backup. A crash at any point leaves a readable copy.
 func save_game() -> void:
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(save))
-		f.close()
+	_save_due = -1.0
+	var txt := JSON.stringify(save, "", true, true)
+	var f := FileAccess.open(TMP_PATH, FileAccess.WRITE)
+	if f == null:
+		push_error("save: cannot write " + TMP_PATH)
+		return
+	f.store_string(txt)
+	f.flush()
+	f.close()
+	if FileAccess.get_file_as_string(TMP_PATH) != txt:
+		push_error("save: verify failed, keeping the old save")
+		return
+	if FileAccess.file_exists(SAVE_PATH) and _read_json(SAVE_PATH) != null:
+		DirAccess.remove_absolute(BAK_PATH)
+		DirAccess.rename_absolute(SAVE_PATH, BAK_PATH)
+	if DirAccess.rename_absolute(TMP_PATH, SAVE_PATH) != OK:
+		DirAccess.copy_absolute(TMP_PATH, SAVE_PATH)
+
+
+## For rapid changes (sliders): write once things settle.
+func save_soon() -> void:
+	_save_due = 0.6
+
+
+func _process(delta: float) -> void:
+	if _save_due > 0.0:
+		_save_due -= delta
+		if _save_due <= 0.0:
+			save_game()
+
+
+func _notification(what: int) -> void:
+	# the phone can close the app at any time once it is in the background
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_WM_GO_BACK_REQUEST]:
+		if _save_due > 0.0 or what != NOTIFICATION_APPLICATION_FOCUS_OUT:
+			save_game()
 
 
 ## Racing line overlay: "off", "braking" (only where you need to slow) or "full".
@@ -102,7 +309,7 @@ func setting(key: String):
 
 func set_setting(key: String, value) -> void:
 	save.settings[key] = value
-	save_game()
+	save_soon()
 	apply_settings()
 
 
@@ -113,6 +320,17 @@ func apply_settings() -> void:
 		var q: int = save.settings.quality
 		vp.scaling_3d_scale = [0.7, 0.85, 1.0][q]
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
+	var q2: int = clampi(int(save.settings.quality), 0, 2)
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q2], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][q2])
+
+
+static func high_end_gpu() -> bool:
+	var n := RenderingServer.get_video_adapter_name().to_lower()
+	for k in ["adreno (tm) 7", "adreno (tm) 8", "immortalis", "mali-g7", "mali-g9", "apple", "xclipse"]:
+		if n.contains(k):
+			return true
+	return false
 
 
 # ------------------------------------------------------------------ money & cars
@@ -120,12 +338,13 @@ func money() -> int:
 	return int(save.money)
 
 
-func add_money(n: int) -> void:
+func add_money(n: int, persist := true) -> void:
 	save.money = int(save.money) + n
 	if n > 0:
 		save.stats.earned = int(save.stats.earned) + n
 	money_changed.emit(int(save.money))
-	save_game()
+	if persist:
+		save_game()
 
 
 func base(id: String) -> Dictionary:
@@ -195,7 +414,7 @@ func give_car(id: String) -> void:
 func buy(id: String) -> bool:
 	if owned(id) or money() < price(id):
 		return false
-	add_money(-price(id))
+	add_money(-price(id), false)
 	give_car(id)
 	return true
 
@@ -223,7 +442,7 @@ func upgrade(id: String, cat: String) -> bool:
 	var cost := Perf.upgrade_cost(price(id), cat, lv + 1)
 	if money() < cost:
 		return false
-	add_money(-cost)
+	add_money(-cost, false)
 	if not save.owned[id].has("upgrades"):
 		save.owned[id].upgrades = {}
 	save.owned[id].upgrades[cat] = lv + 1
@@ -244,7 +463,7 @@ func set_tune(id: String, key: String, value: float) -> void:
 	if not save.owned[id].has("tune"):
 		save.owned[id].tune = {}
 	save.owned[id].tune[key] = value
-	save_game()
+	save_soon()
 
 
 func damage_level(id: String) -> float:
@@ -263,7 +482,7 @@ func repair(id: String) -> bool:
 	var c := repair_cost(id)
 	if c <= 0 or money() < c:
 		return false
-	add_money(-c)
+	add_money(-c, false)
 	save.owned[id].damage = {}
 	save_game()
 	garage_changed.emit()
@@ -386,6 +605,25 @@ func event_desc(e: Dictionary) -> String:
 	return ""
 
 
+## Weather for an event (or a championship round): clean races and the third round of each
+## championship run in the rain, comebacks are wet in alternate classes.
+func event_weather(e: Dictionary, round_i := 0) -> String:
+	match e.type:
+		"clean":
+			return "wet"
+		"champ":
+			return "wet" if round_i == 2 else "dry"
+		"overtake":
+			return "wet" if e.cls in ["C", "A", "R"] else "dry"
+	return "dry"
+
+
+func q_weather(w: String) -> String:
+	if w == "random":
+		return "wet" if randf() < 0.4 else "dry"
+	return w
+
+
 func career_state(eid: String) -> Dictionary:
 	return save.career.get(eid, {})
 
@@ -418,16 +656,17 @@ func start_event(e: Dictionary) -> void:
 	elif e.type != "tt":
 		field = opponents(car, e.field, diff.skill, seed_v, e.cls)
 	pending = {"mode": e.type, "event": e.id, "track": track_id, "laps": e.laps, "car": car, "field": field,
-		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i}
+		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i,
+		"weather": event_weather(e, round_i)}
 	_go_race()
 
 
-func start_quick(track_id: String, laps: int, n_opp: int, diff_i: int) -> void:
+func start_quick(track_id: String, laps: int, n_opp: int, diff_i: int, weather := "dry") -> void:
 	var car := current()
 	var diff: Dictionary = DIFFS[diff_i]
 	var field := opponents(car, n_opp, diff.skill, Time.get_ticks_msec())
 	pending = {"mode": "quick" if n_opp > 0 else "practice", "event": "", "track": track_id, "laps": laps, "car": car, "field": field,
-		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.5), "cls": cls(car).id, "goal": 0, "round": 0}
+		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.7), "cls": cls(car).id, "goal": 0, "round": 0, "weather": q_weather(weather)}
 	_go_race()
 
 
@@ -438,7 +677,8 @@ func start_daily(d: Dictionary) -> void:
 	if d.type != "tt":
 		field = opponents(car, d.field, diff.skill, hash(d.id))
 	pending = {"mode": d.type, "event": "", "daily": d.id, "track": d.track, "laps": d.laps, "car": car, "field": field,
-		"grid": "back" if d.type == "overtake" else "mid", "reward": d.reward, "cls": cls(car).id, "goal": d.get("goal", 0), "round": 0}
+		"grid": "back" if d.type == "overtake" else "mid", "reward": d.reward, "cls": cls(car).id, "goal": d.get("goal", 0), "round": 0,
+		"weather": d.get("weather", "dry")}
 	_go_race()
 
 
@@ -489,6 +729,46 @@ func finish_race(r: Dictionary) -> Dictionary:
 			var medal: int = r.get("medal", 0)
 			earned = int(p.reward * [0.0, 0.35, 0.6, 1.0][medal] * mult)
 			success = medal >= (2 if p.has("daily") else 1)
+	# racecraft bonuses on top of the prize: a clean race, the fastest lap, places made up
+	var st0: Dictionary = save.stats
+	var racing: bool = p.mode in ["race", "quick", "duel", "overtake", "clean", "champ"]
+	var gained := 0
+	var clean_run := false
+	var fastest: bool = r.get("fastest", false)
+	var wet_race: bool = str(p.get("weather", "dry")) == "wet"
+	if racing and pos >= 1:
+		var base_pay := int(p.reward * SPLIT[mini(pos - 1, SPLIT.size() - 1)] * mult)
+		gained = maxi(int(r.get("grid", pos)) - pos, 0)
+		clean_run = int(r.get("contacts", 0)) == 0
+		if clean_run and p.mode != "clean":
+			var b := int(base_pay * 0.15)
+			earned += b
+			notes.append("Clean race +$%s" % fmt_money(b))
+		if fastest:
+			var b2 := int(base_pay * 0.1) + 300
+			earned += b2
+			notes.append("Fastest lap +$%s" % fmt_money(b2))
+		if gained > 0 and p.mode != "overtake":
+			var b3 := int(base_pay * minf(0.06 * gained, 0.36))
+			earned += b3
+			notes.append("%d place%s gained +$%s" % [gained, "s" if gained > 1 else "", fmt_money(b3)])
+		st0.overtakes = int(st0.get("overtakes", 0)) + gained
+		if clean_run:
+			st0.clean = int(st0.get("clean", 0)) + 1
+		if fastest:
+			st0.fastest = int(st0.get("fastest", 0)) + 1
+		if pos == 1:
+			var cw: Dictionary = st0.get("class_wins", {})
+			cw[p.cls] = int(cw.get(p.cls, 0)) + 1
+			st0.class_wins = cw
+			if wet_race:
+				st0.wet_wins = int(st0.get("wet_wins", 0)) + 1
+			if tracks.get(p.track, {}).get("night", false):
+				st0.night_wins = int(st0.get("night_wins", 0)) + 1
+	if p.mode == "tt" and int(r.get("medal", 0)) == 3:
+		var key_g: String = p.get("event", "") if p.get("event", "") != "" else p.get("daily", "")
+		if key_g != "" and (p.has("daily") or int(save.career.get(key_g, {}).get("medal", 0)) < 3):
+			st0.golds = int(st0.get("golds", 0)) + 1
 	# first-time bonus
 	if p.get("event", "") != "" and p.mode != "champ":
 		var st: Dictionary = save.career.get(p.event, {})
@@ -526,6 +806,12 @@ func finish_race(r: Dictionary) -> Dictionary:
 			earned += bonus
 			notes.append("Championship P%d: bonus $%s" % [place, fmt_money(bonus)])
 			champ_info.final = place
+			if place == 1:
+				st0.titles = int(st0.get("titles", 0)) + 1
+				var tc: Array = st0.get("title_classes", [])
+				if not p.cls in tc:
+					tc.append(p.cls)
+				st0.title_classes = tc
 			var st: Dictionary = save.career.get(p.event, {})
 			save.career[p.event] = {"done": st.get("done", false) or place == 1, "best": mini(int(st.get("best", 99)), place)}
 			save.champ.erase(p.event)
@@ -545,10 +831,127 @@ func finish_race(r: Dictionary) -> Dictionary:
 			save.records[key] = r.best_lap
 			notes.append("New class record")
 	if earned > 0:
-		add_money(earned)
+		add_money(earned, false)
+	# driver XP: distance, result, clean driving and the fastest lap, more on harder AI
+	var lv0 := level()
+	var xp := 40 + int(float(r.get("distance", 0.0)) / 1000.0 * 30.0)
+	if racing and pos >= 1:
+		xp += [220, 160, 130, 110, 95, 80, 70, 60, 55, 50, 45, 40][mini(pos - 1, 11)]
+		xp += (50 if clean_run else 0) + (40 if fastest else 0) + 25 * gained
+	elif p.mode == "tt":
+		xp += [0, 70, 120, 200][int(r.get("medal", 0))]
+	if success:
+		xp += 80
+	xp = int(xp * (0.8 + 0.4 * (mult - 0.8) / 0.75))
+	save.xp = int(save.xp) + xp
+	var lv1 := level()
+	var level_cash := 0
+	for n in range(lv0 + 1, lv1 + 1):
+		level_cash += level_reward(n)
+	if level_cash > 0:
+		add_money(level_cash, false)
+		notes.append("Driver level %d: +$%s" % [lv1, fmt_money(level_cash)])
+	var goals := claim_goals()
+	for g in goals:
+		notes.append("Goal: %s +$%s" % [g[0], fmt_money(g[1])])
 	save_game()
-	last_result = {"earned": earned, "notes": notes, "success": success, "champ": champ_info, "repair": repair_cost(car)}
+	last_result = {"earned": earned, "notes": notes, "success": success, "champ": champ_info, "repair": repair_cost(car),
+		"xp": xp, "level": lv1, "level_up": lv1 > lv0, "level_cash": level_cash, "goals": goals}
 	return last_result
+
+
+# ------------------------------------------------------------------ driver level
+## Total XP needed to reach a level (level 1 at 0).
+static func xp_for_level(n: int) -> int:
+	return int(round(500.0 * pow(float(n - 1), 1.4) / 50.0) * 50.0)
+
+
+func level() -> int:
+	var lv := 1
+	while xp_for_level(lv + 1) <= int(save.xp):
+		lv += 1
+	return lv
+
+
+## 0..1 through the current level.
+func level_progress() -> float:
+	var lv := level()
+	var a := xp_for_level(lv)
+	var b := xp_for_level(lv + 1)
+	return clampf(float(int(save.xp) - a) / float(maxi(b - a, 1)), 0.0, 1.0)
+
+
+static func level_reward(lv: int) -> int:
+	return int(round((1500.0 + 900.0 * lv + 120.0 * lv * lv) / 100.0) * 100.0)
+
+
+# ------------------------------------------------------------------ career goals
+## Milestones with a cash reward, paid out at the end of the race that completes them.
+const GOALS := [
+	["win1", "First win", "Win a race", "wins", 1, 3000],
+	["win5", "Regular winner", "Win 5 races", "wins", 5, 8000],
+	["win25", "Front runner", "Win 25 races", "wins", 25, 40000],
+	["win100", "Centurion", "Win 100 races", "wins", 100, 200000],
+	["pod10", "Podium habit", "Finish on the podium 10 times", "podiums", 10, 7000],
+	["pod50", "Silverware", "Finish on the podium 50 times", "podiums", 50, 50000],
+	["race25", "Regular", "Start 25 races", "races", 25, 6000],
+	["race150", "Lifer", "Start 150 races", "races", 150, 60000],
+	["clean5", "Clean hands", "Finish 5 races without contact", "clean", 5, 9000],
+	["clean30", "Surgeon", "Finish 30 races without contact", "clean", 30, 60000],
+	["ovt25", "Late braker", "Make 25 overtakes", "overtakes", 25, 6000],
+	["ovt150", "Dive bomber", "Make 150 overtakes", "overtakes", 150, 35000],
+	["ovt500", "Through the field", "Make 500 overtakes", "overtakes", 500, 120000],
+	["km100", "Road trip", "Drive 100 km", "km", 100, 8000],
+	["km750", "Long haul", "Drive 750 km", "km", 750, 50000],
+	["km3000", "Million-miler", "Drive 3,000 km", "km", 3000, 200000],
+	["fl10", "Purple sector", "Set the fastest lap in 10 races", "fastest", 10, 15000],
+	["wet1", "Rain master", "Win a race in the rain", "wet_wins", 1, 6000],
+	["wet10", "Aquaplane", "Win 10 races in the rain", "wet_wins", 10, 45000],
+	["night5", "Night owl", "Win 5 night races", "night_wins", 5, 20000],
+	["gold3", "Hot lapper", "Earn 3 gold medals", "golds", 3, 12000],
+	["gold12", "Stopwatch", "Earn 12 gold medals", "golds", 12, 60000],
+	["title1", "Champion", "Win a championship", "titles", 1, 25000],
+	["title6", "Grand slam", "Win the championship in every class", "title_classes", 6, 500000],
+	["own3", "Collector", "Own 3 cars", "owned", 3, 10000],
+	["own10", "Car park", "Own 10 cars", "owned", 10, 60000],
+	["own30", "Museum", "Own 30 cars", "owned", 30, 300000],
+	["clsC", "Moving up", "Win a race in class C", "win_C", 1, 12000],
+	["clsB", "National level", "Win a race in class B", "win_B", 1, 30000],
+	["clsA", "Pro ranks", "Win a race in class A", "win_A", 1, 70000],
+	["clsS", "Elite", "Win a race in class S", "win_S", 1, 160000],
+	["clsR", "Legend", "Win a race in class R", "win_R", 1, 400000],
+	["lvl10", "Seasoned", "Reach driver level 10", "level", 10, 50000],
+	["lvl25", "Veteran", "Reach driver level 25", "level", 25, 250000],
+]
+
+
+func goal_value(key: String) -> int:
+	var st: Dictionary = save.stats
+	match key:
+		"km":
+			return int(float(st.get("distance", 0.0)) / 1000.0)
+		"owned":
+			return save.owned.size()
+		"level":
+			return level()
+		"title_classes":
+			return (st.get("title_classes", []) as Array).size()
+	if key.begins_with("win_"):
+		return int((st.get("class_wins", {}) as Dictionary).get(key.substr(4), 0))
+	return int(st.get(key, 0))
+
+
+## Pay out any goals reached and not yet claimed. Returns [[name, reward], ...].
+func claim_goals() -> Array:
+	var out := []
+	for g in GOALS:
+		if g[0] in save.goals_claimed:
+			continue
+		if goal_value(g[3]) >= int(g[4]):
+			save.goals_claimed.append(g[0])
+			add_money(int(g[5]), false)
+			out.append([g[1], int(g[5])])
+	return out
 
 
 # ------------------------------------------------------------------ daily challenges
@@ -575,6 +978,9 @@ func dailies() -> Array:
 	out.append({"id": date + "_comeback", "type": "overtake", "name": "Daily Comeback", "track": t3, "laps": 2, "field": 9, "reward": int(pay * 1.8), "goal": 3, "desc": "Start last of ten and finish on the podium."})
 	for d in out:
 		d.done = d.id in save.daily.done
+		d.weather = "wet" if rng.randf() < 0.35 else "dry"
+		if d.weather == "wet":
+			d.desc += " In the rain."
 	return out
 
 

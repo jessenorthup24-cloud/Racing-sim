@@ -12,6 +12,14 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   runtime with walls, catch fencing, city blocks, trees, lamps, grandstands, a start gantry with
   working lights, water and per-track lighting.
 - **Physics** (`scripts/car.gd`), **AI** (`scripts/ai_driver.gd`), **career** (`scripts/game.gd`).
+- **Weather**: wet races (grip x0.8, slippery kerbs, rain, spray, wet tarmac) on chosen events,
+  some dailies and as a Quick race option. **Slipstream** between all cars (`race_fx.gd`).
+- **Progression**: race bonuses (clean race, fastest lap, places gained), driver XP and levels
+  with cash rewards, 34 career goals, time-trial ghosts per circuit and class (`ghost.gd`).
+- **Saves** (`game.gd`): written to `save.tmp.json`, read back, then swapped in with the previous
+  save kept as `save.bak.json`; loading falls back to the temp copy, then the backup, and keeps
+  an unreadable file as `save.damaged.json`. Every field is type- and range-checked on load.
+  Saved on every purchase/result and whenever the app goes to the background.
 
 ## Layout
 - `scenes/` boot, menu, race. `boot.gd` loads an OTA pack, then creates the Game/Sfx/Ota nodes.
@@ -46,4 +54,7 @@ url>` to run the check from an editor or headless build.
 
 ## Testing
 `APEX_SCENE=res://scenes/race.tscn APEX_TEST=1 APEX_TRACK=riviera APEX_LAPS=2 APEX_FIELD=7 godot --headless --path . --fixed-fps 60`
-runs an AI-only race and prints the classification.
+runs an AI-only race and prints the classification. Add `APEX_WEATHER=wet`, `APEX_MODE=tt`,
+or `APEX_RESULTS=1` (with a display) to render the real results screen to /tmp/results.png.
+`godot --headless --path . -s tools/test_save.gd` runs the save/load tests (round trip,
+interrupted writes, damaged and old files) and restores any existing save afterwards.

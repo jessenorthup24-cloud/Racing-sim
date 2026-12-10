@@ -84,6 +84,17 @@ var lights_mat: Array = []
 var brake_light := 0.0
 var night := false
 var ghost := 0.0
+# set by the race each tick: 0..1 share of the slipstream of a car ahead
+var draft := 0.0
+var curb_grip := 0.96   # lower in the wet: painted kerbs get slippery
+# wall scrapes (for sparks): time left, where, and how hard
+var scrape_t := 0.0
+var scrape_point := Vector3.ZERO
+var scrape_v := 0.0
+# visual body motion (roll and pitch from the g-forces)
+var _roll := 0.0
+var _pitch := 0.0
+var _body_pivot := Vector3.ZERO
 
 
 class Wheel:
@@ -177,6 +188,7 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	var z_cg: float = zr - wf * (zr - zf)
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, spec.cog_height, z_cg)
+	_body_pivot = Vector3(0, spec.cog_height, z_cg)
 	var L: float = dims.length
 	var W: float = dims.width
 	var H: float = dims.height
@@ -270,7 +282,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 
 	# aero
 	var v2 := speed * speed
-	var drag = -lv * lv.length() * 0.5 * AIR * spec.cd_a
+	# a car tucked in behind another pushes through disturbed, slower air
+	var drag = -lv * lv.length() * 0.5 * AIR * spec.cd_a * (1.0 - 0.34 * draft)
 	st.apply_central_force(drag)
 	var down = 0.5 * AIR * spec.cl_a * v2
 	if down > 1.0:
@@ -305,7 +318,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		w.surface = col.get_meta("surface", 0) if col else 0
 		match w.surface:
 			1:
-				w.grip = 0.96
+				w.grip = curb_grip
 				on_curb = true
 			2:
 				w.grip = 0.62
@@ -676,7 +689,7 @@ func _update_controls(dt: float) -> void:
 		var oversteer := absf(in_steer) < 0.15 or signf(slip_ang) != signf(in_steer)
 		if oversteer and absf(slip_ang) > 0.08 and speed > 6.0:
 			target += clampf(slip_ang * 1.2, -0.6, 0.6) * (1.0 - absf(in_steer) * 0.5)
-	var rate := 4.2 if absf(target) > absf(_steer_smooth) else 6.0
+	var rate := 6.0 if absf(target) > absf(_steer_smooth) else 8.0
 	_steer_smooth = move_toward(_steer_smooth, clampf(target, -1.0, 1.0), dt * rate)
 	steer_angle = _steer_smooth * lock + misalign
 	# ackermann
@@ -707,6 +720,21 @@ func _process(delta: float) -> void:
 			# spin about the axle, keeping the wheel's own orientation (left wheels are mirrored)
 			var bb: Basis = Basis(Vector3.RIGHT, -fposmod(w.spin, TAU)) * w.mesh_basis
 			w.mesh.transform = Transform3D(bb, -(bb * w.hub))
+	# the body leans on its springs: soft road cars roll and dive, race cars barely move
+	if model:
+		var soft := 1.0 if not spec.race else 0.35
+		var k_roll := deg_to_rad(2.6) * soft * (1.75 / clampf(spec.spring_f, 1.2, 3.5))
+		var k_pitch := deg_to_rad(1.5) * soft * (1.75 / clampf(spec.spring_f, 1.2, 3.5))
+		var air := grounded < 2
+		var want_r := 0.0 if air else clampf(lat_g, -1.6, 1.6) * k_roll
+		var want_p := 0.0 if air else clampf(long_g, -1.6, 1.2) * k_pitch
+		var kk := 1.0 - exp(-delta * 9.0)
+		_roll = lerpf(_roll, want_r, kk)
+		_pitch = lerpf(_pitch, want_p, kk)
+		var rb := Basis.from_euler(Vector3(_pitch, 0.0, _roll))
+		model.transform = Transform3D(rb, _body_pivot - rb * _body_pivot)
+	if scrape_t > 0.0:
+		scrape_t -= delta
 	if not lights_mat.is_empty():
 		var e := (2.6 if night else 0.6) + brake_light * 2.0
 		lights_mat[0].emission_energy_multiplier = e
@@ -720,6 +748,17 @@ func _check_contacts(st: PhysicsDirectBodyState3D) -> void:
 	if n == 0:
 		return
 	var now := Time.get_ticks_msec() / 1000.0
+	# sliding along a barrier at speed throws sparks
+	if speed_abs > 7.0:
+		for i in n:
+			var col := st.get_contact_collider_object(i)
+			if col is StaticBody3D and int(col.get_meta("surface", 0)) == 0:
+				var cp := st.get_contact_local_position(i)
+				if (cp - st.transform.origin).dot(st.transform.basis.y) > 0.28:
+					scrape_t = 0.12
+					scrape_point = cp
+					scrape_v = speed_abs
+					break
 	for i in n:
 		var imp := st.get_contact_impulse(i)
 		var j := imp.length()

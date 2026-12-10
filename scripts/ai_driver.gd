@@ -37,6 +37,7 @@ func setup(c, t, sk: float, agg: float, seed_v: int) -> void:
 	aggression = agg
 	rng.seed = seed_v
 	consistency = clampf(0.75 + sk * 0.2 + rng.randf_range(-0.05, 0.05), 0.7, 0.99)
+	react = clampf(0.5 - sk * 0.38 + rng.randf_range(-0.06, 0.12), 0.1, 0.55)
 	car.steer_assist = false
 	car.stability_on = true
 	car.allow_auto_reverse = false
@@ -119,6 +120,9 @@ func build_profile() -> void:
 
 var race_t := 0.0
 var _cars: Array = []
+var react := 0.3          # start reaction time
+var pressure := 0.0       # 0..1, someone right behind
+var side_by_side := 0.0   # >0 we hold the inside of the next bend, <0 the outside
 var _prog_s := 0.0
 var _prog_t := 0.0
 
@@ -126,8 +130,9 @@ var _prog_t := 0.0
 func update(dt: float, cars: Array, race_on: bool) -> void:
 	if race_on:
 		race_t += dt
-	if not race_on:
-		car.in_throttle = 0.0
+	if not race_on or race_t < react:
+		# on the grid, and the moment it takes to react to the lights going out
+		car.in_throttle = 0.0 if not race_on else 0.15
 		car.in_brake = 1.0
 		car.in_steer = 0.0
 		return
@@ -144,12 +149,23 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	if decide_t <= 0.0:
 		decide_t = 0.25
 		_decide(cars)
+	pressure = move_toward(pressure, 0.0, dt * 0.5)
+	side_by_side = 0.0
+	var bend := 0.0
+	for k in range(6, 34, 4):
+		bend += track.curv[track.idx(idx + k)]
 	for o in cars:
 		if o == car:
 			continue
 		var ds := _gap(o)
 		var olat: float = track.lateral(o.global_position, track.idx(idx + int(ds / track.step)))
 		var dlat: float = olat - lat
+		if ds < 0.0 and ds > -14.0 and absf(dlat) < 2.6:
+			pressure = minf(1.0, pressure + dt * 1.5)
+		if ds > -3.0 and ds < 5.0 and absf(dlat) > 1.4 and absf(dlat) < 4.0 and absf(bend) > 0.05:
+			# wheel to wheel into a bend: the inside car has the corner
+			var inside := signf(-dlat) == signf(bend)
+			side_by_side = 1.0 if inside else -1.0
 		if ds > 0.0 and ds < 30.0 and absf(dlat) < 2.3:
 			# car ahead in our path: hold a gap that shrinks with speed difference
 			var ov: float = o.speed
@@ -194,9 +210,13 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	if mistake_t > 0.0:
 		mistake_t -= dt
 		vt *= mistake
-	elif rng.randf() < dt * (1.0 - consistency) * 0.25:
+	elif rng.randf() < dt * (1.0 - consistency) * 0.25 * (1.0 + 2.5 * pressure):
 		mistake_t = rng.randf_range(0.6, 1.6)
 		mistake = rng.randf_range(0.82, 0.95) if rng.randf() < 0.7 else rng.randf_range(1.03, 1.07)
+	if side_by_side > 0.0:
+		vt *= 1.0 + 0.025 * aggression     # commit: brake a touch later on the inside
+	elif side_by_side < 0.0:
+		vt *= 0.975                         # concede on the outside rather than crash
 	vt = minf(vt, follow_v)
 	var err := vt - v
 	var thr := 0.0

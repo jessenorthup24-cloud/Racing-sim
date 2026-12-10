@@ -12,6 +12,9 @@ const Cam = preload("res://scripts/camera_rig.gd")
 const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
 const Perf = preload("res://scripts/perf.gd")
+const RaceFx = preload("res://scripts/race_fx.gd")
+const Ghost = preload("res://scripts/ghost.gd")
+const WET_GRIP := 0.8
 
 var game
 var cfg: Dictionary
@@ -46,6 +49,11 @@ var _headless := false
 var autopilot := false
 var _traj: FileAccess   # set by tools: the AI drives the player's car
 var rline: Node3D
+var grid_pos := 1
+var ghost: Node3D
+var wet := false
+var rain: GPUParticles3D
+var _q := 1
 var _wlog: FileAccess
 var _wlog_on := OS.get_environment("APEX_WLOG") != ""
 
@@ -64,10 +72,14 @@ func _ready() -> void:
 		cfg.car = e.call("APEX_CAR", cfg.car)
 		cfg.laps = int(e.call("APEX_LAPS", "2"))
 		cfg.mode = e.call("APEX_MODE", "quick")
+		cfg.weather = e.call("APEX_WEATHER", "dry")
 		var nf := int(e.call("APEX_FIELD", "7"))
 		cfg.field = game.opponents(cfg.car, nf, 0.92, 5)
 		if not game.owned(cfg.car):
 			game.save.owned[cfg.car] = {"upgrades": {}, "tune": {}, "damage": {}}
+		cfg.reward = 4000
+		cfg.weather = cfg.get("weather", "dry")
+		game.pending = cfg
 	overlay = CanvasLayer.new()
 	overlay.layer = 10
 	add_child(overlay)
@@ -102,7 +114,11 @@ func _build() -> void:
 	var t1 := Time.get_ticks_msec()
 	builder = Builder.new()
 	add_child(builder)
+	_q = q
+	wet = str(cfg.get("weather", "dry")) == "wet"
 	builder.build(track, q)
+	if wet:
+		builder.set_wet()
 	if autopilot:
 		print("TIMING track data %d ms, build %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
 	skids = preload("res://scripts/skidmarks.gd").new()
@@ -113,6 +129,10 @@ func _build() -> void:
 		rline = preload("res://scripts/racing_line.gd").new()
 		add_child(rline)
 		rline.build(track, player, lm, builder.night)
+	if cfg.mode in ["tt", "practice"]:
+		ghost = Ghost.new()
+		add_child(ghost)
+		ghost.setup(cfg.track, game.cls(cfg.car).id)
 	cam = Cam.new()
 	add_child(cam)
 	cam.target = player
@@ -121,6 +141,8 @@ func _build() -> void:
 	cam.far = 2500.0
 	cam.near = 0.08
 	cam.intro = 3.2 if not autopilot else 0.01
+	if wet:
+		rain = RaceFx.make_rain(self, q)
 	hud = Hud.new()
 	add_child(hud)
 	hud.setup(self, player)
@@ -157,6 +179,7 @@ func _spawn() -> void:
 	for k in n:
 		var c
 		if k == slot_player:
+			grid_pos = k + 1
 			c = _make_car(cfg.car, true, "You", 1.0, 0.5, track.grid_pose(k))
 		else:
 			var f: Dictionary = order[ai_i][1]
@@ -167,6 +190,8 @@ func _spawn() -> void:
 
 func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: float, xf: Transform3D):
 	var sp: Dictionary = game.spec(id) if is_player else Perf.build(game.base(id))
+	if wet:
+		sp.tire_mu = float(sp.tire_mu) * WET_GRIP
 	var c := CarScript.new()
 	c.name = ("Player" if is_player else "AI_" + str(cars.size()))
 	var scn: PackedScene = load("res://assets/cars/" + sp.file)
@@ -216,13 +241,21 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		ai.setup(c, track, skill, aggr, hash(driver + str(cars.size())))
 		ais[c] = ai
 	_add_smoke(c)
+	if wet:
+		c.curb_grip = 0.72
+	RaceFx.add_car_fx(c, builder.night, wet, _q)
 	c.impact.connect(_count_hit)
 	return c
 
 
-func _count_hit(c, strength: float, _p, _o) -> void:
+func _count_hit(c, strength: float, p, _o) -> void:
 	if strength > 0.03:
 		c.set_meta("hits", c.get_meta("hits", 0) + 1)
+	if strength > 0.08 and c.speed_abs > 5.0:
+		# a shower of sparks from the impact
+		c.scrape_t = 0.18
+		c.scrape_point = p
+		c.scrape_v = c.speed_abs
 
 
 func _add_smoke(c) -> void:
@@ -331,6 +364,10 @@ func _physics_process(delta: float) -> void:
 			var pa = ais.get(player)
 			print(line, " fps ", Engine.get_frames_per_second(), "  P gear ", player.gear, " rpm ", int(player.rpm), " thr ", snappedf(player.in_throttle, 0.01), " brk ", snappedf(player.in_brake, 0.01), " tgt ", int(pa.profile[state[player].idx] * 3.6) if pa else -1, " slip ", snappedf(player.slip_max, 0.01), " ground ", player.grounded)
 	var on := phase == "racing" or phase == "finished"
+	if on:
+		RaceFx.update_draft(cars, delta)
+		if ghost and not state[player].finished:
+			ghost.record(race_time - state[player].lap_start, player.global_transform)
 	# player input
 	if player:
 		if (phase == "finished" and player_finished) or autopilot:
@@ -349,10 +386,27 @@ func _physics_process(delta: float) -> void:
 			_lap_logic(c, st, s)
 		st.s = s
 		st.progress = (st.lap - 1) * track.length + s if st.lap >= 1 else s - track.length
+	_pack_pressure(delta)
 	for c in ais:
 		ais[c].update(delta, cars, on)
 	if on:
 		_positions()
+
+
+## Keep the field honest: AI well behind the player find a little extra pace (up to 2.5%), so a
+## good start or one clean lap does not settle the race. Nobody ahead is slowed down.
+var _pack_t := 0.0
+func _pack_pressure(delta: float) -> void:
+	_pack_t -= delta
+	if _pack_t > 0.0 or player == null or not state.has(player) or cfg.mode in ["tt", "practice"] or autopilot:
+		return
+	_pack_t = 0.5
+	var pp: float = state[player].progress
+	for c in ais:
+		if c == player:
+			continue
+		var behind: float = pp - float(state[c].progress)
+		ais[c].boost = 1.0 + clampf((behind - 70.0) / 700.0, 0.0, 0.025)
 
 
 func _player_input(delta: float) -> void:
@@ -431,6 +485,10 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 	var lt: float = race_time - st.lap_start
 	st.last = lt
 	st.lap_start = race_time
+	if c == player and ghost:
+		if ghost.lap_done(lt, cfg.car) and not autopilot:
+			hud.show_message("New ghost", GameS.fmt_time(lt), 1.6, UI.ACCENT)
+		ghost.begin()
 	var is_best: bool = st.best <= 0.0 or lt < st.best
 	if is_best:
 		st.best = lt
@@ -612,6 +670,12 @@ func _process(delta: float) -> void:
 	_shots(delta)
 	if rline and player:
 		rline.update(state[player].s, player.speed)
+	if ghost and player and phase in ["racing", "finished"] and not state[player].finished:
+		ghost.show_at(race_time - state[player].lap_start)
+	for c in cars:
+		RaceFx.update_car_fx(c)
+	if rain:
+		RaceFx.update_rain(rain, cam, cam.target if cam else player)
 	# smoke, skids, nearest engines
 	for c in cars:
 		var sm: GPUParticles3D = c.get_meta("smoke")
@@ -670,17 +734,29 @@ func _show_results() -> void:
 		if r.player:
 			ppos = r.pos
 	var st: Dictionary = state[player]
+	var fastest = st.best > 0.0
+	for c in cars:
+		if c != player and state[c].best > 0.0 and state[c].best < st.best:
+			fastest = false
 	var res := {"position": ppos if not (cfg.mode in ["tt", "practice"]) else 0, "best_lap": st.best, "damage": player.damage.duplicate(),
-		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress}
+		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress, "grid": grid_pos,
+		"fastest": fastest and cars.size() > 1}
 	if OS.get_environment("APEX_TEST") != "":
 		for r in rows:
 			print("RESULT P%d %-14s %-32s time %s best %s" % [r.pos, r.name, r.car, GameS.fmt_time(r.time), GameS.fmt_time(r.best)])
 		print("PLAYER contacts ", contacts, " damage ", player.damage)
-		get_tree().quit()
-		return
+		if OS.get_environment("APEX_RESULTS") == "":
+			get_tree().quit()
+			return
 	var out: Dictionary = game.finish_race(res) if cfg.mode != "practice" else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
 	results_ui = _results_panel(rows, out)
 	overlay.add_child(results_ui)
+	if OS.get_environment("APEX_RESULTS") != "":
+		print("RESULTS ", out)
+		await get_tree().create_timer(1.0).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("/tmp/results.png")
+		get_tree().quit()
 
 
 func _results_panel(rows: Array, out: Dictionary) -> Control:
@@ -743,8 +819,27 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		h.add_child(tl)
 		list.add_child(row)
+	if out.notes.size() > 2:
+		sc.custom_minimum_size = Vector2(0, maxf(180.0, 300.0 - out.notes.size() * 22.0))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 22)
+	flow.add_theme_constant_override("v_separation", 2)
 	for n in out.notes:
-		v.add_child(UI.label("•  " + n, 15, UI.GOLD))
+		flow.add_child(UI.label("•  " + n, 15, UI.GOLD))
+	v.add_child(flow)
+	if out.has("xp"):
+		var xh := UI.hbox(12)
+		xh.add_child(UI.caps("Driver level %d" % out.level, 12, UI.ACCENT if out.level_up else UI.MUTED))
+		var bar := Control.new()
+		bar.custom_minimum_size = Vector2(220, 8)
+		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var prog: float = game.level_progress()
+		bar.draw.connect(func():
+			bar.draw_rect(Rect2(Vector2.ZERO, bar.size), Color(1, 1, 1, 0.1))
+			bar.draw_rect(Rect2(Vector2.ZERO, Vector2(bar.size.x * prog, bar.size.y)), UI.ACCENT))
+		xh.add_child(bar)
+		xh.add_child(UI.label("+%d XP" % out.xp, 14, UI.TEXT, UI.body(600)))
+		v.add_child(xh)
 	if out.get("repair", 0) > 0:
 		v.add_child(UI.label("Repairs needed: $%s (in the garage)" % GameS.fmt_money(out.repair), 15, UI.BAD))
 	var bh := UI.hbox(12)

@@ -29,6 +29,9 @@ var q_rev := false
 var q_laps := 3
 var q_opp := 9
 var q_diff := 1
+var q_weather := 0
+var level_l: Label
+var level_bar: Control
 
 
 func _ready() -> void:
@@ -44,6 +47,9 @@ func _ready() -> void:
 		_starter_modal()
 	else:
 		_go("home")
+	if game.load_source == "backup" and not game.get_meta("load_note", false):
+		game.set_meta("load_note", true)
+		_toast("Your last save could not be read, so the previous copy was restored.", 6.0)
 	if OS.get_environment("APEX_MENU_SHOTS") != "":
 		_menu_shots.call_deferred(OS.get_environment("APEX_MENU_SHOTS").split(","))
 
@@ -243,7 +249,7 @@ func _build_ui() -> void:
 	var rail := UI.vbox(6)
 	rail.position = Vector2(18, 92)
 	ui.add_child(rail)
-	for item in [["home", "Home"], ["career", "Career"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Daily"], ["settings", "Settings"]]:
+	for item in [["home", "Home"], ["career", "Career"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
 		var b := Button.new()
 		b.text = item[1].to_upper()
 		b.custom_minimum_size = Vector2(150, 50)
@@ -274,6 +280,24 @@ func _build_ui() -> void:
 	money_l = UI.money(game.money(), 26)
 	mh.add_child(money_l)
 	mp.add_child(mh)
+	# driver level, with progress to the next
+	var lp := UI.panel(Vector4(16, 6, 16, 6), Color(0.06, 0.065, 0.08, 0.85), 22)
+	lp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	lp.position = Vector2(-430, 20)
+	lp.custom_minimum_size = Vector2(170, 0)
+	ui.add_child(lp)
+	var lh := UI.hbox(10)
+	lh.add_child(UI.caps("Level", 11))
+	level_l = UI.label(str(game.level()), 26, UI.TEXT, UI.display(700))
+	lh.add_child(level_l)
+	level_bar = Control.new()
+	level_bar.custom_minimum_size = Vector2(64, 6)
+	level_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	level_bar.draw.connect(func():
+		level_bar.draw_rect(Rect2(Vector2.ZERO, level_bar.size), Color(1, 1, 1, 0.12))
+		level_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(level_bar.size.x * game.level_progress(), level_bar.size.y)), UI.ACCENT))
+	lh.add_child(level_bar)
+	lp.add_child(lh)
 	# page container
 	content = Control.new()
 	content.position = Vector2(188, 92)
@@ -503,7 +527,12 @@ func _event_card(e: Dictionary) -> Control:
 	v.add_child(nl)
 	var tr: Dictionary = game.tracks[e.tracks[0]]
 	var where: String = tr.name if e.tracks.size() == 1 else "%d circuits" % e.tracks.size()
-	v.add_child(UI.label("%s  ·  %d laps" % [where, e.laps], 14, UI.MUTED))
+	var wx := ""
+	if e.type == "champ":
+		wx = "  ·  rain in round 3"
+	elif game.event_weather(e) == "wet":
+		wx = "  ·  wet"
+	v.add_child(UI.label("%s  ·  %d laps%s" % [where, e.laps, wx], 14, UI.MUTED))
 	var bot := UI.hbox()
 	bot.add_child(UI.money(e.reward, 20, UI.GOLD))
 	bot.add_child(UI.spacer(0, 0, true))
@@ -643,9 +672,10 @@ func _page_quick() -> void:
 	for d in GameS.DIFFS:
 		dn.append(d.name)
 	v.add_child(_choice_row("AI", dn, q_diff, func(i): q_diff = i))
+	v.add_child(_choice_row("Weather", ["Dry", "Wet", "Random"], q_weather, func(i): q_weather = i))
 	var bh := UI.hbox()
 	bh.alignment = BoxContainer.ALIGNMENT_END
-	bh.add_child(UI.button("Race", func(): game.start_quick(q_track + ("_r" if q_rev else ""), q_laps, q_opp, q_diff), true, 220, 60))
+	bh.add_child(UI.button("Race", func(): game.start_quick(q_track + ("_r" if q_rev else ""), q_laps, q_opp, q_diff, ["dry", "wet", "random"][q_weather]), true, 220, 60))
 	v.add_child(bh)
 
 
@@ -1006,7 +1036,7 @@ func _page_daily() -> void:
 		var h := UI.hbox(12)
 		var dv := UI.vbox(2)
 		dv.add_child(UI.label(d.name, 22, UI.TEXT, UI.display(700)))
-		dv.add_child(UI.label(game.tracks[d.track].name, 14, UI.MUTED))
+		dv.add_child(UI.label(game.tracks[d.track].name + ("  ·  wet" if d.get("weather", "dry") == "wet" else ""), 14, UI.MUTED))
 		var dl := UI.label(d.desc, 14, UI.MUTED)
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		dl.custom_minimum_size = Vector2(300, 0)
@@ -1023,6 +1053,32 @@ func _page_daily() -> void:
 		h.add_child(rv)
 		p.add_child(h)
 		v.add_child(p)
+	# career goals: what is next, then what is done
+	v.add_child(UI.spacer(0, 10))
+	v.add_child(UI.caps("Career goals", 12, UI.ACCENT))
+	var done: Array = game.save.goals_claimed
+	v.add_child(UI.label("%d of %d complete  ·  Driver level %d" % [done.size(), GameS.GOALS.size(), game.level()], 15, UI.MUTED))
+	var open := []
+	var closed := []
+	for g in GameS.GOALS:
+		(closed if g[0] in done else open).append(g)
+	open.sort_custom(func(a, b): return float(game.goal_value(a[3])) / a[4] > float(game.goal_value(b[3])) / b[4])
+	for g in open + closed:
+		var is_done: bool = g[0] in done
+		var gp := UI.panel(Vector4(16, 10, 16, 10), Color(1, 1, 1, 0.025 if is_done else 0.045), 12)
+		var gh := UI.hbox(12)
+		var gv := UI.vbox(2)
+		gv.add_child(UI.label(g[1], 18, UI.MUTED if is_done else UI.TEXT, UI.display(700)))
+		var cur: int = mini(game.goal_value(g[3]), int(g[4]))
+		gv.add_child(UI.label("%s  ·  %s / %s" % [g[2], GameS.fmt_money(cur), GameS.fmt_money(int(g[4]))], 13, UI.MUTED))
+		gh.add_child(gv)
+		gh.add_child(UI.spacer(0, 0, true))
+		if is_done:
+			gh.add_child(UI.caps("Done", 12, UI.GOOD))
+		else:
+			gh.add_child(UI.money(int(g[5]), 18, UI.GOLD))
+		gp.add_child(gh)
+		v.add_child(gp)
 
 
 # ------------------------------------------------------------------ settings

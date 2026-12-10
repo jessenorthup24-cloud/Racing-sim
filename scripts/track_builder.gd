@@ -69,6 +69,8 @@ const THEMES := {
 
 var track
 var theme: Dictionary
+var sky_mat: ShaderMaterial
+var wet := false
 var quality := 2
 var night := false
 var rng := RandomNumberGenerator.new()
@@ -154,8 +156,9 @@ void fragment(){ vec2 g = floor(UV * vec2(40.0, 2.0)); float c = mod(g.x + g.y, 
 func _environment() -> void:
 	env = Environment.new()
 	var sky := Sky.new()
-	sky.sky_material = _shader_mat(Shaders.SKY, {"top": theme.sky_top, "horizon": theme.sky_hor, "bottom": theme.sky_bot,
+	sky_mat = _shader_mat(Shaders.SKY, {"top": theme.sky_top, "horizon": theme.sky_hor, "bottom": theme.sky_bot,
 		"sun_col": theme.sun_col, "stars": theme.stars, "glow": theme.glow, "sun_size": 0.012 if night else 0.02})
+	sky.sky_material = sky_mat
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.background_mode = Environment.BG_SKY
@@ -193,14 +196,49 @@ func _environment() -> void:
 	sun.light_color = theme.sun_col
 	sun.light_energy = theme.sun_e
 	sun.shadow_enabled = quality >= 1
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 110.0 if quality >= 2 else 70.0
-	sun.directional_shadow_split_1 = 0.25
-	sun.shadow_blur = 1.2
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.2
+	# high: four cascades out to 150 m on a 4k map; medium: two cascades, 90 m on a 2k map
+	if quality >= 2:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		sun.directional_shadow_max_distance = 150.0
+		sun.directional_shadow_split_1 = 0.08
+		sun.directional_shadow_split_2 = 0.22
+		sun.directional_shadow_split_3 = 0.5
+		sun.directional_shadow_blend_splits = true
+	else:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 90.0
+		sun.directional_shadow_split_1 = 0.22
+	sun.directional_shadow_fade_start = 0.85
+	sun.shadow_blur = 1.0
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 0.8
 	sun.light_angular_distance = 0.5
 	add_child(sun)
+
+
+## Rain: wet tarmac with puddles, an overcast sky, low soft sun and thicker spray-grey air.
+func set_wet() -> void:
+	wet = true
+	mats.road.set_shader_parameter("wet", 1.0)
+	mats.runoff.set_shader_parameter("wet", 0.8)
+	if mats.has("curb"):
+		mats.curb.set_shader_parameter("wet", 1.0)
+	var grey := Color(0.46, 0.5, 0.55) if not night else Color(0.06, 0.07, 0.09)
+	sky_mat.set_shader_parameter("top", Color(theme.sky_top).lerp(grey * 0.8, 0.8))
+	sky_mat.set_shader_parameter("horizon", Color(theme.sky_hor).lerp(grey * 1.15, 0.8))
+	sky_mat.set_shader_parameter("bottom", Color(theme.sky_bot).lerp(grey * 0.7, 0.7))
+	sky_mat.set_shader_parameter("sun_col", Color(theme.sun_col) * 0.12)
+	sky_mat.set_shader_parameter("glow", Color(theme.glow) * 0.4)
+	sky_mat.set_shader_parameter("stars", 0.0)
+	sun.light_energy = float(theme.sun_e) * (0.38 if not night else 0.7)
+	sun.shadow_blur = 2.6
+	sun.shadow_opacity = 0.7
+	env.fog_density = float(theme.fog_d) * 2.4
+	env.fog_light_color = grey * (1.2 if not night else 1.6)
+	env.adjustment_saturation = 0.9
+	env.adjustment_contrast = 1.02
+	if not theme.has("amb_col"):
+		env.ambient_light_energy = float(theme.amb) * 1.15
 
 
 func _static_body(surface: int) -> StaticBody3D:

@@ -29,9 +29,13 @@ void fragment() {
 	float e = min(u, 1.0 - u) * w;
 	float el = smoothstep(0.12, 0.16, e) * (1.0 - smoothstep(0.42, 0.46, e));
 	c = mix(c, line_col * (0.9 + 0.1 * n1), el);
+	// rain: darker tarmac, a glassy film and standing water in the dips
+	float puddle = smoothstep(0.58, 0.68, noise(wpos.xz * 0.11 + 7.3)) * smoothstep(0.3, 0.6, noise(wpos.xz * 0.5 + 1.7)) * wet;
+	c *= mix(1.0, 0.58, wet);
+	c = mix(c, c * 0.7, puddle);
 	ALBEDO = c;
-	ROUGHNESS = mix(0.86 - 0.12 * n1, 0.25, wet);
-	SPECULAR = 0.4;
+	ROUGHNESS = mix(0.86 - 0.12 * n1, mix(0.2 + 0.1 * n1, 0.03, puddle), wet);
+	SPECULAR = mix(0.4, 0.62, wet);
 }
 """
 
@@ -39,12 +43,13 @@ const CURB := """
 shader_type spatial;
 uniform vec3 a : source_color = vec3(0.78, 0.08, 0.06);
 uniform vec3 b : source_color = vec3(0.92, 0.92, 0.9);
+uniform float wet = 0.0;
 void fragment() {
 	float s = step(0.5, fract(UV.y / 2.4));
 	vec3 c = mix(a, b, s);
 	c *= 0.9 + 0.1 * smoothstep(0.0, 0.2, UV.x);
-	ALBEDO = c;
-	ROUGHNESS = 0.6;
+	ALBEDO = c * mix(1.0, 0.8, wet);
+	ROUGHNESS = mix(0.6, 0.12, wet);
 }
 """
 
