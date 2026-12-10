@@ -1,0 +1,207 @@
+extends Node3D
+## Engine, tyre, wind and impact sound for one car. The engine crossfades the pack's five
+## on-throttle loops (pitched between the rpm each was recorded at) and its off-throttle loop.
+
+const ENGINES := {"car": {"idle": 850, "redline": 6500, "loops": [["idle", 840.0], ["low", 1980.0], ["mid", 3390.0], ["high", 4800.0], ["redline", 6210.0]], "decel": 3960.0}, "sports_car": {"idle": 950, "redline": 8500, "loops": [["idle", 960.0], ["low", 2460.0], ["mid", 4350.0], ["high", 6240.0], ["redline", 8130.0]], "decel": 5100.0}, "muscle_car": {"idle": 700, "redline": 6000, "loops": [["idle", 690.0], ["low", 1770.0], ["mid", 3090.0], ["high", 4410.0], ["redline", 5730.0]], "decel": 3630.0}, "truck": {"idle": 600, "redline": 2400, "loops": [["idle", 600.0], ["low", 960.0], ["mid", 1410.0], ["high", 1860.0], ["redline", 2310.0]], "decel": 1590.0}, "supercar": {"idle": 1000, "redline": 9000, "loops": [["idle", 990.0], ["low", 2610.0], ["mid", 4590.0], ["high", 6600.0], ["redline", 8610.0]], "decel": 5400.0}, "rally_car": {"idle": 1100, "redline": 8000, "loops": [["idle", 1110.0], ["low", 2490.0], ["mid", 4200.0], ["high", 5940.0], ["redline", 7650.0]], "decel": 4890.0}, "race_car": {"idle": 4000, "redline": 18000, "loops": [["idle", 3990.0], ["low", 6810.0], ["mid", 10290.0], ["high", 13800.0], ["redline", 17310.0]], "decel": 11700.0}, "van": {"idle": 800, "redline": 4500, "loops": [["idle", 810.0], ["low", 1530.0], ["mid", 2460.0], ["high", 3390.0], ["redline", 4320.0]], "decel": 2820.0}}
+
+static var _cache := {}
+
+var car
+var positional := true
+var engine := "car"
+var loops: Array = []
+var gains := PackedFloat32Array()
+var tyre: Node
+var wind: Node
+var scrape: Node
+var active := true
+var vol := 0.0
+var _last_gear := 1
+var _curb_t := 0.0
+var electric := false
+
+
+static func stream(folder: String, name: String, loop := false) -> AudioStream:
+	var path := "res://assets/sfx/%s/%s.ogg" % [folder, name]
+	if _cache.has(path):
+		return _cache[path]
+	if not ResourceLoader.exists(path):
+		return null
+	var s: AudioStream = load(path)
+	if s is AudioStreamOggVorbis:
+		(s as AudioStreamOggVorbis).loop = loop
+	_cache[path] = s
+	return s
+
+
+func setup(c, is_player: bool, volume_db: float) -> void:
+	car = c
+	positional = not is_player
+	vol = volume_db
+	engine = c.spec.sound
+	electric = c.spec.electric
+	if electric:
+		for nm in ["electric_car_slow_loop", "electric_car_mid_loop", "electric_car_fast_loop"]:
+			var p := _player()
+			p.stream = stream("engines", nm, true)
+			p.volume_db = -80.0
+			p.play()
+			loops.append([p, 0.0])
+	else:
+		if not ENGINES.has(engine):
+			engine = "car"
+		var e: Dictionary = ENGINES[engine]
+		for st in e.loops:
+			var p := _player()
+			p.stream = stream("engines", "%s_%s_loop" % [engine, st[0]], true)
+			p.volume_db = -80.0
+			p.play()
+			loops.append([p, st[1]])
+		var d := _player()
+		d.stream = stream("engines", "%s_decel_loop" % engine, true)
+		d.volume_db = -80.0
+		d.play()
+		loops.append([d, e.decel])
+	gains.resize(loops.size())
+	tyre = _player()
+	tyre.stream = stream("tyres", "tyre_squeal_loop", true)
+	tyre.volume_db = -80.0
+	tyre.play()
+	scrape = _player()
+	scrape.stream = stream("crashes", "guardrail_scrape_loop", true)
+	scrape.volume_db = -80.0
+	if not positional:
+		wind = _player()
+		wind.stream = stream("cabin", "wind_fast_loop", true)
+		wind.volume_db = -80.0
+		wind.play()
+	c.impact.connect(_on_impact)
+	c.shifted.connect(_on_shift)
+
+
+func _player() -> Node:
+	var p: Node
+	if positional:
+		var p3 := AudioStreamPlayer3D.new()
+		p3.unit_size = 12.0
+		p3.max_distance = 220.0
+		p3.attenuation_filter_cutoff_hz = 6000.0
+		p3.panning_strength = 0.8
+		p = p3
+	else:
+		p = AudioStreamPlayer.new()
+	p.bus = "Master"
+	add_child(p)
+	return p
+
+
+func set_active(on: bool) -> void:
+	if on == active:
+		return
+	active = on
+	for l in loops:
+		if on:
+			l[0].play()
+		else:
+			l[0].stop()
+	if on:
+		tyre.play()
+	else:
+		tyre.stop()
+
+
+func _process(delta: float) -> void:
+	if car == null or not active:
+		return
+	var k := 1.0 - exp(-delta * 22.0)
+	if electric:
+		var sp: float = clampf(absf(car.speed) / 75.0, 0.0, 1.0)
+		var w := [clampf(1.0 - sp * 2.5, 0.0, 1.0), clampf(1.0 - absf(sp - 0.45) * 2.6, 0.0, 1.0), clampf((sp - 0.4) * 2.0, 0.0, 1.0)]
+		for j in 3:
+			gains[j] = lerpf(gains[j], w[j] * (0.55 + 0.45 * car.throttle_eff), k)
+			loops[j][0].pitch_scale = 0.8 + sp * 0.5
+			loops[j][0].volume_db = vol + maxf(linear_to_db(gains[j]), -80.0)
+	else:
+		var e: Dictionary = ENGINES[engine]
+		var red: float = car.spec.redline
+		var x := clampf((car.rpm - 900.0) / maxf(red - 900.0, 1.0), 0.0, 1.05)
+		var r: float = e.idle + x * (e.redline - e.idle)
+		var at := []
+		for j in 5:
+			at.append(loops[j][1])
+		var i := 0
+		while i < 3 and r > at[i + 1]:
+			i += 1
+		var t := clampf((r - at[i]) / (at[i + 1] - at[i]), 0.0, 1.0)
+		var near_idle := clampf(1.0 - (r - at[0]) / (at[1] - at[0]), 0.0, 1.0)
+		var on := maxf(car.throttle_eff, near_idle)
+		if car.limiter > 0.0:
+			on *= 0.5
+		var want := PackedFloat32Array()
+		want.resize(loops.size())
+		want[i] = cos(t * PI * 0.5) * sqrt(on)
+		want[i + 1] = sin(t * PI * 0.5) * sqrt(on)
+		want[loops.size() - 1] = sqrt(1.0 - on) * clampf(x * 3.0, 0.0, 1.0)
+		for j in loops.size():
+			gains[j] = lerpf(gains[j], want[j], k)
+			var p = loops[j][0]
+			p.pitch_scale = clampf(r / loops[j][1], 0.3, 3.0)
+			p.volume_db = vol + maxf(linear_to_db(gains[j]), -80.0)
+	# tyres
+	var sk: float = car.skid if car.grounded > 0 else 0.0
+	tyre.volume_db = (vol - 4.0) + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0)
+	tyre.pitch_scale = 0.9 + sk * 0.2
+	if wind:
+		var w := clampf((absf(car.speed) - 8.0) / 70.0, 0.0, 1.0)
+		wind.volume_db = vol - 10.0 + maxf(linear_to_db(w), -80.0)
+	# kerbs
+	_curb_t -= delta
+	if car.on_curb and absf(car.speed) > 8.0 and _curb_t <= 0.0:
+		_curb_t = 0.45
+		_shot("tyres", "rumble_strip", -8.0)
+
+
+func _on_shift(_c, g: int) -> void:
+	if not active or electric:
+		return
+	if g > _last_gear and car.spec.race:
+		_shot("driving", "%s_gear_shift" % engine if engine in ["race_car", "rally_car", "sports_car", "supercar"] else "car_gear_shift", -6.0)
+		if randf() < 0.35:
+			_shot("driving", "backfire_0%d" % (1 + randi() % 3), -8.0)
+	elif g > _last_gear and car.spec.get("turbo", false) and randf() < 0.6:
+		_shot("driving", "turbo_blow_off_0%d" % (1 + randi() % 2), -10.0)
+	_last_gear = g
+
+
+func _on_impact(_c, strength: float, pos: Vector3, other) -> void:
+	var is_car: bool = other != null and other is RigidBody3D
+	var nm: String
+	if strength > 0.55:
+		nm = "crash_heavy_01" if not is_car else "crash_car_0%d" % (1 + randi() % 3)
+	elif strength > 0.2:
+		nm = ("crash_wall_0%d" % (1 + randi() % 3)) if not is_car else ("side_swipe_0%d" % (1 + randi() % 2))
+	else:
+		nm = ("fender_bender_0%d" % (1 + randi() % 3)) if is_car else ("metal_scrape_0%d" % (1 + randi() % 2))
+	_shot("crashes", nm, -2.0 + strength * 4.0, pos)
+
+
+func _shot(folder: String, nm: String, db: float, at: Vector3 = Vector3.INF) -> void:
+	var s := stream(folder, nm, false)
+	if s == null:
+		return
+	var p: Node
+	if positional:
+		var p3 := AudioStreamPlayer3D.new()
+		p3.unit_size = 14.0
+		p3.max_distance = 200.0
+		p = p3
+		add_child(p)
+		if at != Vector3.INF:
+			p3.global_position = at
+	else:
+		p = AudioStreamPlayer.new()
+		add_child(p)
+	p.stream = s
+	p.volume_db = vol + db
+	p.play()
+	p.finished.connect(p.queue_free)

@@ -1,0 +1,810 @@
+extends RigidBody3D
+## A car: raycast suspension with anti-roll bars, a combined-slip tyre model with load sensitivity,
+## wheel spin dynamics integrated in substeps, engine torque curve, clutch, gearbox, differentials,
+## brakes with bias, ABS and traction control, aerodynamic drag and downforce, and damage.
+
+const Perf = preload("res://scripts/perf.gd")
+const AIR := 1.225
+const G := 9.81
+
+signal impact(car, strength: float, pos: Vector3, other)
+signal shifted(car, gear: int)
+
+var spec: Dictionary
+var car_id := ""
+var display_name := ""
+var is_player := false
+var driver_name := ""
+
+# --- inputs, written by the player controls or the AI every physics tick
+var in_throttle := 0.0
+var in_brake := 0.0
+var in_steer := 0.0
+var in_handbrake := 0.0
+var auto_gears := true
+var abs_on := true
+var tc_on := true
+var stability_on := false
+var steer_assist := true
+var frozen_input := false
+var allow_auto_reverse := true   # player: hold brake at a stop to reverse
+var force_reverse := false       # AI recovery
+
+# --- drivetrain state
+var gear := 1  # -1 reverse, 0 neutral, 1.. forward
+var rpm := 900.0
+var throttle_eff := 0.0
+var shift_timer := 0.0
+var pending_gear := 1
+var t_peak := 300.0
+var reverse_hold := 0.0
+var limiter := 0.0
+var engine_load := 0.0
+var _since_shift := 0.0
+var dbg_te := 0.0
+var tc_cut := 1.0
+
+# --- telemetry for HUD, audio, AI
+var speed := 0.0         # m/s along the car's forward
+var speed_abs := 0.0
+var lat_g := 0.0
+var long_g := 0.0
+var slip_max := 0.0
+var skid := 0.0
+var on_curb := false
+var off_road := 0.0
+var grounded := 0
+var abs_active := false
+var tc_active := false
+
+# --- damage 0..1
+var damage := {"engine": 0.0, "aero": 0.0, "susp": 0.0, "body": 0.0}
+var damage_enabled := true
+var _last_hit_time := -10.0
+var _deform_cooldown := 0.0
+var _body_mesh: MeshInstance3D
+var _deform_arrays := []
+
+var wheels: Array = []
+var model: Node3D
+var body_box: CollisionShape3D
+var _ray_q := PhysicsRayQueryParameters3D.new()
+var _prev_vel := Vector3.ZERO
+var substeps := 4
+var steer_angle := 0.0
+var _steer_smooth := 0.0
+var mass_static := 1200.0
+var half_track := 0.8
+var wheelbase := 2.6
+var misalign := 0.0
+var lights_mat: Array = []
+var brake_light := 0.0
+var night := false
+var ghost := 0.0
+
+
+class Wheel:
+	var name := ""
+	var pivot: Node3D       # moves with suspension, steers
+	var mesh: Node3D        # spins
+	var pos := Vector3.ZERO # centre at static ride height (car local)
+	var mount := Vector3.ZERO
+	var radius := 0.33
+	var width := 0.25
+	var front := true
+	var left := true
+	var drive := 0.0        # share of axle torque routed here (set by diff each step)
+	var omega := 0.0
+	var spin := 0.0
+	var steer := 0.0
+	var travel := 0.12
+	var comp := 0.0
+	var comp_prev := 0.0
+	var k := 30000.0
+	var c := 3000.0
+	var fz := 0.0
+	var fz_static := 3000.0
+	var contact := false
+	var hit := Vector3.ZERO
+	var normal := Vector3.UP
+	var grip := 1.0
+	var surface := 0
+	var kappa := 0.0
+	var alpha := 0.0
+	var fx := 0.0
+	var fy := 0.0
+	var brake_t := 0.0
+	var drive_t := 0.0
+	var inertia := 1.1
+	var abs_cut := 1.0
+
+
+func setup(car_spec: Dictionary, scene: PackedScene) -> void:
+	spec = car_spec
+	car_id = spec.id
+	display_name = spec.name
+	mass = spec.mass
+	mass_static = spec.mass
+	t_peak = Perf.torque_peak(spec)
+	misalign = spec.get("misalign", 0.0)
+	collision_layer = 2
+	collision_mask = 1 | 2
+	contact_monitor = true
+	max_contacts_reported = 6
+	continuous_cd = true
+	can_sleep = false
+	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	linear_damp = 0.0
+	angular_damp = 0.08
+	gravity_scale = 1.0
+	physics_material_override = PhysicsMaterial.new()
+	physics_material_override.friction = 0.25
+	physics_material_override.bounce = 0.05
+
+	model = scene.instantiate()
+	add_child(model)
+	_fix_materials(model)
+	var dims: Dictionary = spec.dims
+	var ws: Dictionary = spec.wheels
+	var fz_sum := 0.0
+	# wheel geometry from the model
+	var zf := 0.0
+	var zr := 0.0
+	for key in ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]:
+		var w := Wheel.new()
+		w.name = key
+		var d: Array = ws[key]
+		w.pos = Vector3(d[0], d[1], d[2])
+		w.radius = d[3]
+		w.width = d[4]
+		w.front = key.begins_with("Wheel_F")
+		w.left = key.ends_with("L")
+		wheels.append(w)
+		if w.front:
+			zf = w.pos.z
+		else:
+			zr = w.pos.z
+	wheelbase = absf(zr - zf)
+	half_track = absf(wheels[0].pos.x)
+	# centre of mass from weight distribution and cog height
+	var wf: float = spec.weight_front
+	var z_cg: float = zr - wf * (zr - zf)
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0, spec.cog_height, z_cg)
+	var L: float = dims.length
+	var W: float = dims.width
+	var H: float = dims.height
+	inertia = Vector3(mass * (H * H + L * L) / 12.0 * 0.85, mass * (W * W + L * L) / 12.0 * 0.85, mass * (W * W + H * H) / 12.0 * 0.9)
+	# suspension: rates from ride frequency, travel deep enough for the static sag
+	for w in wheels:
+		var share: float = (wf if w.front else 1.0 - wf) * 0.5
+		var mc: float = mass * share
+		var f: float = spec.spring_f if w.front else spec.spring_r
+		w.k = mc * pow(TAU * f, 2.0)
+		w.c = 2.0 * spec.damping * sqrt(w.k * mc)
+		w.fz_static = mc * G
+		var sag = w.fz_static / w.k
+		w.travel = maxf(spec.travel, sag * 1.7)
+		w.comp = sag
+		w.comp_prev = sag
+		w.mount = w.pos + Vector3.UP * (w.travel - sag)
+		w.inertia = 0.9 + 1.6 * w.radius * w.radius * (2.0 if spec.race else 1.6)
+		fz_sum += w.fz_static
+	# collision: a box over the body, clear of the ground
+	var clear := 0.12 if spec.race else 0.17
+	if spec.type in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck"]:
+		clear = 0.32
+	var top: float = maxf(H * 0.92, clear + 0.5)
+	body_box = CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(W * 0.9, top - clear, L * 0.94)
+	body_box.shape = box
+	body_box.position = Vector3(0, (top + clear) * 0.5, -(dims.front + dims.rear) * 0.5)
+	add_child(body_box)
+	# visual wheel pivots
+	for w in wheels:
+		var mi: Node3D = model.find_child(w.name, true, false)
+		w.pivot = Node3D.new()
+		w.pivot.position = w.pos
+		add_child(w.pivot)
+		if mi:
+			var t: Transform3D = mi.transform
+			mi.get_parent().remove_child(mi)
+			w.pivot.add_child(mi)
+			mi.transform = Transform3D(t.basis, Vector3.ZERO)
+			w.mesh = mi
+	_body_mesh = model.find_child("Body", true, false) as MeshInstance3D
+	_ray_q.collision_mask = 1
+	_ray_q.exclude = [get_rid()]
+	_ray_q.hit_from_inside = false
+
+
+func _fix_materials(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(i)
+			if m is StandardMaterial3D:
+				var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+				var nm := String(m.resource_name).to_lower()
+				if nm.contains("vinyl"):
+					sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+					sm.alpha_scissor_threshold = 0.5
+				if nm.contains("light"):
+					sm.emission_enabled = true
+					sm.emission_energy_multiplier = 0.6
+					lights_mat.append(sm)
+				sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				mi.set_surface_override_material(i, sm)
+	for c in n.get_children():
+		_fix_materials(c)
+
+
+func set_night(on: bool) -> void:
+	night = on
+	for m in lights_mat:
+		m.emission_energy_multiplier = 2.6 if on else 0.6
+
+
+# ---------------------------------------------------------------- physics
+func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
+	var dt := st.step
+	var xf := st.transform
+	var basis := xf.basis
+	var up := basis.y
+	var fwd := -basis.z
+	var right := basis.x
+	var com_g := xf * center_of_mass
+	var lv := st.linear_velocity
+	var av := st.angular_velocity
+	speed = lv.dot(fwd)
+	speed_abs = lv.length()
+	var space := st.get_space_state()
+	if ghost > 0.0:
+		ghost -= dt
+
+	_update_controls(dt)
+
+	# aero
+	var v2 := speed * speed
+	var drag = -lv * lv.length() * 0.5 * AIR * spec.cd_a
+	st.apply_central_force(drag)
+	var down = 0.5 * AIR * spec.cl_a * v2
+	if down > 1.0:
+		var bal: float = spec.aero_bal
+		var zf: float = wheels[0].pos.z
+		var zr: float = wheels[2].pos.z
+		st.apply_force(-up * down * bal, basis * Vector3(0, 0.3, zf))
+		st.apply_force(-up * down * (1.0 - bal), basis * Vector3(0, 0.3, zr))
+
+	# --- suspension
+	grounded = 0
+	on_curb = false
+	off_road = 0.0
+	for w in wheels:
+		var origin = xf * w.mount
+		_ray_q.from = origin
+		_ray_q.to = origin - up * (w.travel + w.radius)
+		var hit := space.intersect_ray(_ray_q)
+		w.comp_prev = w.comp
+		if hit.is_empty():
+			w.contact = false
+			w.comp = 0.0
+			w.fz = 0.0
+			continue
+		var dist: float = (hit.position - origin).length()
+		w.contact = true
+		grounded += 1
+		w.hit = hit.position
+		w.normal = hit.normal
+		w.comp = clampf(w.travel + w.radius - dist, 0.0, w.travel + 0.05)
+		var col: Object = hit.collider
+		w.surface = col.get_meta("surface", 0) if col else 0
+		match w.surface:
+			1:
+				w.grip = 0.96
+				on_curb = true
+			2:
+				w.grip = 0.62
+				off_road += 0.25
+			3:
+				w.grip = 0.45
+				off_road += 0.25
+			_:
+				w.grip = 1.0
+	# springs, dampers, bump stops, anti-roll bars
+	var arb_k := [spec.arb_f, spec.arb_r]
+	for axle in 2:
+		var wl: Wheel = wheels[axle * 2]
+		var wr: Wheel = wheels[axle * 2 + 1]
+		var roll := (wl.comp - wr.comp) * wl.k * float(arb_k[axle]) * 1.2
+		for w in [wl, wr]:
+			if not w.contact:
+				continue
+			var cv: float = (w.comp - w.comp_prev) / dt
+			var f: float = w.k * w.comp + w.c * cv
+			if w.comp > w.travel * 0.92:
+				f += (w.comp - w.travel * 0.92) * w.k * 8.0
+			f += roll if w.left else -roll
+			w.fz = maxf(0.0, f)
+			st.apply_force(up * w.fz, w.hit - xf.origin)
+
+	# --- drivetrain torque
+	var driven := _driven_wheels()
+	var wheel_rpm := 0.0
+	for w in driven:
+		wheel_rpm += absf(w.omega)
+	wheel_rpm = wheel_rpm / maxf(1, driven.size()) * 60.0 / TAU
+	var ratio := _ratio()
+	var t_engine := _engine(dt, wheel_rpm, ratio)
+	var t_axle = t_engine * ratio * spec.final_drive * 0.9
+	_split_torque(t_axle)
+	_brakes()
+
+	# --- tyres (substeps)
+	var sub := substeps
+	var h := dt / sub
+	var mu: float = spec.tire_mu
+	var stiff: float = spec.tire_stiff
+	var k_peak := 0.11 / stiff if not spec.race else 0.085 / stiff
+	var a_peak := deg_to_rad(9.0 if not spec.race else 6.5) / stiff
+	var slide := 0.80 if not spec.race else 0.74
+	slip_max = 0.0
+	skid = 0.0
+	for w in wheels:
+		w.fx = 0.0
+		w.fy = 0.0
+		if not w.contact or w.fz <= 0.0:
+			# free wheel: spin down slowly, brakes and drive still act
+			w.omega += (w.drive_t - signf(w.omega) * w.brake_t) / w.inertia * dt
+			if absf(w.omega) < 0.5 and w.brake_t > 0.0:
+				w.omega = 0.0
+			continue
+		var n = w.normal
+		var wf_dir := fwd.rotated(up, -w.steer) if w.front else fwd
+		var fdir = (wf_dir - n * wf_dir.dot(n)).normalized()
+		var rdir = fdir.cross(n)
+		var r_c = w.hit - com_g
+		var vp := lv + av.cross(w.hit - (xf * center_of_mass))
+		var vx := vp.dot(fdir)
+		var vy := vp.dot(rdir)
+		var load_ratio = w.fz / w.fz_static
+		var mu_eff = mu * w.grip * (1.0 - 0.09 * (load_ratio - 1.0))
+		var fmax = mu_eff * w.fz
+		var denom := maxf(absf(vx), 3.0)
+		var tan_a := vy / denom
+		var sy := tan_a / tan(a_peak)
+		var fx_acc := 0.0
+		var fy_acc := 0.0
+		for s in sub:
+			var kap = (w.omega * w.radius - vx) / denom
+			var sx = kap / k_peak
+			var s_tot := sqrt(sx * sx + sy * sy)
+			var fn := 0.0
+			if s_tot > 1e-5:
+				if s_tot < 1.0:
+					fn = sin(s_tot * PI * 0.5)
+				else:
+					fn = 1.0 - (1.0 - slide) * smoothstep(1.0, 3.0, s_tot)
+				fn = fn * fmax / s_tot
+			var fx = fn * sx
+			var fy := -fn * sy
+			fx -= signf(vx) * 0.011 * w.fz * clampf(absf(vx), 0.0, 1.0)
+			# wheel dynamics, implicit in the tyre's local slip stiffness so low speeds stay stable
+			var slope = fmax * PI * 0.5 / k_peak * (cos(s_tot * PI * 0.5) if s_tot < 1.0 else 0.04)
+			var damp = 1.0 + h * slope * w.radius * w.radius / (w.inertia * denom)
+			var om = w.omega + (w.drive_t - fx * w.radius) / w.inertia * h / damp
+			var bd = w.brake_t / w.inertia * h
+			if om > 0.0:
+				om = maxf(0.0, om - bd)
+			else:
+				om = minf(0.0, om + bd)
+			w.omega = om
+			fx_acc += fx
+			fy_acc += fy
+			w.kappa = kap
+		w.fx = fx_acc / sub
+		w.fy = fy_acc / sub
+		w.alpha = atan(tan_a)
+		var force = fdir * w.fx + rdir * w.fy
+		st.apply_force(force, w.hit - xf.origin)
+		var sl: float = maxf(absf(w.kappa) / k_peak, absf(tan_a) / tan(a_peak))
+		slip_max = maxf(slip_max, sl)
+		if sl > 1.15 and speed_abs > 3.0:
+			skid = maxf(skid, clampf((sl - 1.15) / 1.5, 0.0, 1.0))
+
+	# --- stability aid (yaw damping) for the assist setting
+	if stability_on and grounded >= 3:
+		var yaw := av.dot(up)
+		var expected := speed * tan(steer_angle) / maxf(wheelbase, 1.0)
+		var err := yaw - expected
+		if absf(err) > 0.25:
+			st.apply_torque(-up * err * mass * 0.9)
+
+	# g-forces for the HUD and camera
+	var acc := (lv - _prev_vel) / dt
+	_prev_vel = lv
+	lat_g = lerpf(lat_g, acc.dot(right) / G, 0.1)
+	long_g = lerpf(long_g, acc.dot(fwd) / G, 0.1)
+	_check_contacts(st)
+
+
+func _driven_wheels() -> Array:
+	match spec.drive:
+		"FWD":
+			return [wheels[0], wheels[1]]
+		"RWD":
+			return [wheels[2], wheels[3]]
+	return wheels
+
+
+func _ratio() -> float:
+	if gear == 0 or shift_timer > 0.0:
+		return 0.0
+	if gear < 0:
+		return -3.2 if not spec.electric else -1.0 * spec.gears[0]
+	return spec.gears[clampi(gear - 1, 0, spec.gears.size() - 1)]
+
+
+func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
+	var red: float = spec.redline
+	var idle: float = 900.0 if not spec.electric else 0.0
+	var thr := throttle_eff
+	var fd: float = spec.final_drive
+	_since_shift += dt
+	if shift_timer > 0.0:
+		shift_timer -= dt
+		thr = 0.0
+		# revs fall (or blip up) toward the gear being selected
+		var r_new := _gear_ratio(pending_gear)
+		var tgt := maxf(idle, absf(wheel_rpm * r_new * fd))
+		rpm = lerpf(rpm, tgt, 1.0 - exp(-dt * 18.0))
+		if shift_timer <= 0.0:
+			gear = pending_gear
+			_since_shift = 0.0
+			shifted.emit(self, gear)
+		engine_load = 0.0
+		return 0.0
+	var coupled := absf(wheel_rpm * ratio * fd) if ratio != 0.0 else 0.0
+	if ratio == 0.0:
+		var target := idle + thr * (red - idle) * 0.85
+		rpm = lerpf(rpm, target, 1.0 - exp(-dt * 8.0))
+	else:
+		var launch := idle + thr * (0.55 if not spec.race else 0.62) * red
+		if spec.electric:
+			launch = 0.0
+		# clutch slips below the launch revs when pulling away, then locks to the wheels
+		var pulling_away := absi(gear) == 1 and absf(speed) < 9.0
+		rpm = coupled if (coupled >= launch or not pulling_away) else launch
+		rpm = maxf(rpm, idle)
+	if rpm >= red:
+		limiter = 0.06
+	var cut := false
+	if limiter > 0.0:
+		limiter -= dt
+		thr = 0.0
+		cut = true
+	rpm = minf(rpm, red * 1.02)
+	engine_load = thr
+	var x := rpm / red
+	var t := t_peak * Perf.torque_shape(spec, x) * thr * tc_cut
+	if thr < 0.05 and not cut and ratio != 0.0 and coupled > idle * 1.3 + 200.0:
+		t -= t_peak * (0.10 + 0.18 * x) * (0.4 if spec.electric else 1.0)
+	# automatic gearbox, judged on the revs the wheels give in each gear
+	if auto_gears and gear > 0 and not spec.electric and _since_shift > 0.35:
+		var n: int = spec.gears.size()
+		var up_rpm := red * lerpf(0.72, 0.965, clampf(throttle_eff * 1.3, 0.0, 1.0))
+		var road_rpm := absf(speed) / _drive_radius() * 60.0 / TAU
+		var w_rpm := minf(absf(wheel_rpm), road_rpm * 1.08) * fd
+		var cur_rpm := w_rpm * _gear_ratio(gear)
+		var spin_rpm := absf(wheel_rpm) * fd * _gear_ratio(gear)
+		if (cur_rpm > up_rpm or (spin_rpm > red * 0.97 and road_rpm * fd * _gear_ratio(gear) > up_rpm * 0.82)) and gear < n and grounded >= 2:
+			_shift(gear + 1)
+		elif gear > 1 and _since_shift > 0.8:
+			var lo_rpm := w_rpm * _gear_ratio(gear - 1)
+			var down_rpm := red * (0.4 if in_brake < 0.2 else 0.74)
+			if cur_rpm < down_rpm and lo_rpm < red * 0.9:
+				_shift(gear - 1)
+	return t
+
+
+func _drive_radius() -> float:
+	var w: Wheel = _driven_wheels()[0]
+	return w.radius
+
+
+func _gear_ratio(g: int) -> float:
+	if g < 0:
+		return -3.2 if not spec.electric else -float(spec.gears[0])
+	if g == 0:
+		return 0.0
+	return spec.gears[clampi(g - 1, 0, spec.gears.size() - 1)]
+
+
+func _shift(g: int) -> void:
+	if g == gear or shift_timer > 0.0:
+		return
+	pending_gear = g
+	shift_timer = spec.shift_time
+	if g < gear:
+		shift_timer *= 0.7
+
+
+func shift_up() -> void:
+	if gear < 0:
+		_shift(1)
+	elif gear < spec.gears.size():
+		_shift(gear + 1)
+
+
+func shift_down() -> void:
+	if gear > 1:
+		_shift(gear - 1)
+	elif gear == 1 and speed < 1.5:
+		_shift(-1)
+
+
+func _split_torque(t_axle: float) -> void:
+	for w in wheels:
+		w.drive_t = 0.0
+	if t_axle == 0.0:
+		return
+	var lsd: float = spec.lsd if spec.diff == "lsd" else 0.0
+	var axles := []
+	match spec.drive:
+		"FWD":
+			axles = [[0, 1.0]]
+		"RWD":
+			axles = [[1, 1.0]]
+		_:
+			var fs: float = spec.awd_front
+			# centre coupling: send torque away from the axle that spins faster
+			var of_: float = (absf(wheels[0].omega) + absf(wheels[1].omega)) * 0.5
+			var or_: float = (absf(wheels[2].omega) + absf(wheels[3].omega)) * 0.5
+			var bias := clampf((or_ - of_) * 0.08, -0.25, 0.25)
+			fs = clampf(fs + bias, 0.15, 0.85)
+			axles = [[0, fs], [1, 1.0 - fs]]
+	for a in axles:
+		var t: float = t_axle * a[1]
+		var wl: Wheel = wheels[a[0] * 2]
+		var wr: Wheel = wheels[a[0] * 2 + 1]
+		var diffw := wl.omega - wr.omega
+		# open diff splits evenly; the LSD moves torque toward the slower wheel
+		var lock := clampf(diffw * lsd * 120.0, -absf(t) * 0.45, absf(t) * 0.45)
+		wl.drive_t = t * 0.5 - lock
+		wr.drive_t = t * 0.5 + lock
+
+
+func _brakes() -> void:
+	var total: float = mass * G * (0.95 + 0.55 * spec.brake) * 0.36
+	var bias: float = spec.brake_bias
+	abs_active = false
+	for w in wheels:
+		var b = in_brake * total * (bias if w.front else 1.0 - bias) * 0.5 * w.radius / 0.33
+		if gear < 0:
+			b = 0.0
+		if in_handbrake > 0.0 and not w.front:
+			b = maxf(b, in_handbrake * total * 0.9)
+		if abs_on and in_brake > 0.1 and w.contact and speed_abs > 3.0:
+			var lim := -0.13 if not spec.race else -0.10
+			if w.kappa < lim:
+				w.abs_cut = maxf(0.25, w.abs_cut - 0.25)
+				abs_active = true
+			else:
+				w.abs_cut = minf(1.0, w.abs_cut + 0.12)
+			b *= w.abs_cut
+		else:
+			w.abs_cut = 1.0
+		w.brake_t = b
+	# auto hold at a standstill
+	if in_throttle < 0.05 and speed_abs < 0.6 and gear >= 0:
+		for w in wheels:
+			w.brake_t = maxf(w.brake_t, 800.0)
+
+
+func _update_controls(dt: float) -> void:
+	if frozen_input:
+		in_throttle = 0.0
+		in_brake = 1.0
+	# reverse: hold brake at a stop to back up, brake pedal becomes the throttle
+	var thr := in_throttle
+	var brk := in_brake
+	if force_reverse:
+		gear = -1
+		shift_timer = 0.0
+		thr = 0.0
+		brk = 0.0
+		throttle_eff = move_toward(throttle_eff, in_throttle, dt * 9.0)
+	elif gear < 0 and not allow_auto_reverse:
+		gear = 1
+		shift_timer = 0.0
+	if not force_reverse and allow_auto_reverse and gear >= 0 and speed < 0.8 and in_brake > 0.5 and in_throttle < 0.1 and not frozen_input:
+		reverse_hold += dt
+		if reverse_hold > 0.35:
+			gear = -1
+			shift_timer = 0.0
+	else:
+		reverse_hold = 0.0
+	if force_reverse:
+		thr = in_throttle
+	elif gear < 0:
+		if in_throttle > 0.1:
+			if speed < -0.5:
+				brk = in_throttle
+				thr = 0.0
+			else:
+				gear = 1
+				shift_timer = 0.0
+		else:
+			thr = in_brake
+			brk = 0.0
+	in_brake = brk
+	# traction control: trims engine torque when the driven tyres' combined slip passes the peak
+	tc_active = false
+	var tc_target := 1.0
+	if tc_on and thr > 0.0 and gear > 0:
+		var worst := 0.0
+		var kp = (0.11 if not spec.race else 0.085) / spec.tire_stiff
+		var ap := tan(deg_to_rad(9.0 if not spec.race else 6.5) / spec.tire_stiff)
+		for w in _driven_wheels():
+			if w.contact and w.kappa > 0.02:
+				var sx: float = w.kappa / kp
+				var sy: float = tan(w.alpha) / ap
+				worst = maxf(worst, sqrt(sx * sx + sy * sy) * clampf(sx * 2.0, 0.0, 1.0))
+		if worst > 0.92:
+			tc_target = clampf(1.0 - (worst - 0.92) * 2.2, 0.06, 1.0)
+			tc_active = true
+	tc_cut = move_toward(tc_cut, tc_target, dt * (30.0 if tc_target < tc_cut else 4.0))
+	throttle_eff = move_toward(throttle_eff, thr, dt * 9.0)
+	# steering
+	var lock := deg_to_rad(spec.steer_lock)
+	var target := in_steer
+	if steer_assist and speed_abs > 4.0:
+		# full input asks for roughly the peak-grip steering angle at this speed
+		var a_lat: float = spec.tire_mu * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * 0.85
+		var geo := atan(wheelbase * a_lat / (speed_abs * speed_abs))
+		var peak := deg_to_rad(9.0 if not spec.race else 6.5)
+		var lim_a := clampf(geo + peak * 0.72, deg_to_rad(3.0), lock)
+		target = in_steer * lim_a / lock
+		# counter-steer help when the rear steps out
+		var vel_local := global_transform.basis.inverse() * linear_velocity
+		var slip_ang := atan2(vel_local.x, maxf(-vel_local.z, 1.0))
+		if absf(slip_ang) > 0.08 and speed > 6.0:
+			target += clampf(slip_ang * 1.2, -0.6, 0.6) * (1.0 - absf(in_steer) * 0.5)
+	var rate := 3.2 if absf(target) > absf(_steer_smooth) else 5.0
+	_steer_smooth = move_toward(_steer_smooth, clampf(target, -1.0, 1.0), dt * rate)
+	steer_angle = _steer_smooth * lock + misalign
+	# ackermann
+	if absf(steer_angle) > 0.001:
+		var r := wheelbase / tan(absf(steer_angle))
+		var inner := atan(wheelbase / maxf(r - half_track, 0.5))
+		var outer := atan(wheelbase / (r + half_track))
+		var s := signf(steer_angle)
+		# turning right (s>0): right wheel is inner
+		wheels[0].steer = s * (outer if s > 0 else inner)
+		wheels[1].steer = s * (inner if s > 0 else outer)
+	else:
+		wheels[0].steer = steer_angle
+		wheels[1].steer = steer_angle
+	brake_light = in_brake
+
+
+# ---------------------------------------------------------------- visuals
+func _process(delta: float) -> void:
+	for w in wheels:
+		if w.pivot == null:
+			continue
+		var y = w.mount.y - (w.travel - w.comp) if w.contact else w.mount.y - w.travel
+		w.pivot.position = Vector3(w.pos.x, y, w.pos.z)
+		w.spin += w.omega * delta
+		w.pivot.rotation = Vector3(0, -w.steer if w.front else 0.0, 0)
+		if w.mesh:
+			w.mesh.rotation = Vector3(-w.spin, 0, 0)
+	if not lights_mat.is_empty():
+		var e := (2.6 if night else 0.6) + brake_light * 2.0
+		lights_mat[0].emission_energy_multiplier = e
+	if _deform_cooldown > 0.0:
+		_deform_cooldown -= delta
+
+
+# ---------------------------------------------------------------- damage
+func _check_contacts(st: PhysicsDirectBodyState3D) -> void:
+	var n := st.get_contact_count()
+	if n == 0:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	for i in n:
+		var imp := st.get_contact_impulse(i)
+		var j := imp.length()
+		if j < mass * 0.6:
+			continue
+		var dv := j / mass  # m/s change
+		if now - _last_hit_time < 0.25:
+			continue
+		_last_hit_time = now
+		var p := st.get_contact_local_position(i)
+		var other := st.get_contact_collider_object(i)
+		var strength := clampf((dv - 0.6) / 9.0, 0.0, 1.0)
+		impact.emit(self, strength, p, other)
+		if damage_enabled and strength > 0.02:
+			_apply_damage(p, strength, imp)
+
+
+func _apply_damage(world_pos: Vector3, strength: float, imp: Vector3) -> void:
+	var lp := to_local(world_pos)
+	var front := lp.z < 0.0
+	damage.body = clampf(damage.body + strength * 0.35, 0.0, 1.0)
+	if front:
+		damage.engine = clampf(damage.engine + strength * 0.22, 0.0, 1.0)
+		damage.aero = clampf(damage.aero + strength * 0.18, 0.0, 1.0)
+	else:
+		damage.aero = clampf(damage.aero + strength * 0.12, 0.0, 1.0)
+	if strength > 0.25:
+		damage.susp = clampf(damage.susp + strength * 0.2, 0.0, 1.0)
+	# performance loss now
+	spec.power_kw = spec.power_kw * (1.0 - 0.06 * strength * (1.0 if front else 0.3))
+	t_peak = Perf.torque_peak(spec)
+	misalign = (0.05 * damage.susp) * (1.0 if lp.x > 0.0 else -1.0)
+	if strength > 0.05 and _deform_cooldown <= 0.0:
+		_deform_cooldown = 0.35
+		_deform(lp, strength, (global_transform.basis.inverse() * imp).normalized())
+
+
+func _deform(lp: Vector3, strength: float, dir: Vector3) -> void:
+	if _body_mesh == null or not is_inside_tree():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam and cam.global_position.distance_to(global_position) > 80.0:
+		return
+	var src := _body_mesh.mesh
+	var am: ArrayMesh
+	if not (src is ArrayMesh) or not src.has_meta("deformable"):
+		am = ArrayMesh.new()
+		for s in src.get_surface_count():
+			var arr := src.surface_get_arrays(s)
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			am.surface_set_material(s, _body_mesh.get_active_material(s))
+		am.set_meta("deformable", true)
+		for s in am.get_surface_count():
+			_body_mesh.set_surface_override_material(s, null)
+		_body_mesh.mesh = am
+	else:
+		am = src as ArrayMesh
+	var radius := 0.6 + strength * 0.9
+	var depth := 0.05 + strength * 0.16
+	var push := -dir if dir.length() > 0.1 else (Vector3(0, 0, 0) - lp).normalized()
+	var surfaces := []
+	for s in am.get_surface_count():
+		var arr := am.surface_get_arrays(s)
+		var mat := am.surface_get_material(s)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var changed := false
+		for i in verts.size():
+			var d := verts[i].distance_to(lp)
+			if d < radius:
+				var f := 1.0 - d / radius
+				verts[i] += push * depth * f * f
+				changed = true
+		arr[Mesh.ARRAY_VERTEX] = verts
+		surfaces.append([arr, mat, changed])
+	am.clear_surfaces()
+	for s in surfaces:
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s[0])
+		am.surface_set_material(am.get_surface_count() - 1, s[1])
+
+
+func damage_total() -> float:
+	return clampf(damage.body * 0.5 + damage.engine * 0.25 + damage.aero * 0.15 + damage.susp * 0.1, 0.0, 1.0)
+
+
+func reset_to(xf: Transform3D) -> void:
+	global_transform = xf
+	linear_velocity = Vector3.ZERO
+	angular_velocity = Vector3.ZERO
+	_prev_vel = Vector3.ZERO
+	for w in wheels:
+		w.omega = 0.0
+	gear = 1
+	shift_timer = 0.0
+	ghost = 2.0

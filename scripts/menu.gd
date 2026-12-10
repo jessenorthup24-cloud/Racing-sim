@@ -1,0 +1,1152 @@
+extends Node3D
+## Main menu: a lit showroom with the selected car on a turntable, and the career, quick race,
+## garage (upgrades, tuning, repairs), dealer, daily challenges and settings pages over it.
+
+const UI = preload("res://scripts/ui.gd")
+const Perf = preload("res://scripts/perf.gd")
+const GameS = preload("res://scripts/game.gd")
+
+var game
+var ui: Control
+var content: Control
+var page := "home"
+var nav_buttons := {}
+var money_l: Label
+var toast_box: Control
+var modal: Control
+var turntable: Node3D
+var show_id := ""
+var cam: Camera3D
+var _spin := 0.0
+var dealer_cls := "D"
+var career_cls := "D"
+var garage_tab := "upgrades"
+var dealer_sel := ""
+var q_track := "riviera"
+var q_rev := false
+var q_laps := 3
+var q_opp := 9
+var q_diff := 1
+
+
+func _ready() -> void:
+	game = get_node("/root/Game")
+	_showroom()
+	_build_ui()
+	game.money_changed.connect(func(_v): _refresh_money())
+	var ota := get_node_or_null("/root/Ota")
+	if ota:
+		ota.update_ready.connect(func(b, notes): _toast("Update %d downloaded. Close and reopen the app to apply it." % b, 6.0))
+		ota.check()
+	if not game.save.starter or game.save.owned.is_empty():
+		_starter_modal()
+	else:
+		_go("home")
+	if OS.get_environment("APEX_MENU_SHOTS") != "":
+		_menu_shots.call_deferred(OS.get_environment("APEX_MENU_SHOTS").split(","))
+
+
+func _menu_shots(pages: PackedStringArray) -> void:
+	DirAccess.make_dir_recursive_absolute("/tmp/menu")
+	for i in 20:
+		await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("/tmp/menu/00_start.png")
+	if modal and not game.save.starter:
+		game.give_car(game.starter_choices()[0])
+		game.save.starter = true
+		_close_modal()
+	game.add_money(600000)
+	var n := 1
+	for p in pages:
+		var parts := p.split(":")
+		if parts.size() > 1:
+			match parts[0]:
+				"career":
+					career_cls = parts[1]
+				"dealer":
+					dealer_cls = parts[1]
+				"garage":
+					garage_tab = parts[1]
+		_go(parts[0])
+		for i in 25:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_%s.png" % [n, p.replace(":", "_")])
+		n += 1
+	get_tree().quit()
+
+
+# ------------------------------------------------------------------ 3D showroom
+func _showroom() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.035, 0.038, 0.045)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.5, 0.53, 0.6)
+	env.ambient_light_energy = 0.35
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.4
+	env.glow_hdr_threshold = 1.2
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.035, 0.038, 0.045)
+	env.fog_density = 0.018
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	# floor: dark satin with a soft pool of light
+	var floor := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(80, 80)
+	floor.mesh = pm
+	var fm := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+varying vec3 wp;
+void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz; }
+void fragment(){ float d = length(wp.xz); float pool = exp(-d * d * 0.02);
+vec3 c = mix(vec3(0.02,0.022,0.026), vec3(0.11,0.115,0.125), pool);
+float ring = smoothstep(3.55, 3.6, d) * (1.0 - smoothstep(3.6, 3.65, d));
+c += vec3(1.0, 0.35, 0.21) * ring * 0.6;
+ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.6; }"""
+	fm.shader = sh
+	floor.material_override = fm
+	add_child(floor)
+	turntable = Node3D.new()
+	add_child(turntable)
+	var key := SpotLight3D.new()
+	key.position = Vector3(3.5, 7.0, 4.5)
+	key.look_at_from_position(key.position, Vector3(0, 0.4, 0), Vector3.UP)
+	key.spot_range = 20.0
+	key.spot_angle = 38.0
+	key.light_energy = 18.0
+	key.shadow_enabled = true
+	key.light_color = Color(1.0, 0.96, 0.9)
+	add_child(key)
+	var rim := SpotLight3D.new()
+	rim.position = Vector3(-4.0, 4.0, -5.0)
+	rim.look_at_from_position(rim.position, Vector3(0, 0.6, 0), Vector3.UP)
+	rim.spot_range = 18.0
+	rim.spot_angle = 40.0
+	rim.light_energy = 9.0
+	rim.light_color = Color(0.7, 0.8, 1.0)
+	add_child(rim)
+	var fill := OmniLight3D.new()
+	fill.position = Vector3(-3, 1.5, 4)
+	fill.omni_range = 9.0
+	fill.light_energy = 1.2
+	fill.light_color = Color(1.0, 0.5, 0.35)
+	add_child(fill)
+	cam = Camera3D.new()
+	cam.fov = 34.0
+	add_child(cam)
+	cam.make_current()
+	_frame_cam(5.0)
+
+
+func _frame_cam(length: float) -> void:
+	var d := 6.4 + length * 1.75
+	cam.position = Vector3(-d * 0.62, d * 0.25, d * 0.78)
+	cam.look_at(Vector3(0, 0.5, 0), Vector3.UP)
+	# push the car toward the right of the screen, the panels live on the left
+	cam.h_offset = -(length * 0.62 + 1.6)
+
+
+func show_car(id: String) -> void:
+	if id == show_id or id == "":
+		return
+	show_id = id
+	for c in turntable.get_children():
+		c.queue_free()
+	var base: Dictionary = game.base(id)
+	var scn: PackedScene = load("res://assets/cars/" + base.file)
+	var inst := scn.instantiate()
+	turntable.add_child(inst)
+	_fix_mats(inst)
+	_frame_cam(base.dims.length)
+	inst.scale = Vector3.ONE * 0.96
+	var tw := inst.create_tween()
+	inst.position.y = 0.25
+	tw.tween_property(inst, "position:y", 0.0, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+func _fix_mats(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(i)
+			if m is StandardMaterial3D and String(m.resource_name).to_lower().contains("vinyl"):
+				var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
+				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+				mi.set_surface_override_material(i, sm)
+	for c in n.get_children():
+		_fix_mats(c)
+
+
+func _process(delta: float) -> void:
+	_spin += delta * 0.22
+	turntable.rotation.y = _spin
+
+
+# ------------------------------------------------------------------ frame
+func _build_ui() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	ui = Control.new()
+	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.theme = UI.theme()
+	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(ui)
+	# left gradient so text reads over the showroom
+	var shade := TextureRect.new()
+	var g := Gradient.new()
+	g.set_color(0, Color(0.03, 0.033, 0.04, 0.96))
+	g.set_color(1, Color(0.03, 0.033, 0.04, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(1, 0)
+	shade.texture = gt
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	shade.size.x = 900
+	shade.custom_minimum_size = Vector2(900, 0)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(shade)
+	# nav rail
+	var rail := UI.vbox(6)
+	rail.position = Vector2(18, 92)
+	ui.add_child(rail)
+	for item in [["home", "Home"], ["career", "Career"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Daily"], ["settings", "Settings"]]:
+		var b := Button.new()
+		b.text = item[1].to_upper()
+		b.custom_minimum_size = Vector2(150, 50)
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.add_theme_font_override("font", UI.display(600))
+		b.add_theme_font_size_override("font_size", 20)
+		var pid: String = item[0]
+		b.pressed.connect(func():
+			UI._click()
+			_go(pid))
+		rail.add_child(b)
+		nav_buttons[pid] = b
+	# top bar
+	var logo := UI.label("APEXLINE", 34, UI.TEXT, UI.display(700))
+	logo.position = Vector2(24, 22)
+	ui.add_child(logo)
+	var tag := UI.caps("Street circuit racing", 11, UI.ACCENT)
+	tag.position = Vector2(170, 38)
+	ui.add_child(tag)
+	var mp := UI.panel(Vector4(18, 6, 18, 6), Color(0.06, 0.065, 0.08, 0.85), 22)
+	mp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	mp.position = Vector2(-250, 20)
+	mp.custom_minimum_size = Vector2(226, 0)
+	ui.add_child(mp)
+	var mh := UI.hbox(10)
+	mh.alignment = BoxContainer.ALIGNMENT_END
+	mh.add_child(UI.caps("Credits", 11))
+	money_l = UI.money(game.money(), 26)
+	mh.add_child(money_l)
+	mp.add_child(mh)
+	# page container
+	content = Control.new()
+	content.position = Vector2(188, 92)
+	content.set_anchors_preset(Control.PRESET_FULL_RECT)
+	content.offset_left = 188
+	content.offset_top = 88
+	content.offset_right = -24
+	content.offset_bottom = -20
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(content)
+	toast_box = UI.vbox(8)
+	toast_box.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_box.position = Vector2(-260, 18)
+	toast_box.custom_minimum_size = Vector2(520, 0)
+	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(toast_box)
+
+
+func _refresh_money() -> void:
+	money_l.text = "$" + GameS.fmt_money(game.money())
+
+
+func _toast(text: String, t := 2.6) -> void:
+	var p := UI.panel(Vector4(18, 12, 18, 12), Color(0.08, 0.085, 0.1, 0.96), 14)
+	p.add_child(UI.label(text, 16, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_box.add_child(p)
+	UI.fade_in(p)
+	get_tree().create_timer(t).timeout.connect(func():
+		if is_instance_valid(p):
+			var tw := p.create_tween()
+			tw.tween_property(p, "modulate:a", 0.0, 0.3)
+			tw.tween_callback(p.queue_free))
+
+
+func _clear() -> void:
+	for c in content.get_children():
+		c.queue_free()
+
+
+func _go(p: String) -> void:
+	page = p
+	for k in nav_buttons:
+		var b: Button = nav_buttons[k]
+		if k == p:
+			b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 12, 0, Vector4(18, 10, 18, 10)))
+			b.add_theme_color_override("font_color", UI.TEXT)
+		else:
+			b.add_theme_stylebox_override("normal", UI.sb(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 12, 0, Vector4(18, 10, 18, 10)))
+			b.add_theme_color_override("font_color", UI.MUTED)
+	_clear()
+	match p:
+		"home":
+			_page_home()
+		"career":
+			_page_career()
+		"quick":
+			_page_quick()
+		"garage":
+			_page_garage()
+		"dealer":
+			_page_dealer()
+		"daily":
+			_page_daily()
+		"settings":
+			_page_settings()
+
+
+func _page_panel(w := 520.0) -> VBoxContainer:
+	var p := UI.panel(Vector4(26, 22, 26, 22), Color(0.055, 0.06, 0.075, 0.9))
+	p.custom_minimum_size = Vector2(w, 0)
+	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	p.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	p.offset_right = w
+	content.add_child(p)
+	UI.fade_in(p)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	p.add_child(sc)
+	var v := UI.vbox(14)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	return v
+
+
+# ------------------------------------------------------------------ home
+func _page_home() -> void:
+	var id: String = game.current()
+	show_car(id)
+	var v := UI.vbox(10)
+	v.position = Vector2(8, 14)
+	v.custom_minimum_size = Vector2(560, 0)
+	content.add_child(v)
+	UI.fade_in(v)
+	var b: Dictionary = game.base(id)
+	v.add_child(UI.caps(b.make, 14, UI.ACCENT))
+	var nm: String = b.name.trim_prefix(b.make + " ")
+	v.add_child(UI.heading(nm, 64))
+	var row := UI.hbox(14)
+	row.add_child(UI.class_badge(game.cls(id), game.pi(id), 20))
+	row.add_child(UI.label("%d hp  ·  %s  ·  %s" % [int(game.spec(id).power_kw * 1.341), b.drive, _type_name(b.type)], 17, UI.MUTED))
+	v.add_child(row)
+	var dmg: float = game.damage_level(id)
+	if dmg > 0.01:
+		var rh := UI.hbox(12)
+		rh.add_child(UI.label("Damage %d%%" % int(dmg * 100), 16, UI.BAD, UI.body(600)))
+		rh.add_child(UI.button("Repair  $" + GameS.fmt_money(game.repair_cost(id)), func():
+			if game.repair(id):
+				_toast("Repaired")
+				_go("home")
+			else:
+				_toast("Not enough credits"), false, 0, 42))
+		v.add_child(rh)
+	v.add_child(UI.spacer(0, 18))
+	var stats := Perf.stats(game.spec(id))
+	var sg := GridContainer.new()
+	sg.columns = 2
+	sg.add_theme_constant_override("h_separation", 28)
+	sg.add_theme_constant_override("v_separation", 14)
+	for k in [["Speed", "speed"], ["Acceleration", "accel"], ["Handling", "handling"], ["Braking", "braking"]]:
+		sg.add_child(UI.stat_bar(k[0], stats[k[1]], -1.0, 240))
+	v.add_child(sg)
+	v.add_child(UI.spacer(0, 26))
+	var bh := UI.hbox(12)
+	bh.add_child(UI.button("Career", func(): _go("career"), true, 220, 62))
+	bh.add_child(UI.button("Quick race", func(): _go("quick"), false, 200, 62))
+	v.add_child(bh)
+	# daily strip
+	var dl: Array = game.dailies()
+	var left := 0
+	for d in dl:
+		if not d.done:
+			left += 1
+	v.add_child(UI.spacer(0, 8))
+	var dp := UI.panel(Vector4(18, 12, 18, 12), Color(0.06, 0.065, 0.08, 0.8), 14)
+	var dh := UI.hbox(12)
+	var dv := UI.vbox(2)
+	dv.add_child(UI.caps("Daily challenges", 11, UI.ACCENT))
+	dv.add_child(UI.label("%d of 3 open today" % left if left > 0 else "All done today. New ones at midnight.", 16, UI.TEXT, UI.body(600)))
+	dh.add_child(dv)
+	dh.add_child(UI.spacer(0, 0, true))
+	dh.add_child(UI.button("View", func(): _go("daily"), false, 110, 44))
+	dp.add_child(dh)
+	dp.custom_minimum_size = Vector2(470, 0)
+	v.add_child(dp)
+	var st: Dictionary = game.save.stats
+	v.add_child(UI.label("%d races  ·  %d wins  ·  %d podiums  ·  $%s earned" % [st.races, st.wins, st.podiums, GameS.fmt_money(int(st.earned))], 13, UI.MUTED))
+
+
+func _type_name(t: String) -> String:
+	var names := {"hatch": "Hatchback", "hatch_tiny": "City car", "sedan": "Saloon", "sedan_classic": "Classic saloon", "suv": "SUV", "truck": "Pickup",
+		"truck_classic": "Classic pickup", "ev_truck": "Electric pickup", "ev": "Electric", "jdm_classic": "Classic coupe", "jdm": "Sports coupe",
+		"sports_classic": "Classic sports", "sports": "Sports car", "muscle_classic": "Classic muscle", "muscle": "Muscle car", "gt_classic": "Classic GT",
+		"gt": "Grand tourer", "super_classic": "Classic supercar", "super": "Supercar", "hyper": "Hypercar", "hotrod": "Hot rod", "track_toy": "Track car",
+		"touring": "Touring racer", "stock": "Stock car", "trophy_truck": "Trophy truck", "gt3": "GT3 racer", "gt1": "GT1 racer", "proto": "Prototype",
+		"open_wheel": "Formula car", "vintage_open": "Vintage formula"}
+	return names.get(t, t)
+
+
+# ------------------------------------------------------------------ career
+func _class_tabs(sel: String, cb: Callable, with_all := false) -> HBoxContainer:
+	var h := UI.hbox(6)
+	var ids := []
+	if with_all:
+		ids.append("All")
+	for c in Perf.CLASSES:
+		ids.append(c.id)
+	for id in ids:
+		var b := Button.new()
+		b.text = id
+		b.custom_minimum_size = Vector2(52 if id != "All" else 64, 44)
+		var col: Color = UI.TEXT if id == "All" else Perf.CLASSES[Perf.class_index(id)].color
+		if id == sel:
+			b.add_theme_stylebox_override("normal", UI.sb(col, Color(0, 0, 0, 0), 10, 0, Vector4(10, 6, 10, 6)))
+			b.add_theme_color_override("font_color", UI.BG)
+		else:
+			b.add_theme_stylebox_override("normal", UI.sb(Color(0, 0, 0, 0), Color(col, 0.6), 10, 1, Vector4(10, 6, 10, 6)))
+			b.add_theme_color_override("font_color", col)
+		var cid: String = id
+		b.pressed.connect(func():
+			UI._click()
+			cb.call(cid))
+		h.add_child(b)
+	return h
+
+
+func _page_career() -> void:
+	show_car(game.current())
+	var v := _page_panel(700)
+	var head := UI.hbox()
+	var hv := UI.vbox(0)
+	hv.add_child(UI.caps("Career", 12, UI.ACCENT))
+	hv.add_child(UI.heading("Race your way up", 38))
+	head.add_child(hv)
+	v.add_child(head)
+	v.add_child(UI.label("Each class has its own events. Your car's PI must fit the class. Win to earn credits, then buy and upgrade faster cars.", 15, UI.MUTED))
+	v.get_child(v.get_child_count() - 1).autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(_class_tabs(career_cls, func(c):
+		career_cls = c
+		_go("career")))
+	var cur: String = game.current()
+	var ok: bool = game.class_ok(cur, career_cls)
+	var info := UI.hbox(10)
+	info.add_child(UI.label("Your car:", 14, UI.MUTED))
+	info.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
+	info.add_child(UI.label("eligible" if ok else "too fast for this class", 14, UI.GOOD if ok else UI.BAD, UI.body(600)))
+	v.add_child(info)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	v.add_child(grid)
+	for e in game.events():
+		if e.cls != career_cls:
+			continue
+		grid.add_child(_event_card(e))
+
+
+func _event_card(e: Dictionary) -> Control:
+	var st: Dictionary = game.career_state(e.id)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.035), UI.LINE, 14, 1, Vector4(16, 14, 16, 14)))
+	p.custom_minimum_size = Vector2(312, 150)
+	var v := UI.vbox(4)
+	p.add_child(v)
+	var top := UI.hbox(8)
+	var tname: String = {"race": "Race", "champ": "Championship", "tt": "Time trial", "duel": "Duel", "overtake": "Comeback", "clean": "Clean race"}[e.type]
+	top.add_child(UI.caps(tname, 11, UI.ACCENT))
+	top.add_child(UI.spacer(0, 0, true))
+	if st.get("done", false):
+		top.add_child(UI.caps("Complete", 11, UI.GOOD))
+	elif e.type == "champ" and game.save.champ.has(e.id):
+		top.add_child(UI.caps("Round %d/%d" % [game.save.champ[e.id].round + 1, e.tracks.size()], 11, UI.GOLD))
+	v.add_child(top)
+	var nl := UI.label(e.name, 22, UI.TEXT, UI.display(700))
+	nl.clip_text = true
+	v.add_child(nl)
+	var tr: Dictionary = game.tracks[e.tracks[0]]
+	var where: String = tr.name if e.tracks.size() == 1 else "%d circuits" % e.tracks.size()
+	v.add_child(UI.label("%s  ·  %d laps" % [where, e.laps], 14, UI.MUTED))
+	var bot := UI.hbox()
+	bot.add_child(UI.money(e.reward, 20, UI.GOLD))
+	bot.add_child(UI.spacer(0, 0, true))
+	var best: int = st.get("best", 99)
+	if best < 99 and e.type != "tt":
+		bot.add_child(UI.label("Best P%d" % best, 14, UI.MUTED))
+	if e.type == "tt" and st.get("medal", 0) > 0:
+		bot.add_child(UI.label(["", "Bronze", "Silver", "Gold"][st.medal], 14, [UI.MUTED, UI.BRONZE, UI.SILVER, UI.GOLD][st.medal], UI.body(600)))
+	v.add_child(UI.spacer(0, 0, true))
+	v.add_child(bot)
+	var btn := Button.new()
+	btn.flat = true
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), UI.ACCENT, 14))
+	btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.06), UI.ACCENT, 14))
+	btn.pressed.connect(func():
+		UI._click()
+		_event_modal(e))
+	p.add_child(btn)
+	return p
+
+
+func _event_modal(e: Dictionary) -> void:
+	var v := _modal(560)
+	v.add_child(UI.caps(e.cls + " class  ·  max PI " + str(Perf.CLASSES[Perf.class_index(e.cls)].max), 12, UI.ACCENT))
+	v.add_child(UI.heading(e.name, 40))
+	var l := UI.label(game.event_desc(e), 16, UI.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(l)
+	for i in e.tracks.size():
+		var t: Dictionary = game.tracks[e.tracks[i]]
+		var h := UI.hbox(10)
+		if e.tracks.size() > 1:
+			h.add_child(UI.label("R%d" % (i + 1), 15, UI.ACCENT, UI.display(700)))
+		h.add_child(UI.label(t.name, 17, UI.TEXT, UI.body(600)))
+		h.add_child(UI.label("%.1f km%s" % [t.length / 1000.0, "  ·  night" if t.night else ""], 14, UI.MUTED))
+		v.add_child(h)
+	if e.type == "champ" and game.save.champ.has(e.id):
+		var cs: Dictionary = game.save.champ[e.id]
+		var table := []
+		for who in cs.points:
+			table.append([cs.points[who], who])
+		table.sort()
+		table.reverse()
+		var t := "Standings: "
+		for i in mini(4, table.size()):
+			t += "%d. %s %d   " % [i + 1, table[i][1], table[i][0]]
+		v.add_child(UI.label(t, 14, UI.GOLD))
+	var cur: String = game.current()
+	var ok: bool = game.class_ok(cur, e.cls)
+	var dmg: float = game.damage_level(cur)
+	v.add_child(UI.spacer(0, 6))
+	var row := UI.hbox(10)
+	row.add_child(UI.label("Reward up to", 14, UI.MUTED))
+	row.add_child(UI.money(int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if e.type != "champ" else 1.0)), 24, UI.GOLD))
+	row.add_child(UI.label("on %s" % GameS.DIFFS[int(game.setting("difficulty"))].name, 14, UI.MUTED))
+	v.add_child(row)
+	if not ok:
+		v.add_child(UI.label("Your %s is PI %d, over this class's limit. Pick a slower car in the garage." % [game.base(cur).name, game.pi(cur)], 15, UI.BAD))
+	elif dmg > 0.3:
+		v.add_child(UI.label("Your car is %d%% damaged. Repair it in the garage for full performance." % int(dmg * 100), 15, UI.BAD))
+	var bh := UI.hbox(10)
+	bh.alignment = BoxContainer.ALIGNMENT_END
+	bh.add_child(UI.button("Close", _close_modal, false, 130))
+	if ok:
+		var label: String = "Continue championship" if e.type == "champ" and game.save.champ.has(e.id) else "Start"
+		bh.add_child(UI.button(label, func(): game.start_event(e), true, 220))
+	else:
+		bh.add_child(UI.button("Garage", func():
+			_close_modal()
+			_go("garage"), true, 180))
+	v.add_child(bh)
+
+
+func _modal(w := 520.0) -> VBoxContainer:
+	_close_modal()
+	modal = ColorRect.new()
+	(modal as ColorRect).color = Color(0.02, 0.022, 0.03, 0.72)
+	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(modal)
+	var p := UI.panel(Vector4(30, 26, 30, 26))
+	p.custom_minimum_size = Vector2(w, 0)
+	p.set_anchors_preset(Control.PRESET_CENTER)
+	p.position = Vector2(-w * 0.5, -240)
+	modal.add_child(p)
+	var v := UI.vbox(12)
+	p.add_child(v)
+	UI.fade_in(modal, 0.15)
+	return v
+
+
+func _close_modal() -> void:
+	if modal:
+		modal.queue_free()
+		modal = null
+
+
+# ------------------------------------------------------------------ quick race
+func _page_quick() -> void:
+	show_car(game.current())
+	var v := _page_panel(640)
+	v.add_child(UI.caps("Quick race", 12, UI.ACCENT))
+	v.add_child(UI.heading("Pick a circuit", 38))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	v.add_child(grid)
+	for tid in GameS.TRACK_IDS:
+		var t: Dictionary = game.tracks[tid]
+		var sel: bool = tid == q_track
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(285, 76)
+		b.text = ""
+		b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.06) if sel else Color(1, 1, 1, 0.025), UI.ACCENT if sel else UI.LINE, 12))
+		var bv := UI.vbox(0)
+		bv.position = Vector2(16, 10)
+		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bv.add_child(UI.label(t.name, 20, UI.TEXT, UI.display(700)))
+		var sub := UI.label("%s  ·  %.1f km%s" % [t.city, t.length / 1000.0, "  ·  night" if t.night else ""], 13, UI.MUTED)
+		bv.add_child(sub)
+		b.add_child(bv)
+		var id: String = tid
+		b.pressed.connect(func():
+			UI._click()
+			q_track = id
+			_go("quick"))
+		grid.add_child(b)
+	var t: Dictionary = game.tracks[q_track]
+	var insp := UI.label("Layout based on the " + t.inspired + ".", 13, UI.MUTED)
+	v.add_child(insp)
+	v.add_child(_choice_row("Direction", ["Normal", "Reverse"], 1 if q_rev else 0, func(i): q_rev = i == 1))
+	v.add_child(_choice_row("Laps", ["1", "2", "3", "4", "5"], q_laps - 1, func(i): q_laps = i + 1))
+	v.add_child(_choice_row("Opponents", ["0", "3", "5", "7", "9", "11"], [0, 3, 5, 7, 9, 11].find(q_opp), func(i): q_opp = [0, 3, 5, 7, 9, 11][i]))
+	var dn := []
+	for d in GameS.DIFFS:
+		dn.append(d.name)
+	v.add_child(_choice_row("AI", dn, q_diff, func(i): q_diff = i))
+	var bh := UI.hbox()
+	bh.alignment = BoxContainer.ALIGNMENT_END
+	bh.add_child(UI.button("Race", func(): game.start_quick(q_track + ("_r" if q_rev else ""), q_laps, q_opp, q_diff), true, 220, 60))
+	v.add_child(bh)
+
+
+func _choice_row(name: String, opts: Array, sel: int, cb: Callable) -> Control:
+	var h := UI.hbox(8)
+	var l := UI.caps(name, 12)
+	l.custom_minimum_size = Vector2(110, 0)
+	h.add_child(l)
+	var buttons := []
+	for i in opts.size():
+		var b := Button.new()
+		b.text = str(opts[i])
+		b.custom_minimum_size = Vector2(maxf(56, 16 + str(opts[i]).length() * 11), 42)
+		b.add_theme_font_size_override("font_size", 18)
+		buttons.append(b)
+		h.add_child(b)
+	var paint := func(k: int):
+		for i in buttons.size():
+			var bb: Button = buttons[i]
+			if i == k:
+				bb.add_theme_stylebox_override("normal", UI.sb(UI.ACCENT, Color(0, 0, 0, 0), 10, 0, Vector4(12, 6, 12, 6)))
+				bb.add_theme_color_override("font_color", Color.WHITE)
+			else:
+				bb.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.04), UI.LINE, 10, 1, Vector4(12, 6, 12, 6)))
+				bb.add_theme_color_override("font_color", UI.MUTED)
+	paint.call(sel)
+	for i in buttons.size():
+		var k := i
+		buttons[i].pressed.connect(func():
+			UI._click()
+			cb.call(k)
+			paint.call(k))
+	return h
+
+
+# ------------------------------------------------------------------ garage
+func _page_garage() -> void:
+	var id: String = game.current()
+	show_car(id)
+	var v := _page_panel(560)
+	var b: Dictionary = game.base(id)
+	v.add_child(UI.caps("Garage  ·  %d cars" % game.save.owned.size(), 12, UI.ACCENT))
+	var nh := UI.hbox(12)
+	var nm := UI.heading(b.name, 34)
+	nm.clip_text = true
+	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nh.add_child(nm)
+	nh.add_child(UI.class_badge(game.cls(id), game.pi(id), 20))
+	v.add_child(nh)
+	# owned strip
+	var strip := ScrollContainer.new()
+	strip.custom_minimum_size = Vector2(0, 92)
+	strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var sh := UI.hbox(8)
+	strip.add_child(sh)
+	var owned: Array = game.save.owned.keys()
+	owned.sort_custom(func(a, c): return game.pi(a) < game.pi(c))
+	for oid in owned:
+		sh.add_child(_thumb_button(oid, oid == id, func():
+			game.set_current(oid)
+			_go("garage")))
+	v.add_child(strip)
+	var tabs := UI.hbox(6)
+	for t in [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["info", "Info"]]:
+		var tb := Button.new()
+		tb.text = t[1].to_upper()
+		tb.custom_minimum_size = Vector2(130, 42)
+		var on: bool = garage_tab == t[0]
+		tb.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.08) if on else Color(0, 0, 0, 0), UI.ACCENT if on else UI.LINE, 10))
+		tb.add_theme_color_override("font_color", UI.TEXT if on else UI.MUTED)
+		var key: String = t[0]
+		tb.pressed.connect(func():
+			UI._click()
+			garage_tab = key
+			_go("garage"))
+		tabs.add_child(tb)
+	v.add_child(tabs)
+	var dmg: float = game.damage_level(id)
+	if dmg > 0.01:
+		var rh := UI.hbox(10)
+		rh.add_child(UI.label("Damage %d%%" % int(dmg * 100), 16, UI.BAD, UI.body(600)))
+		rh.add_child(UI.spacer(0, 0, true))
+		rh.add_child(UI.button("Repair  $" + GameS.fmt_money(game.repair_cost(id)), func():
+			if game.repair(id):
+				get_node("/root/Sfx").ui("car", "air_pump", -6.0)
+				_toast("Repaired")
+				_go("garage")
+			else:
+				_toast("Not enough credits"), true, 0, 44))
+		v.add_child(rh)
+	match garage_tab:
+		"upgrades":
+			_upgrades(v, id)
+		"tuning":
+			_tuning(v, id)
+		"info":
+			_info(v, id)
+
+
+func _thumb_button(id: String, selected: bool, cb: Callable) -> Control:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(140, 84)
+	b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.05), UI.ACCENT if selected else UI.LINE, 10, 2 if selected else 1, Vector4(0, 0, 0, 0)))
+	b.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.08), UI.ACCENT, 10, 1, Vector4(0, 0, 0, 0)))
+	var tr := TextureRect.new()
+	tr.texture = _thumb(id)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(tr)
+	var badge := UI.label(game.cls(id).id + " " + str(game.pi(id)), 12, game.cls(id).color, UI.display(700))
+	badge.position = Vector2(8, 4)
+	b.add_child(badge)
+	b.pressed.connect(func():
+		UI._click()
+		cb.call())
+	return b
+
+
+func _thumb(id: String) -> Texture2D:
+	var p := "res://assets/thumbs/%s.png" % id
+	return load(p) if ResourceLoader.exists(p) else null
+
+
+func _upgrades(v: VBoxContainer, id: String) -> void:
+	var price: int = game.price(id)
+	var cur_pi: int = game.pi(id)
+	var cls_now: Dictionary = game.cls(id)
+	for cat in Perf.UPGRADES:
+		var u: Dictionary = Perf.UPGRADES[cat]
+		var lv: int = game.upgrade_level(id, cat)
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.03), UI.LINE, 12, 1, Vector4(14, 10, 14, 10)))
+		var h := UI.hbox(12)
+		row.add_child(h)
+		var lvv := UI.vbox(2)
+		lvv.custom_minimum_size = Vector2(150, 0)
+		lvv.add_child(UI.label(u.name, 19, UI.TEXT, UI.display(700)))
+		var pips := Control.new()
+		pips.custom_minimum_size = Vector2(120, 6)
+		pips.draw.connect(func():
+			for k in 3:
+				pips.draw_rect(Rect2(k * 40, 0, 34, 5), UI.ACCENT if k < lv else Color(1, 1, 1, 0.12)))
+		lvv.add_child(pips)
+		lvv.add_child(UI.label(u.levels[lv], 13, UI.MUTED))
+		h.add_child(lvv)
+		h.add_child(UI.spacer(0, 0, true))
+		if lv < 3:
+			var cost := Perf.upgrade_cost(price, cat, lv + 1)
+			var up: Dictionary = game.entry(id).get("upgrades", {}).duplicate()
+			up[cat] = lv + 1
+			var new_pi := Perf.pi(Perf.build(game.base(id), up, game.entry(id).get("tune", {})))
+			var nc := Perf.pi_class(new_pi)
+			var info := UI.vbox(0)
+			info.add_child(UI.label(u.levels[lv + 1], 14, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_RIGHT))
+			var pil := UI.label("PI %d → %d%s" % [cur_pi, new_pi, ("  ·  class " + nc.id) if nc.id != cls_now.id else ""], 12, UI.GOLD if nc.id != cls_now.id else UI.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT)
+			info.add_child(pil)
+			h.add_child(info)
+			var c = cat
+			var bb := UI.button("$" + GameS.fmt_money(cost), func():
+				if game.upgrade(id, c):
+					get_node("/root/Sfx").ui("others", "impact_wrench_01", -6.0)
+					_toast("%s upgraded" % u.name)
+					_go("garage")
+				else:
+					_toast("Not enough credits"), true, 120, 46)
+			bb.disabled = game.money() < cost
+			h.add_child(bb)
+		else:
+			h.add_child(UI.caps("Maxed", 12, UI.GOOD))
+		if lv > 0:
+			var c2 = cat
+			var rb := UI.button("−", func():
+				game.downgrade(id, c2)
+				_go("garage"), false, 46, 46)
+			rb.tooltip_text = "Fit the previous part (no refund) to stay in a class"
+			h.add_child(rb)
+		v.add_child(row)
+	v.add_child(UI.label("Removing a part is free but gives no refund. Use it to drop back into a class.", 12, UI.MUTED))
+
+
+func _tuning(v: VBoxContainer, id: String) -> void:
+	var sp: Dictionary = game.spec(id, false)
+	var tune: Dictionary = game.entry(id).get("tune", {})
+	var rows := [
+		["final", "Final drive", 0.85, 1.15, tune.get("final", 1.0), "Shorter: harder acceleration. Taller: higher top speed.", func(x): return "%.2f" % (sp.final_drive * x / tune.get("final", 1.0) if tune.get("final", 1.0) != 0 else 0.0)],
+		["bias", "Brake bias (front)", 0.5, 0.78, tune.get("bias", game.base(id).brake_bias), "More rear bias rotates the car under braking.", func(x): return "%d%%" % int(x * 100)],
+		["arb_f", "Front anti-roll bar", 0.0, 1.0, tune.get("arb_f", game.base(id).arb_f), "Stiffer front: more understeer, sharper response.", func(x): return "%d%%" % int(x * 100)],
+		["arb_r", "Rear anti-roll bar", 0.0, 1.0, tune.get("arb_r", game.base(id).arb_r), "Stiffer rear: more rotation, less stable.", func(x): return "%d%%" % int(x * 100)],
+		["diff", "Differential lock", 0.0, 1.0, tune.get("diff", game.base(id).lsd if game.base(id).diff == "lsd" else 0.0), "More lock: better traction, more push in slow bends.", func(x): return "%d%%" % int(x * 100)],
+		["steer", "Steering lock", 18.0, 40.0, tune.get("steer", game.base(id).steer_lock), "Maximum wheel angle.", func(x): return "%d°" % int(x)],
+	]
+	if game.base(id).cl_a > 0.05 or game.upgrade_level(id, "aero") > 0:
+		rows.insert(2, ["aero", "Downforce", 0.5, 1.5, tune.get("aero", 1.0), "More grip in fast bends, less top speed.", func(x): return "%d%%" % int(x * 100)])
+	for r in rows:
+		var box := UI.vbox(4)
+		var top := UI.hbox()
+		top.add_child(UI.label(r[1], 16, UI.TEXT, UI.body(600)))
+		top.add_child(UI.spacer(0, 0, true))
+		var val := UI.label("", 15, UI.ACCENT, UI.display(600))
+		top.add_child(val)
+		box.add_child(top)
+		var s := HSlider.new()
+		s.min_value = r[2]
+		s.max_value = r[3]
+		s.step = (r[3] - r[2]) / 40.0
+		s.value = r[4]
+		s.custom_minimum_size = Vector2(0, 32)
+		var fmt: Callable = r[6]
+		var key: String = r[0]
+		val.text = r[6].call(r[4]) if key != "final" else "x%.2f" % r[4]
+		s.value_changed.connect(func(x):
+			val.text = fmt.call(x) if key != "final" else "x%.2f" % x
+			game.set_tune(id, key, x))
+		box.add_child(s)
+		var hint := UI.label(r[5], 12, UI.MUTED)
+		box.add_child(hint)
+		v.add_child(box)
+	v.add_child(UI.button("Reset tuning", func():
+		game.save.owned[id].tune = {}
+		game.save_game()
+		_go("garage"), false, 180, 44))
+
+
+func _info(v: VBoxContainer, id: String) -> void:
+	var sp: Dictionary = game.spec(id)
+	var b: Dictionary = game.base(id)
+	var st := Perf.stats(sp)
+	var e: Dictionary = game.entry(id)
+	var lines := [
+		["Type", _type_name(b.type)],
+		["Power", "%d hp  (%d kW)" % [int(sp.power_kw * 1.341), int(sp.power_kw)]],
+		["Weight", "%d kg  ·  %d%% front" % [int(sp.mass), int(sp.weight_front * 100)]],
+		["Drive", "%s  ·  %s diff" % [b.drive, "limited-slip" if sp.diff == "lsd" else "open"]],
+		["Gearbox", ("%d-speed" % sp.gears.size()) if not b.electric else "Single speed, electric"],
+		["Top speed", "%d mph  ·  %d km/h" % [int(st.top_kmh / 1.609), int(st.top_kmh)]],
+		["Downforce", "none" if sp.cl_a < 0.05 else "%.1f m² (%s)" % [sp.cl_a, "race aero" if sp.cl_a > 2.0 else "road aero"]],
+		["Races", "%d  ·  %d wins" % [int(e.get("races", 0)), int(e.get("wins", 0))]],
+		["Value", "$" + GameS.fmt_money(game.resale(id))],
+	]
+	for l in lines:
+		var h := UI.hbox()
+		var k := UI.caps(l[0], 12)
+		k.custom_minimum_size = Vector2(130, 0)
+		h.add_child(k)
+		h.add_child(UI.label(l[1], 16, UI.TEXT, UI.body(500)))
+		v.add_child(h)
+		v.add_child(UI.rule())
+	if game.save.owned.size() > 1:
+		v.add_child(UI.button("Sell for $" + GameS.fmt_money(game.resale(id)), func():
+			var mv := _modal(460)
+			mv.add_child(UI.heading("Sell this car?", 34))
+			mv.add_child(UI.label("%s for $%s. Upgrades are sold with it." % [b.name, GameS.fmt_money(game.resale(id))], 16, UI.MUTED))
+			var bh := UI.hbox(10)
+			bh.alignment = BoxContainer.ALIGNMENT_END
+			bh.add_child(UI.button("Keep", _close_modal, false, 120))
+			bh.add_child(UI.button("Sell", func():
+				game.sell(id)
+				_close_modal()
+				get_node("/root/Sfx").ui("car", "keys_jingle_01", -6.0)
+				_go("garage"), true, 140))
+			mv.add_child(bh), false, 240, 46))
+
+
+# ------------------------------------------------------------------ dealer
+func _page_dealer() -> void:
+	var v := _page_panel(720)
+	v.add_child(UI.caps("Dealer  ·  %d cars" % game.cars.size(), 12, UI.ACCENT))
+	v.add_child(UI.heading("Street to race", 38))
+	v.add_child(_class_tabs(dealer_cls, func(c):
+		dealer_cls = c
+		dealer_sel = ""
+		_go("dealer")))
+	var list = game.cars.filter(func(c): return Perf.pi_class(int(c.pi)).id == dealer_cls)
+	if dealer_sel == "" and not list.is_empty():
+		dealer_sel = list[0].id
+	if dealer_sel != "":
+		show_car(dealer_sel)
+		var sel: Dictionary = game.base(dealer_sel)
+		var dp := UI.panel(Vector4(16, 12, 16, 12), Color(1, 1, 1, 0.04), 14)
+		var dh := UI.hbox(14)
+		var dv := UI.vbox(2)
+		dv.add_child(UI.label(sel.name, 22, UI.TEXT, UI.display(700)))
+		var spx := Perf.build(sel)
+		var stx := Perf.stats(spx)
+		dv.add_child(UI.label("%d hp  ·  %d kg  ·  %s  ·  %s  ·  %d mph" % [int(sel.power_kw * 1.341), int(sel.mass), sel.drive, _type_name(sel.type), int(stx.top_kmh / 1.609)], 14, UI.MUTED))
+		dh.add_child(dv)
+		dh.add_child(UI.spacer(0, 0, true))
+		if game.owned(dealer_sel):
+			dh.add_child(UI.caps("Owned", 13, UI.GOOD))
+		else:
+			var sid := dealer_sel
+			var buy := UI.button("Buy  $" + GameS.fmt_money(game.price(sid)), func():
+				var mv := _modal(480)
+				mv.add_child(UI.heading("Buy " + sel.name + "?", 32))
+				mv.add_child(UI.label("$%s. You'll have $%s left." % [GameS.fmt_money(game.price(sid)), GameS.fmt_money(game.money() - game.price(sid))], 16, UI.MUTED))
+				var bh := UI.hbox(10)
+				bh.alignment = BoxContainer.ALIGNMENT_END
+				bh.add_child(UI.button("Cancel", _close_modal, false, 130))
+				bh.add_child(UI.button("Buy", func():
+					if game.buy(sid):
+						_close_modal()
+						get_node("/root/Sfx").ui("car", "keys_jingle_01", -4.0)
+						_toast("%s is in your garage" % sel.name)
+						_go("dealer")
+					else:
+						_toast("Not enough credits"), true, 140))
+				mv.add_child(bh), true, 0, 50)
+			buy.disabled = game.money() < game.price(sid)
+			dh.add_child(buy)
+		dp.add_child(dh)
+		v.add_child(dp)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	v.add_child(grid)
+	for c in list:
+		grid.add_child(_dealer_card(c))
+
+
+func _dealer_card(c: Dictionary) -> Control:
+	var sel: bool = c.id == dealer_sel
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(158, 128)
+	b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.06) if sel else Color(1, 1, 1, 0.025), UI.ACCENT if sel else UI.LINE, 12, 2 if sel else 1, Vector4(0, 0, 0, 0)))
+	b.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 12, 1, Vector4(0, 0, 0, 0)))
+	var tr := TextureRect.new()
+	tr.texture = _thumb(c.id)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.position = Vector2(4, 6)
+	tr.size = Vector2(150, 76)
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(tr)
+	var nm := UI.label(c.name.trim_prefix(c.make + " "), 13, UI.TEXT, UI.body(600))
+	nm.position = Vector2(10, 80)
+	nm.size = Vector2(140, 18)
+	nm.clip_text = true
+	b.add_child(nm)
+	var pr := UI.label(("$" + GameS.fmt_money(int(c.price))) if not game.owned(c.id) else "OWNED", 13, UI.GOLD if not game.owned(c.id) else UI.GOOD, UI.display(600))
+	pr.position = Vector2(10, 100)
+	b.add_child(pr)
+	var pi_l := UI.label(str(int(c.pi)), 13, Perf.pi_class(int(c.pi)).color, UI.display(700))
+	pi_l.position = Vector2(118, 100)
+	b.add_child(pi_l)
+	var id: String = c.id
+	b.pressed.connect(func():
+		UI._click()
+		dealer_sel = id
+		_go("dealer"))
+	return b
+
+
+# ------------------------------------------------------------------ daily
+func _page_daily() -> void:
+	show_car(game.current())
+	var v := _page_panel(560)
+	v.add_child(UI.caps("Daily challenges", 12, UI.ACCENT))
+	v.add_child(UI.heading("Three new every day", 38))
+	var now := Time.get_time_dict_from_system()
+	var left = (23 - now.hour) * 60 + (59 - now.minute)
+	v.add_child(UI.label("Run them in your current car. New set in %dh %02dm." % [left / 60, left % 60], 15, UI.MUTED))
+	for d in game.dailies():
+		var p := UI.panel(Vector4(18, 14, 18, 14), Color(1, 1, 1, 0.035), 14)
+		var h := UI.hbox(12)
+		var dv := UI.vbox(2)
+		dv.add_child(UI.label(d.name, 22, UI.TEXT, UI.display(700)))
+		dv.add_child(UI.label(game.tracks[d.track].name, 14, UI.MUTED))
+		var dl := UI.label(d.desc, 14, UI.MUTED)
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		dl.custom_minimum_size = Vector2(300, 0)
+		dv.add_child(dl)
+		h.add_child(dv)
+		h.add_child(UI.spacer(0, 0, true))
+		var rv := UI.vbox(6)
+		rv.add_child(UI.money(d.reward, 22, UI.GOLD))
+		if d.done:
+			rv.add_child(UI.caps("Done", 12, UI.GOOD))
+		else:
+			var dd: Dictionary = d
+			rv.add_child(UI.button("Start", func(): game.start_daily(dd), true, 120, 46))
+		h.add_child(rv)
+		p.add_child(h)
+		v.add_child(p)
+
+
+# ------------------------------------------------------------------ settings
+func _page_settings() -> void:
+	show_car(game.current())
+	var v := _page_panel(600)
+	v.add_child(UI.caps("Settings", 12, UI.ACCENT))
+	v.add_child(UI.heading("Setup", 38))
+	v.add_child(UI.caps("Controls", 12, UI.ACCENT))
+	v.add_child(_choice_row("Steering", ["Buttons", "Tilt"], 1 if game.setting("controls") == "tilt" else 0, func(i): game.set_setting("controls", "tilt" if i == 1 else "buttons")))
+	v.add_child(_slider_row("Tilt sensitivity", 0.5, 2.0, game.setting("steer_sens"), func(x): game.set_setting("steer_sens", x)))
+	v.add_child(_choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
+	v.add_child(_choice_row("Camera", ["Chase", "Close", "Hood", "Bumper"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
+	v.add_child(UI.caps("Assists", 12, UI.ACCENT))
+	v.add_child(_toggle_row("Steering assist", "steer_assist", "Full input asks for the grip-limited angle"))
+	v.add_child(_toggle_row("ABS", "abs", "Stops the wheels locking under braking"))
+	v.add_child(_toggle_row("Traction control", "tc", "Trims power when the tyres spin"))
+	v.add_child(_toggle_row("Stability control", "stability", "Catches slides"))
+	v.add_child(_toggle_row("Damage", "damage", "Contact costs performance and repairs"))
+	var dn := []
+	for d in GameS.DIFFS:
+		dn.append(d.name)
+	v.add_child(_choice_row("AI level", dn, int(game.setting("difficulty")), func(i): game.set_setting("difficulty", i)))
+	v.add_child(UI.label("Harder AI pays more: Easy 80%, Medium 100%, Hard 125%, Pro 155%.", 12, UI.MUTED))
+	v.add_child(UI.caps("Display & sound", 12, UI.ACCENT))
+	v.add_child(_choice_row("Quality", ["Low", "Medium", "High"], int(game.setting("quality")), func(i): game.set_setting("quality", i)))
+	v.add_child(_choice_row("Frame rate", ["30", "60", "120"], [30, 60, 120].find(int(game.setting("fps"))), func(i): game.set_setting("fps", [30, 60, 120][i])))
+	v.add_child(_choice_row("Units", ["MPH", "KM/H"], 0 if game.setting("units") == "mph" else 1, func(i): game.set_setting("units", "mph" if i == 0 else "kmh")))
+	v.add_child(_slider_row("Engine volume", 0.0, 1.0, game.setting("engine"), func(x): game.set_setting("engine", x)))
+	v.add_child(_toggle_row("Vibration", "haptics", ""))
+	v.add_child(UI.rule())
+	var ota := get_node_or_null("/root/Ota")
+	var build: int = ota.installed_build() if ota else 1
+	v.add_child(UI.label("APEXLINE %s  ·  build %d" % [GameS.VERSION, build], 13, UI.MUTED))
+	var cred := UI.label("Circuit layouts from bacinger/f1-circuits (MIT). Cars: Lowpoly Vehicle Mega Pack. Props: Kenney Racing Kit (CC0), Quaternius Ultimate Nature (CC0). Sound: Vehicle SFX by heyheythere. Fonts: Barlow Condensed and Inter (OFL).", 12, UI.MUTED)
+	cred.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(cred)
+	v.add_child(UI.button("Reset progress", func():
+		var mv := _modal(460)
+		mv.add_child(UI.heading("Reset everything?", 34))
+		mv.add_child(UI.label("Cars, credits and career progress will be erased.", 16, UI.MUTED))
+		var bh := UI.hbox(10)
+		bh.alignment = BoxContainer.ALIGNMENT_END
+		bh.add_child(UI.button("Cancel", _close_modal, false, 130))
+		bh.add_child(UI.button("Erase", func():
+			var keep: Dictionary = game.save.settings.duplicate()
+			game.save = game.default_save()
+			game.save.settings = keep
+			game.save_game()
+			_close_modal()
+			_refresh_money()
+			_starter_modal(), true, 140))
+		mv.add_child(bh), false, 220, 46))
+
+
+func _toggle_row(name: String, key: String, hint: String) -> Control:
+	var h := UI.hbox(10)
+	var vv := UI.vbox(0)
+	vv.add_child(UI.label(name, 16, UI.TEXT, UI.body(600)))
+	if hint != "":
+		vv.add_child(UI.label(hint, 12, UI.MUTED))
+	h.add_child(vv)
+	h.add_child(UI.spacer(0, 0, true))
+	var b := CheckButton.new()
+	b.button_pressed = bool(game.setting(key))
+	b.toggled.connect(func(on):
+		UI._click()
+		game.set_setting(key, on))
+	h.add_child(b)
+	return h
+
+
+func _slider_row(name: String, lo: float, hi: float, val: float, cb: Callable) -> Control:
+	var h := UI.hbox(10)
+	var l := UI.caps(name, 12)
+	l.custom_minimum_size = Vector2(150, 0)
+	h.add_child(l)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = (hi - lo) / 40.0
+	s.value = val
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.custom_minimum_size = Vector2(240, 32)
+	s.value_changed.connect(cb)
+	h.add_child(s)
+	return h
+
+
+# ------------------------------------------------------------------ first launch
+func _starter_modal() -> void:
+	var choices: Array = game.starter_choices()
+	_close_modal()
+	modal = ColorRect.new()
+	(modal as ColorRect).color = Color(0.02, 0.022, 0.03, 0.82)
+	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(modal)
+	var v := UI.vbox(16)
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.position = Vector2(-500, -250)
+	v.custom_minimum_size = Vector2(1000, 0)
+	modal.add_child(v)
+	v.add_child(UI.caps("Welcome to APEXLINE", 14, UI.ACCENT))
+	v.add_child(UI.heading("Choose your first car", 50))
+	v.add_child(UI.label("Start in the D class. Win races to earn credits, upgrade, and work your way up to GT and prototype racers.", 16, UI.MUTED))
+	var h := UI.hbox(16)
+	v.add_child(h)
+	for id in choices:
+		var b: Dictionary = game.base(id)
+		var p := UI.panel(Vector4(16, 14, 16, 16), Color(0.07, 0.075, 0.09, 0.96))
+		p.custom_minimum_size = Vector2(320, 0)
+		var pv := UI.vbox(6)
+		p.add_child(pv)
+		var tr := TextureRect.new()
+		tr.texture = _thumb(id)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(288, 150)
+		pv.add_child(tr)
+		pv.add_child(UI.caps(_type_name(b.type), 11, UI.ACCENT))
+		pv.add_child(UI.label(b.name, 22, UI.TEXT, UI.display(700)))
+		pv.add_child(UI.label("%d hp  ·  %d kg  ·  %s" % [int(b.power_kw * 1.341), int(b.mass), b.drive], 14, UI.MUTED))
+		var cid: String = id
+		pv.add_child(UI.button("Choose", func():
+			game.give_car(cid)
+			game.save.starter = true
+			game.save_game()
+			_close_modal()
+			get_node("/root/Sfx").ui("car", "keys_jingle_01", -4.0)
+			_go("home"), true, 0, 50))
+		h.add_child(p)
+	UI.fade_in(modal, 0.25)

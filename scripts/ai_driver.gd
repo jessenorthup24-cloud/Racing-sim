@@ -1,0 +1,307 @@
+extends RefCounted
+## Drives a car round the racing line with a per-car speed profile built from that car's grip,
+## power and downforce. Handles traffic: follows, picks a side to overtake, holds its line
+## side by side, defends into braking zones, and recovers from spins.
+
+const G := 9.81
+const AIR := 1.225
+
+var car
+var track
+var name := ""
+var skill := 0.9          # 0.8 .. 1.0, how close to the limit it drives
+var aggression := 0.5     # 0..1, how readily it dives for a gap
+var consistency := 0.9
+var idx := 0
+var s := 0.0
+var lat := 0.0            # current lateral position from the centreline
+var lat_off := 0.0        # wanted offset from the racing line
+var lat_cmd := 0.0
+var profile := PackedFloat32Array()
+var stuck := 0.0
+var flip_t := 0.0
+var reverse_t := 0.0
+var decide_t := 0.0
+var mistake := 0.0
+var mistake_t := 0.0
+var blocked := 0.0
+var rng := RandomNumberGenerator.new()
+var active := false
+var boost := 1.0
+
+
+func setup(c, t, sk: float, agg: float, seed_v: int) -> void:
+	car = c
+	track = t
+	skill = sk
+	aggression = agg
+	rng.seed = seed_v
+	consistency = clampf(0.75 + sk * 0.2 + rng.randf_range(-0.05, 0.05), 0.7, 0.99)
+	car.steer_assist = false
+	car.stability_on = true
+	car.allow_auto_reverse = false
+	car.abs_on = true
+	car.tc_on = true
+	car.auto_gears = true
+	idx = track.nearest(car.global_position)
+	# keep the grid lane at the start and merge onto the line once moving
+	lat_off = track.lateral(car.global_position, idx) - track.line[idx]
+	lat_cmd = lat_off
+	build_profile()
+
+
+## Target speed at every sample along the racing line for this car.
+func build_profile() -> void:
+	var n: int = track.n
+	var sp: Dictionary = car.spec
+	var m: float = sp.mass
+	var mu: float = sp.tire_mu * (0.86 + 0.13 * skill)
+	var cl: float = 0.5 * AIR * sp.cl_a / m
+	var cd: float = 0.5 * AIR * sp.cd_a / m
+	var p: float = sp.power_kw * 1000.0 * 0.85
+	var drive_frac := 1.0
+	if sp.drive == "FWD":
+		drive_frac = sp.weight_front * 0.9
+	elif sp.drive == "RWD":
+		drive_frac = (1.0 - sp.weight_front) * 1.1
+	var r_w := 0.33
+	for k in sp.wheels:
+		r_w = sp.wheels[k][3]
+	var gears: Array = sp.gears
+	var v_gear: float = sp.redline * TAU / 60.0 * r_w / (sp.final_drive * float(gears[gears.size() - 1]))
+	# racing line curvature from the circumradius of three points 6 m apart
+	var kap := PackedFloat32Array()
+	kap.resize(n)
+	var k := 3
+	for i in n:
+		var a: Vector3 = track.line_point(i - k)
+		var b: Vector3 = track.line_point(i)
+		var c: Vector3 = track.line_point(i + k)
+		var ab := Vector2(b.x - a.x, b.z - a.z)
+		var bc := Vector2(c.x - b.x, c.z - b.z)
+		var ac := Vector2(c.x - a.x, c.z - a.z)
+		var area := absf(ab.cross(ac)) * 0.5
+		var den := ab.length() * bc.length() * ac.length()
+		kap[i] = 4.0 * area / den if den > 1e-4 else 0.0
+	var ks := PackedFloat32Array()
+	ks.resize(n)
+	for i in n:
+		var mx := 0.0
+		for j in range(-2, 3):
+			mx = maxf(mx, kap[(i + j + n) % n])
+		ks[i] = mx
+	profile.resize(n)
+	for i in n:
+		var lim := v_gear
+		var den := ks[i] - mu * cl
+		if den > 1e-5:
+			lim = minf(lim, sqrt(mu * G / den))
+		profile[i] = lim
+	var ds: float = track.step
+	for pass_i in 2:
+		var cur := profile[n - 1]
+		for i in n:
+			cur = minf(cur, profile[i])
+			profile[i] = cur
+			var down := cl * cur * cur
+			var f := minf(p / maxf(cur, 2.0) / m, mu * (G + down) * drive_frac) - cd * cur * cur - 0.12
+			cur = sqrt(maxf(0.0, cur * cur + 2.0 * f * ds))
+	var brake_eff := 0.86 + 0.1 * skill
+	for pass_i in 2:
+		var cur := profile[0]
+		for j in n:
+			var i := n - 1 - j
+			cur = minf(cur, profile[i])
+			profile[i] = cur
+			var dec := mu * (G + cl * cur * cur) * brake_eff + cd * cur * cur
+			cur = sqrt(cur * cur + 2.0 * dec * ds)
+
+
+var race_t := 0.0
+
+
+func update(dt: float, cars: Array, race_on: bool) -> void:
+	if race_on:
+		race_t += dt
+	if not race_on:
+		car.in_throttle = 0.0
+		car.in_brake = 1.0
+		car.in_steer = 0.0
+		return
+	var pos: Vector3 = car.global_position
+	idx = track.track_index(pos, idx, 20)
+	s = track.progress(pos, idx)
+	lat = track.lateral(pos, idx)
+	var v: float = car.speed
+	var n: int = track.n
+	# -------- traffic awareness (decisions a few times a second)
+	decide_t -= dt
+	var follow_v := INF
+	if decide_t <= 0.0:
+		decide_t = 0.25
+		_decide(cars)
+	for o in cars:
+		if o == car:
+			continue
+		var ds := _gap(o)
+		var olat: float = track.lateral(o.global_position, track.idx(idx + int(ds / track.step)))
+		var dlat: float = olat - lat
+		if ds > 0.0 and ds < 30.0 and absf(dlat) < 2.3:
+			# car ahead in our path: hold a gap that shrinks with speed difference
+			var ov: float = o.speed
+			var want := ov + (ds - 5.5 - maxf(v, 0.0) * 0.22) * 0.8
+			follow_v = minf(follow_v, maxf(want, 0.0))
+		if absf(ds) < 6.5 and absf(dlat) < 2.9:
+			# alongside: lean away so we do not lean on them
+			var push := (2.9 - absf(dlat)) * (-signf(dlat) if dlat != 0.0 else 1.0)
+			lat_off += push * dt * 2.5
+	lat_off = clampf(lat_off, -4.5, 4.5)
+	# -------- steering: pure pursuit on the (offset) racing line
+	var look := clampf(6.0 + absf(v) * 0.42, 8.0, 40.0)
+	var ti: int = track.idx(idx + int(look / track.step))
+	var half: float = track.half[ti]
+	lat_cmd = move_toward(lat_cmd, lat_off, dt * 2.4)
+	var off := clampf(track.line[ti] + lat_cmd, -half + 1.3, half - 1.3)
+	var tgt: Vector3 = track.pts[ti] + track.right[ti] * off
+	var local: Vector3 = car.global_transform.affine_inverse() * tgt
+	var alpha := atan2(local.x, -local.z)
+	var wb: float = car.wheelbase
+	var delta := atan(2.0 * wb * sin(alpha) / look)
+	var lock := deg_to_rad(car.spec.steer_lock)
+	# never ask for more angle than the front tyres can use at this speed
+	var spd := maxf(absf(v), 4.0)
+	var a_lat: float = car.spec.tire_mu * G * (1.0 + 0.5 * AIR * car.spec.cl_a * spd * spd / (car.mass * G))
+	var peak := deg_to_rad(9.0 if not car.spec.race else 6.5)
+	var lim := clampf(atan(wb * a_lat / (spd * spd)) + peak * 0.85, deg_to_rad(2.5), lock)
+	delta = clampf(delta, -lim, lim)
+	var steer := clampf(delta / lock, -1.0, 1.0)
+	# catch slides: steer into the yaw
+	var vel_local: Vector3 = car.global_transform.basis.inverse() * car.linear_velocity
+	var slip_ang := atan2(vel_local.x, maxf(-vel_local.z, 1.0))
+	if absf(slip_ang) > 0.06 and v > 5.0:
+		steer += clampf(slip_ang * 1.4, -0.5, 0.5)
+	car.in_steer = clampf(steer, -1.0, 1.0)
+	# -------- speed
+	var ahead := int(clampf(v * 0.12, 1.0, 8.0) / track.step) + 1
+	var vt := profile[track.idx(idx + ahead)]
+	vt *= (0.9 + 0.1 * skill) * boost
+	# off the line costs grip
+	vt *= 1.0 - clampf(absf(lat_cmd) - 1.5, 0.0, 4.0) * 0.015
+	if mistake_t > 0.0:
+		mistake_t -= dt
+		vt *= mistake
+	elif rng.randf() < dt * (1.0 - consistency) * 0.25:
+		mistake_t = rng.randf_range(0.6, 1.6)
+		mistake = rng.randf_range(0.82, 0.95) if rng.randf() < 0.7 else rng.randf_range(1.03, 1.07)
+	vt = minf(vt, follow_v)
+	var err := vt - v
+	var thr := 0.0
+	var brk := 0.0
+	if err > 0.0:
+		thr = clampf(0.35 + err * 0.4, 0.0, 1.0)
+	elif err < -0.6:
+		brk = clampf(-err * 0.22, 0.0, 1.0)
+	else:
+		thr = 0.25
+	# sliding: ease off
+	if car.slip_max > 1.6:
+		thr *= 0.5
+	if absf(car.in_steer) > 0.85 and v > 12.0:
+		thr *= 0.75
+	car.in_throttle = thr
+	car.in_brake = brk
+	car.in_handbrake = 0.0
+	_recover(dt, v)
+
+
+func _gap(o) -> float:
+	var oi: int = track.track_index(o.global_position, o.get_meta("track_idx", idx), 30)
+	var os: float = track.progress(o.global_position, oi)
+	var d := os - s
+	if d > track.length * 0.5:
+		d -= track.length
+	elif d < -track.length * 0.5:
+		d += track.length
+	return d
+
+
+func _decide(cars: Array) -> void:
+	# choose a side for the car in front if it is slower; else drift back to the line
+	var best_ds := INF
+	var target = null
+	for o in cars:
+		if o == car:
+			continue
+		var ds := _gap(o)
+		if ds > 0.0 and ds < 40.0 and ds < best_ds:
+			var olat: float = track.lateral(o.global_position, track.idx(idx + int(ds / track.step)))
+			if absf(olat - lat) < 3.2:
+				best_ds = ds
+				target = o
+	if target != null and car.speed > target.speed - 1.5 + (1.0 - aggression) * 3.0:
+		var ti: int = track.idx(idx + int(best_ds / track.step))
+		var half: float = track.half[ti]
+		var olat: float = track.lateral(target.global_position, ti)
+		var line_here: float = track.line[ti]
+		var room_r := half - olat - 1.3
+		var room_l := olat + half - 1.3
+		# prefer the inside of the next bend
+		var c := 0.0
+		for k in range(4, 40, 4):
+			c += track.curv[track.idx(ti + k)]
+		var pref := 1.0 if c > 0.0 else -1.0
+		var side := pref
+		if (pref > 0.0 and room_r < 2.6) or (pref < 0.0 and room_l < 2.6):
+			side = -pref
+		var room := room_r if side > 0.0 else room_l
+		if room >= 2.4:
+			var want := olat + side * 2.9 - line_here
+			lat_off = clampf(want, -half + 1.3 - line_here, half - 1.3 - line_here)
+			blocked = 0.0
+		else:
+			blocked += 0.25
+	else:
+		lat_off = move_toward(lat_off, 0.0, 0.25 * (1.2 + aggression))
+	# defend: if someone is right behind going into a braking zone, cover the inside once
+	for o in cars:
+		if o == car:
+			continue
+		var ds := _gap(o)
+		if ds < 0.0 and ds > -12.0 and rng.randf() < 0.15 * aggression:
+			var c2 := 0.0
+			for k in range(6, 30, 4):
+				c2 += track.curv[track.idx(idx + k)]
+			if absf(c2) > 0.08:
+				lat_off = clampf(lat_off + signf(c2) * 1.2, -3.0, 3.0)
+
+
+func _recover(dt: float, v: float) -> void:
+	var up: Vector3 = car.global_transform.basis.y
+	if up.y < 0.35:
+		flip_t += dt
+	else:
+		flip_t = 0.0
+	if race_t > 6.0 and ((absf(v) < 1.0 and car.in_throttle > 0.3) or (car.force_reverse and stuck > 0.0)):
+		stuck += dt
+	elif v > 3.0:
+		stuck = maxf(0.0, stuck - dt * 2.0)
+	if stuck > 1.6 and stuck < 3.4:
+		# back out of the wall, steering away from it
+		car.force_reverse = true
+		car.in_throttle = 0.7
+		car.in_brake = 0.0
+		car.in_steer = signf(lat) * 0.9
+	else:
+		car.force_reverse = false
+	if stuck > 5.0 or flip_t > 1.5:
+		respawn()
+
+
+func respawn() -> void:
+	var i: int = track.idx(idx - 4)
+	car.reset_to(track.pose(i, track.line[i]))
+	stuck = 0.0
+	flip_t = 0.0
+	car.force_reverse = false
+	lat_off = 0.0
+	lat_cmd = 0.0

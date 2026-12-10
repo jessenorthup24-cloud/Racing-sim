@@ -1,0 +1,213 @@
+extends RefCounted
+## A circuit's centreline samples, road widths, racing line and the queries cars and the AI need.
+
+var id := ""
+var name := ""
+var city := ""
+var inspired := ""
+var theme := ""
+var laps := 3
+var n := 0
+var step := 2.0
+var length := 0.0
+var pts := PackedVector3Array()
+var fwd := PackedVector3Array()
+var right := PackedVector3Array()
+var half := PackedFloat32Array()
+var line := PackedFloat32Array()
+var curv := PackedFloat32Array()
+var wall_l := PackedFloat32Array()   # wall distance from centre, left side
+var wall_r := PackedFloat32Array()
+var curbs: Array = []
+var tunnels: Array = []
+var water = null
+var bounds := Rect2()
+# spatial hash of samples for nearest queries
+var _cell := 24.0
+var _grid := {}
+
+
+static func load_track(track_id: String):
+	var t = load("res://scripts/track_data.gd").new()
+	t._load(track_id)
+	return t
+
+
+func _load(track_id: String) -> void:
+	var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s.json" % track_id))
+	id = d.id
+	name = d.name
+	city = d.city
+	inspired = d.inspired
+	theme = d.theme
+	laps = int(d.laps)
+	step = d.step
+	n = int(d.count)
+	length = n * step
+	var p: Array = d.pts
+	pts.resize(n)
+	for i in n:
+		pts[i] = Vector3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2])
+	half = PackedFloat32Array(d.half)
+	line = PackedFloat32Array(d.line)
+	curv = PackedFloat32Array(d.curv)
+	curbs = d.curbs
+	tunnels = d.tunnels
+	water = d.water
+	var b: Array = d.bounds
+	bounds = Rect2(b[0], b[1], b[2] - b[0], b[3] - b[1])
+	fwd.resize(n)
+	right.resize(n)
+	for i in n:
+		var f := (pts[(i + 1) % n] - pts[(i - 1 + n) % n]).normalized()
+		fwd[i] = f
+		right[i] = f.cross(Vector3.UP).normalized()
+	# runoff: wider on the outside of bends, tight on the inside, like a street circuit
+	var out_l := PackedFloat32Array()
+	var out_r := PackedFloat32Array()
+	out_l.resize(n)
+	out_r.resize(n)
+	for i in n:
+		var c := curv[i]
+		var base := 1.6
+		var extra := clampf(absf(c) * 260.0, 0.0, 6.5)
+		# curv > 0: turning right, so the left side is the outside
+		out_l[i] = base + (extra if c > 0.0 else 0.0)
+		out_r[i] = base + (extra if c < 0.0 else 0.0)
+	# carry the escape area past the corner exit
+	for pass_i in 2:
+		for i in n:
+			out_l[i] = maxf(out_l[i], out_l[(i - 1 + n) % n] - 0.06)
+			out_r[i] = maxf(out_r[i], out_r[(i - 1 + n) % n] - 0.06)
+	wall_l.resize(n)
+	wall_r.resize(n)
+	for i in n:
+		var a := 0.0
+		var bb := 0.0
+		for k in range(-6, 7):
+			a += out_l[(i + k + n) % n]
+			bb += out_r[(i + k + n) % n]
+		wall_l[i] = half[i] + a / 13.0
+		wall_r[i] = half[i] + bb / 13.0
+	_build_grid()
+
+
+func _build_grid() -> void:
+	_grid.clear()
+	for i in n:
+		var k := _key(pts[i])
+		if not _grid.has(k):
+			_grid[k] = PackedInt32Array()
+		_grid[k].append(i)
+
+
+func _key(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / _cell), floori(p.z / _cell))
+
+
+## Nearest centreline sample to p (global search via the spatial hash).
+func nearest(p: Vector3, radius_cells: int = 3) -> int:
+	var k := _key(p)
+	var best := -1
+	var bd := INF
+	for r in range(0, radius_cells + 1):
+		for dx in range(-r, r + 1):
+			for dz in range(-r, r + 1):
+				if maxi(absi(dx), absi(dz)) != r:
+					continue
+				var kk := Vector2i(k.x + dx, k.y + dz)
+				if _grid.has(kk):
+					for i in _grid[kk]:
+						var d := Vector2(pts[i].x - p.x, pts[i].z - p.z).length_squared()
+						if d < bd:
+							bd = d
+							best = i
+		if best >= 0 and r >= 1:
+			break
+	if best < 0:
+		best = nearest_scan(p)
+	return best
+
+
+func nearest_scan(p: Vector3) -> int:
+	var best := 0
+	var bd := INF
+	for i in n:
+		var d := pts[i].distance_squared_to(p)
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+
+## Nearest sample searching forward/back from a hint (cheap, for cars that move along the track).
+func track_index(p: Vector3, hint: int, window: int = 25) -> int:
+	var best := hint
+	var bd := INF
+	for k in range(-window, window + 1):
+		var i := (hint + k + n) % n
+		var d := Vector2(pts[i].x - p.x, pts[i].z - p.z).length_squared()
+		if d < bd:
+			bd = d
+			best = i
+	return best
+
+
+## Distance along the lap (metres) of point p near sample i, with sub-sample precision.
+func progress(p: Vector3, i: int) -> float:
+	var along := (p - pts[i]).dot(fwd[i])
+	return fposmod(i * step + along, length)
+
+
+func lateral(p: Vector3, i: int) -> float:
+	return (p - pts[i]).dot(right[i])
+
+
+func idx(i: int) -> int:
+	return (i % n + n) % n
+
+
+func at_dist(s: float) -> int:
+	return idx(int(floor(s / step)))
+
+
+func center_at(s: float) -> Vector3:
+	var f := fposmod(s, length) / step
+	var i := int(floor(f))
+	return pts[idx(i)].lerp(pts[idx(i + 1)], f - i)
+
+
+func line_point(i: int, extra: float = 0.0) -> Vector3:
+	i = idx(i)
+	return pts[i] + right[i] * (line[i] + extra)
+
+
+func line_at(s: float, extra: float = 0.0) -> Vector3:
+	var f := fposmod(s, length) / step
+	var i := int(floor(f))
+	var t := f - i
+	return line_point(i, extra).lerp(line_point(i + 1, extra), t)
+
+
+## Transform for a car placed at sample i with a lateral offset, facing along the track.
+func pose(i: int, lat: float, lift: float = 0.4) -> Transform3D:
+	i = idx(i)
+	var f := fwd[i]
+	var r := right[i]
+	var up := r.cross(f).normalized()
+	var b := Basis(r, up, -f)
+	return Transform3D(b, pts[i] + r * lat + up * lift)
+
+
+## Grid slot k (0 = pole): staggered two-by-two behind the start line.
+func grid_pose(k: int) -> Transform3D:
+	var back := 12.0 + k * 8.5
+	var i := idx(-int(round(back / step)))
+	var side := -1.0 if k % 2 == 0 else 1.0
+	var lat := side * minf(3.2, half[i] - 2.0)
+	return pose(i, lat)
+
+
+## Max cornering curvature magnitude around sample i (for AI and speed profile).
+func curv_at(i: int) -> float:
+	return curv[idx(i)]

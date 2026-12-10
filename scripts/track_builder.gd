@@ -1,0 +1,1148 @@
+extends Node3D
+## Builds a whole street circuit at runtime from its track data: road, curbs, runoff, walls with
+## catch fencing, city blocks, trees, lamps, grandstands, start gantry, water, sky and lighting.
+
+const Shaders = preload("res://scripts/shaders.gd")
+
+const THEMES := {
+	"riviera": {
+		"sun": Vector2(52, 140), "sun_col": Color(1.0, 0.95, 0.86), "sun_e": 1.3, "night": false,
+		"sky_top": Color(0.16, 0.42, 0.82), "sky_hor": Color(0.74, 0.86, 0.96), "sky_bot": Color(0.4, 0.45, 0.5), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.62, "fog": Color(0.75, 0.84, 0.93), "fog_d": 0.0011, "exposure": 1.0,
+		"ground_a": Color(0.55, 0.52, 0.47), "ground_b": Color(0.45, 0.43, 0.4), "urban": 1.0,
+		"bld": [Color(0.93, 0.86, 0.72), Color(0.95, 0.78, 0.62), Color(0.98, 0.93, 0.8), Color(0.86, 0.62, 0.48), Color(0.93, 0.89, 0.85), Color(0.98, 0.84, 0.55)],
+		"bld_h": Vector2(9, 27), "style": Vector2(0.0, 0.3), "tower": 0.06, "tower_h": Vector2(40, 75), "roofs": true, "roof_col": Color(0.66, 0.32, 0.2),
+		"trees": ["PalmTree_1", "PalmTree_3", "PalmTree_4", "CommonTree_2"], "tree_gap": 20.0, "tree_s": 2.6,
+		"band1": Color(0.08, 0.2, 0.6), "band2": Color(0.96, 0.96, 0.96), "rows": 3, "lamp": true, "neon": 0.0, "park": 0.1,
+	},
+	"marina": {
+		"sun": Vector2(38, 60), "sun_col": Color(0.6, 0.68, 0.95), "sun_e": 0.42, "night": true,
+		"sky_top": Color(0.01, 0.02, 0.06), "sky_hor": Color(0.1, 0.1, 0.2), "sky_bot": Color(0.05, 0.05, 0.08), "stars": 0.8, "glow": Color(0.35, 0.22, 0.18),
+		"amb": 1.25, "amb_col": Color(0.42, 0.45, 0.58), "fog": Color(0.12, 0.12, 0.2), "fog_d": 0.0016, "exposure": 1.15,
+		"ground_a": Color(0.32, 0.32, 0.33), "ground_b": Color(0.26, 0.27, 0.28), "urban": 1.0,
+		"bld": [Color(0.55, 0.6, 0.66), Color(0.38, 0.42, 0.48), Color(0.7, 0.72, 0.75), Color(0.3, 0.33, 0.38), Color(0.8, 0.78, 0.74)],
+		"bld_h": Vector2(18, 70), "style": Vector2(0.4, 1.0), "tower": 0.3, "tower_h": Vector2(90, 180), "roofs": false,
+		"trees": ["CommonTree_1", "CommonTree_3", "PalmTree_3"], "tree_gap": 24.0, "tree_s": 2.6,
+		"band1": Color(0.75, 0.08, 0.12), "band2": Color(0.96, 0.96, 0.96), "rows": 3, "lamp": true, "neon": 0.15, "park": 0.1, "flood": true,
+	},
+	"oldcity": {
+		"sun": Vector2(11, 255), "sun_col": Color(1.0, 0.68, 0.4), "sun_e": 1.35, "night": false,
+		"sky_top": Color(0.2, 0.32, 0.6), "sky_hor": Color(0.98, 0.7, 0.45), "sky_bot": Color(0.45, 0.35, 0.3), "stars": 0.0, "glow": Color(0.25, 0.1, 0.0),
+		"amb": 0.5, "fog": Color(0.95, 0.72, 0.52), "fog_d": 0.0013, "exposure": 1.0,
+		"ground_a": Color(0.62, 0.55, 0.43), "ground_b": Color(0.52, 0.46, 0.36), "urban": 1.0,
+		"bld": [Color(0.86, 0.75, 0.56), Color(0.8, 0.68, 0.5), Color(0.9, 0.82, 0.66), Color(0.74, 0.62, 0.46), Color(0.94, 0.9, 0.8)],
+		"bld_h": Vector2(8, 22), "style": Vector2(0.0, 0.45), "tower": 0.05, "tower_h": Vector2(40, 70), "roofs": false,
+		"trees": ["CommonTree_3", "CommonTree_5", "PalmTree_4"], "tree_gap": 30.0, "tree_s": 2.6,
+		"band1": Color(0.05, 0.45, 0.3), "band2": Color(0.96, 0.96, 0.96), "rows": 2, "lamp": true, "neon": 0.0, "park": 0.05,
+	},
+	"neon": {
+		"sun": Vector2(42, 200), "sun_col": Color(0.65, 0.6, 0.95), "sun_e": 0.38, "night": true,
+		"sky_top": Color(0.02, 0.01, 0.06), "sky_hor": Color(0.25, 0.08, 0.3), "sky_bot": Color(0.06, 0.04, 0.08), "stars": 0.5, "glow": Color(0.5, 0.12, 0.45),
+		"amb": 1.3, "amb_col": Color(0.5, 0.42, 0.62), "fog": Color(0.2, 0.08, 0.25), "fog_d": 0.0014, "exposure": 1.15,
+		"ground_a": Color(0.6, 0.5, 0.4), "ground_b": Color(0.5, 0.42, 0.33), "urban": 0.5,
+		"bld": [Color(0.85, 0.82, 0.75), Color(0.62, 0.55, 0.5), Color(0.92, 0.85, 0.65), Color(0.4, 0.38, 0.42), Color(0.75, 0.7, 0.8)],
+		"bld_h": Vector2(14, 60), "style": Vector2(0.35, 1.0), "tower": 0.35, "tower_h": Vector2(80, 160), "roofs": false,
+		"trees": ["PalmTree_1", "PalmTree_3"], "tree_gap": 16.0, "tree_s": 2.9,
+		"band1": Color(0.55, 0.05, 0.6), "band2": Color(0.98, 0.85, 0.2), "rows": 2, "lamp": true, "neon": 1.0, "park": 0.0, "flood": true, "lot": Vector2(26, 70),
+	},
+	"corniche": {
+		"sun": Vector2(4, 285), "sun_col": Color(1.0, 0.55, 0.45), "sun_e": 0.9, "night": false, "dusk": true,
+		"sky_top": Color(0.12, 0.14, 0.38), "sky_hor": Color(0.95, 0.52, 0.42), "sky_bot": Color(0.3, 0.22, 0.25), "stars": 0.1, "glow": Color(0.35, 0.12, 0.08),
+		"amb": 0.75, "fog": Color(0.75, 0.48, 0.45), "fog_d": 0.0012, "exposure": 1.1,
+		"ground_a": Color(0.76, 0.66, 0.5), "ground_b": Color(0.68, 0.58, 0.43), "urban": 0.0,
+		"bld": [Color(0.95, 0.94, 0.9), Color(0.88, 0.84, 0.76), Color(0.82, 0.76, 0.66), Color(0.6, 0.66, 0.7)],
+		"bld_h": Vector2(8, 34), "style": Vector2(0.2, 0.8), "tower": 0.12, "tower_h": Vector2(60, 120), "roofs": false,
+		"trees": ["PalmTree_1", "PalmTree_3", "PalmTree_4"], "tree_gap": 14.0, "tree_s": 2.8,
+		"band1": Color(0.05, 0.4, 0.25), "band2": Color(0.96, 0.96, 0.96), "rows": 1, "lamp": true, "neon": 0.0, "park": 0.25, "sparse": 0.45,
+	},
+	"lakeside": {
+		"sun": Vector2(58, 30), "sun_col": Color(1.0, 0.97, 0.92), "sun_e": 1.25, "night": false,
+		"sky_top": Color(0.2, 0.46, 0.85), "sky_hor": Color(0.78, 0.88, 0.97), "sky_bot": Color(0.4, 0.45, 0.4), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.6, "fog": Color(0.78, 0.86, 0.94), "fog_d": 0.001, "exposure": 1.0,
+		"ground_a": Color(0.36, 0.52, 0.22), "ground_b": Color(0.27, 0.42, 0.17), "urban": 0.0,
+		"bld": [Color(0.9, 0.88, 0.84), Color(0.7, 0.72, 0.75), Color(0.85, 0.8, 0.7)],
+		"bld_h": Vector2(6, 12), "style": Vector2(0.3, 0.6), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": false,
+		"trees": ["CommonTree_1", "CommonTree_2", "CommonTree_4", "BirchTree_1", "Willow_1", "PineTree_2"], "tree_gap": 9.0, "tree_s": 3.0,
+		"band1": Color(0.1, 0.3, 0.7), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 1.0, "skyline": true,
+	},
+}
+
+var track
+var theme: Dictionary
+var quality := 2
+var night := false
+var rng := RandomNumberGenerator.new()
+var mats := {}
+var env: Environment
+var sun: DirectionalLight3D
+var start_lamps: Array = []
+var _props := {}
+var _road_body: StaticBody3D
+var _curb_body: StaticBody3D
+var _wall_body: StaticBody3D
+var _mm_groups := {}  # key -> [mesh, transforms, customs, shadows]
+const CHUNK := 64
+
+
+func build(t, q: int = 2) -> void:
+	track = t
+	quality = q
+	theme = THEMES.get(track.theme, THEMES.riviera)
+	night = theme.night
+	rng.seed = hash(track.id)
+	_materials()
+	_environment()
+	_road_body = _static_body(0)
+	_curb_body = _static_body(1)
+	_wall_body = _static_body(0)
+	_road()
+	_curbs()
+	_walls()
+	_ground()
+	_start_area()
+	_tunnels()
+	_buildings()
+	_trees_and_lamps()
+	_landmarks()
+	_flush_multimeshes()
+
+
+# ------------------------------------------------------------------ materials & environment
+func _shader_mat(code: String, params: Dictionary = {}) -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = code
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	for k in params:
+		m.set_shader_parameter(k, params[k])
+	return m
+
+
+func _materials() -> void:
+	var nf := 1.0 if night else 0.0
+	mats.road = _shader_mat(Shaders.ROAD, {"base_col": Color(0.17, 0.175, 0.18) if not night else Color(0.2, 0.2, 0.21)})
+	mats.runoff = _shader_mat(Shaders.ROAD, {"base_col": Color(0.24, 0.24, 0.24), "line_col": Color(0.24, 0.24, 0.24)})
+	mats.curb = _shader_mat(Shaders.CURB)
+	mats.sidewalk = _shader_mat(Shaders.SIDEWALK, {"col": Color(0.62, 0.6, 0.57)})
+	mats.wall = _shader_mat(Shaders.WALL, {"band1": theme.band1, "band2": theme.band2, "night": nf})
+	mats.tecpro = _shader_mat(Shaders.WALL, {"tecpro": 1.0, "night": nf})
+	mats.fence = _shader_mat(Shaders.FENCE)
+	mats.ground = _shader_mat(Shaders.GROUND, {"col_a": theme.ground_a, "col_b": theme.ground_b, "urban": theme.urban})
+	mats.building = _shader_mat(Shaders.BUILDING, {"night": 1.0 if night else (0.35 if theme.get("dusk", false) else 0.0), "neon": theme.neon})
+	mats.roof = _shader_mat(Shaders.ROOF, {"col": theme.get("roof_col", Color(0.5, 0.3, 0.2))})
+	mats.water = _shader_mat(Shaders.WATER, {"night": nf})
+	mats.glow = _shader_mat(Shaders.LIGHTSTRIP, {"col": Color(1.0, 0.88, 0.66), "energy": 4.0 if night else 1.2})
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.12, 0.13, 0.15)
+	dark.roughness = 0.6
+	dark.metallic = 0.4
+	mats.dark = dark
+	var retain := StandardMaterial3D.new()
+	retain.albedo_color = Color(0.62, 0.6, 0.56)
+	retain.roughness = 0.95
+	retain.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mats.retain = retain
+	var white := StandardMaterial3D.new()
+	white.albedo_color = Color(0.92, 0.92, 0.9)
+	white.roughness = 0.7
+	mats.white = white
+	var check := _shader_mat("""shader_type spatial;
+void fragment(){ vec2 g = floor(UV * vec2(40.0, 2.0)); float c = mod(g.x + g.y, 2.0); ALBEDO = vec3(mix(0.05, 0.92, c)); ROUGHNESS = 0.7; }""")
+	mats.check = check
+
+
+func _environment() -> void:
+	env = Environment.new()
+	var sky := Sky.new()
+	sky.sky_material = _shader_mat(Shaders.SKY, {"top": theme.sky_top, "horizon": theme.sky_hor, "bottom": theme.sky_bot,
+		"sun_col": theme.sun_col, "stars": theme.stars, "glow": theme.glow, "sun_size": 0.012 if night else 0.02})
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	if theme.has("amb_col"):
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = theme.amb_col
+	else:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = theme.amb
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = theme.exposure
+	env.tonemap_white = 6.0
+	env.glow_enabled = quality >= 1
+	env.glow_intensity = 0.7 if night else 0.35
+	env.glow_bloom = 0.05 if night else 0.02
+	env.glow_hdr_threshold = 1.1
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT if not night else Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_light_color = theme.fog
+	env.fog_density = theme.fog_d
+	env.fog_sky_affect = 0.25
+	env.fog_aerial_perspective = 0.35
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.12
+	env.adjustment_contrast = 1.06
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+	sun = DirectionalLight3D.new()
+	var s: Vector2 = theme.sun
+	sun.rotation_degrees = Vector3(-s.x, s.y, 0)
+	sun.light_color = theme.sun_col
+	sun.light_energy = theme.sun_e
+	sun.shadow_enabled = quality >= 1
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 110.0 if quality >= 2 else 70.0
+	sun.directional_shadow_split_1 = 0.25
+	sun.shadow_blur = 1.2
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.2
+	sun.light_angular_distance = 0.5
+	add_child(sun)
+
+
+func _static_body(surface: int) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	b.collision_layer = 1
+	b.collision_mask = 0
+	b.set_meta("surface", surface)
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.35 if surface != 0 else 0.6
+	pm.bounce = 0.1
+	b.physics_material_override = pm
+	add_child(b)
+	return b
+
+
+func _add_mesh(arrays: Array, mat: Material, shadows: bool = false, body: StaticBody3D = null) -> MeshInstance3D:
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	am.surface_set_material(0, mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = am
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	if body:
+		var cs := CollisionShape3D.new()
+		var sh := ConcavePolygonShape3D.new()
+		var faces := PackedVector3Array()
+		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		faces.resize(idx.size())
+		for k in idx.size():
+			faces[k] = v[idx[k]]
+		sh.set_faces(faces)
+		sh.backface_collision = true
+		cs.shape = sh
+		body.add_child(cs)
+	return mi
+
+
+## Ribbon between two rows of points. rows: Array of PackedVector3Array (same length), uvs per row.
+func _ribbon(rows: Array, u: PackedFloat32Array, vcoord: PackedFloat32Array, uv2: PackedVector2Array = PackedVector2Array(), flip: bool = false) -> Array:
+	var nr := rows.size()
+	var nc: int = rows[0].size()
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var uv2s := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for c in nc:
+		for r in nr:
+			verts.append(rows[r][c])
+			uvs.append(Vector2(u[r], vcoord[c]))
+			if not uv2.is_empty():
+				uv2s.append(uv2[c])
+	# normals from neighbours
+	norms.resize(verts.size())
+	for c in nc:
+		for r in nr:
+			var p: Vector3 = rows[r][c]
+			var a: Vector3 = rows[mini(r + 1, nr - 1)][c] - rows[maxi(r - 1, 0)][c]
+			var b: Vector3 = rows[r][mini(c + 1, nc - 1)] - rows[r][maxi(c - 1, 0)]
+			var nn := a.cross(b).normalized()
+			if flip:
+				nn = -nn
+			norms[c * nr + r] = nn if nn.length() > 0.5 else Vector3.UP
+	for c in nc - 1:
+		for r in nr - 1:
+			var i0 := c * nr + r
+			var i1 := i0 + 1
+			var i2 := i0 + nr
+			var i3 := i2 + 1
+			if flip:
+				idx.append_array([i0, i1, i2, i1, i3, i2])
+			else:
+				idx.append_array([i0, i2, i1, i1, i2, i3])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	if not uv2s.is_empty():
+		arr[Mesh.ARRAY_TEX_UV2] = uv2s
+	arr[Mesh.ARRAY_INDEX] = idx
+	return arr
+
+
+## Basis with its own axes scaled (columns), unlike Basis.scaled which scales world axes.
+static func _sb(b: Basis, sc: Vector3) -> Basis:
+	return Basis(b.x * sc.x, b.y * sc.y, b.z * sc.z)
+
+
+func _up(i: int) -> Vector3:
+	return track.right[track.idx(i)].cross(track.fwd[track.idx(i)]).normalized()
+
+
+# ------------------------------------------------------------------ road, runoff, curbs
+func _road() -> void:
+	var n: int = track.n
+	var c0 := 0
+	while c0 < n:
+		var c1 := mini(c0 + CHUNK, n)
+		var cnt := c1 - c0 + 1
+		var L := PackedVector3Array()
+		var R := PackedVector3Array()
+		var OL := PackedVector3Array()
+		var OR_ := PackedVector3Array()
+		var v := PackedFloat32Array()
+		var uv2 := PackedVector2Array()
+		for k in cnt:
+			var i: int = track.idx(c0 + k)
+			var p: Vector3 = track.pts[i]
+			var r: Vector3 = track.right[i]
+			var h: float = track.half[i]
+			L.append(p - r * h)
+			R.append(p + r * h)
+			OL.append(p - r * track.wall_l[i] + Vector3(0, -0.01, 0))
+			OR_.append(p + r * track.wall_r[i] + Vector3(0, -0.01, 0))
+			v.append((c0 + k) * track.step)
+			uv2.append(Vector2((h + track.line[i]) / (2.0 * h), 2.0 * h))
+		_add_mesh(_ribbon([L, R], PackedFloat32Array([0.0, 1.0]), v, uv2), mats.road, false, _road_body)
+		_add_mesh(_ribbon([OL, L], PackedFloat32Array([0.0, 1.0]), v), mats.runoff, false, _road_body)
+		_add_mesh(_ribbon([R, OR_], PackedFloat32Array([0.0, 1.0]), v), mats.runoff, false, _road_body)
+		c0 = c1
+
+
+func _curbs() -> void:
+	for cb in track.curbs:
+		var a: int = cb[0]
+		var cnt: int = cb[1]
+		var side: float = cb[2]
+		var rows := [PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+		var v := PackedFloat32Array()
+		for k in cnt + 1:
+			var i: int = track.idx(a + k)
+			var p: Vector3 = track.pts[i]
+			var r: Vector3 = track.right[i] * side
+			var h: float = track.half[i]
+			var ramp := clampf(minf(k, cnt - k) / 3.0, 0.0, 1.0)
+			rows[0].append(p + r * (h - 0.35) + Vector3(0, 0.004, 0))
+			rows[1].append(p + r * (h + 0.35) + Vector3(0, 0.035 * ramp + 0.004, 0))
+			rows[2].append(p + r * (h + 1.25) + Vector3(0, 0.02 * ramp + 0.004, 0))
+			v.append((a + k) * track.step)
+		var rr := rows if side > 0 else [rows[2], rows[1], rows[0]]
+		_add_mesh(_ribbon(rr, PackedFloat32Array([0.0, 0.5, 1.0]), v), mats.curb, false, _curb_body)
+
+
+# ------------------------------------------------------------------ walls
+func _walls() -> void:
+	var n: int = track.n
+	for side in [-1.0, 1.0]:
+		var c0 := 0
+		while c0 < n:
+			var c1 := mini(c0 + CHUNK, n)
+			var cnt := c1 - c0 + 1
+			var bot := PackedVector3Array()
+			var top := PackedVector3Array()
+			var cap := PackedVector3Array()
+			var ftop := PackedVector3Array()
+			var back := PackedVector3Array()
+			var sw_in := PackedVector3Array()
+			var sw_out := PackedVector3Array()
+			var foot := PackedVector3Array()
+			var sw_foot := PackedVector3Array()
+			var drop := 0.0
+			var v := PackedFloat32Array()
+			var tec := 0.0
+			for k in cnt:
+				var i: int = track.idx(c0 + k)
+				var p: Vector3 = track.pts[i]
+				var r: Vector3 = track.right[i] * side
+				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				var c: float = track.curv[i] * side  # < 0: this side is the outside of the bend
+				if -c > 1.0 / 70.0:
+					tec += 1.0
+				bot.append(p + r * w + Vector3(0, -0.05, 0))
+				top.append(p + r * (w + 0.12) + Vector3(0, 1.05, 0))
+				cap.append(p + r * (w + 0.45) + Vector3(0, 1.05, 0))
+				ftop.append(p + r * (w + 0.3) + Vector3(0, 3.6, 0))
+				back.append(p + r * (w + 0.55) + Vector3(0, -0.05, 0))
+				sw_in.append(p + r * (w + 0.5) + Vector3(0, 0.12, 0))
+				sw_out.append(p + r * (w + 5.0) + Vector3(0, 0.12, 0))
+				var gw := ground_h(p + r * w)
+				var gs := ground_h(p + r * (w + 5.0))
+				foot.append(Vector3(bot[k].x, minf(bot[k].y, gw - 0.4), bot[k].z))
+				sw_foot.append(Vector3(sw_out[k].x, minf(sw_out[k].y, gs - 0.4), sw_out[k].z))
+				drop = maxf(drop, bot[k].y - gw)
+				v.append((c0 + k) * track.step)
+			var mat: Material = mats.tecpro if tec > cnt * 0.4 else mats.wall
+			var flip = side < 0
+			_add_mesh(_ribbon([bot, top, cap, back], PackedFloat32Array([0.0, 1.0, 1.0, 0.0]), v, PackedVector2Array(), flip), mat, true)
+			var cap_mid := PackedVector3Array()
+			for k in cnt:
+				cap_mid.append((top[k] + cap[k]) * 0.5)
+			_add_mesh(_ribbon([cap_mid, ftop], PackedFloat32Array([0.0, 1.0]), v, PackedVector2Array(), flip), mats.fence, false)
+			_add_mesh(_ribbon([sw_in, sw_out], PackedFloat32Array([0.0, 1.0]), v, PackedVector2Array(), flip), mats.sidewalk, false)
+			if drop > 0.3:
+				# retaining walls where the road runs above the surrounding ground
+				_add_mesh(_ribbon([foot, bot], PackedFloat32Array([0.0, 1.0]), v, PackedVector2Array(), flip), mats.retain, true)
+				_add_mesh(_ribbon([sw_foot, sw_out], PackedFloat32Array([0.0, 1.0]), v, PackedVector2Array(), not flip), mats.retain, true)
+			# collision: a tall vertical sheet on the barrier line
+			var cb := PackedVector3Array()
+			var ct := PackedVector3Array()
+			for k in cnt:
+				cb.append(bot[k] + Vector3(0, -0.6, 0))
+				ct.append(bot[k] + Vector3(0, 2.4, 0))
+			var arr := _ribbon([cb, ct], PackedFloat32Array([0.0, 1.0]), v)
+			var cs := CollisionShape3D.new()
+			var sh := ConcavePolygonShape3D.new()
+			var faces := PackedVector3Array()
+			var vv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			for q in arr[Mesh.ARRAY_INDEX]:
+				faces.append(vv[q])
+			sh.set_faces(faces)
+			sh.backface_collision = true
+			cs.shape = sh
+			_wall_body.add_child(cs)
+			c0 = c1
+
+
+# ------------------------------------------------------------------ ground & water
+func _ground() -> void:
+	var g: Dictionary = track_json_ground()
+	var w: int = g.w
+	var h: int = g.h
+	var res: float = g.res
+	var x0: float = g.x0
+	var z0: float = g.z0
+	var data: Array = g.data
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var idx := PackedInt32Array()
+	verts.resize(w * h)
+	norms.resize(w * h)
+	for j in h:
+		for i in w:
+			verts[j * w + i] = Vector3(x0 + i * res, data[j * w + i], z0 + j * res)
+	for j in h:
+		for i in w:
+			var hl: float = data[j * w + maxi(i - 1, 0)]
+			var hr: float = data[j * w + mini(i + 1, w - 1)]
+			var hd: float = data[maxi(j - 1, 0) * w + i]
+			var hu: float = data[mini(j + 1, h - 1) * w + i]
+			norms[j * w + i] = Vector3(hl - hr, 2.0 * res, hd - hu).normalized()
+	for j in h - 1:
+		for i in w - 1:
+			var a := j * w + i
+			idx.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mi := _add_mesh(arr, mats.ground, false)
+	mi.name = "Ground"
+	# safety collider below everything (if a car ever clears a wall)
+	var body := _static_body(2)
+	var cs := CollisionShape3D.new()
+	var hm := HeightMapShape3D.new()
+	hm.map_width = w
+	hm.map_depth = h
+	var fd := PackedFloat32Array(data)
+	hm.map_data = fd
+	cs.shape = hm
+	cs.position = Vector3(x0 + (w - 1) * res * 0.5, 0, z0 + (h - 1) * res * 0.5)
+	cs.scale = Vector3(res, 1, res)
+	body.add_child(cs)
+	if track.water != null:
+		var wm := MeshInstance3D.new()
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(w * res + 2000, h * res + 2000)
+		pm.subdivide_depth = 0
+		pm.subdivide_width = 0
+		wm.mesh = pm
+		wm.material_override = mats.water
+		wm.position = Vector3(x0 + w * res * 0.5, -0.7, z0 + h * res * 0.5)
+		wm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(wm)
+
+
+var _ground_cache := {}
+func track_json_ground() -> Dictionary:
+	if _ground_cache.is_empty():
+		var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s.json" % track.id))
+		_ground_cache = d.ground
+	return _ground_cache
+
+
+func ground_h(p: Vector3) -> float:
+	var g := track_json_ground()
+	var fx: float = (p.x - g.x0) / g.res
+	var fz: float = (p.z - g.z0) / g.res
+	var i := clampi(int(fx), 0, g.w - 2)
+	var j := clampi(int(fz), 0, g.h - 2)
+	var tx := clampf(fx - i, 0.0, 1.0)
+	var tz := clampf(fz - j, 0.0, 1.0)
+	var d: Array = g.data
+	var w: int = g.w
+	var a: float = lerpf(d[j * w + i], d[j * w + i + 1], tx)
+	var b: float = lerpf(d[(j + 1) * w + i], d[(j + 1) * w + i + 1], tx)
+	return lerpf(a, b, tz)
+
+
+func is_water(p: Vector3) -> bool:
+	return track.water != null and ground_h(p) < -1.0
+
+
+# ------------------------------------------------------------------ props
+func _prop(name: String) -> Dictionary:
+	if _props.has(name):
+		return _props[name]
+	var path := "res://assets/props/kenney/%s.glb" % name
+	if not ResourceLoader.exists(path):
+		path = "res://assets/props/nature/%s.fbx" % name
+	var scn: PackedScene = load(path)
+	var inst := scn.instantiate()
+	var mi: MeshInstance3D = _find_mesh(inst)
+	var info := {}
+	if mi:
+		var aabb := mi.get_aabb()
+		info = {"mesh": mi.mesh, "aabb": aabb, "base": Vector3(aabb.position.x + aabb.size.x * 0.5, aabb.position.y, aabb.position.z + aabb.size.z * 0.5), "xf": mi.transform}
+	inst.free()
+	_props[name] = info
+	return info
+
+
+func _find_mesh(n: Node) -> MeshInstance3D:
+	if n is MeshInstance3D:
+		return n
+	for c in n.get_children():
+		var m := _find_mesh(c)
+		if m:
+			return m
+	return null
+
+
+## Queue an instance of prop `name` standing at `pos`, facing `facing` (the prop's +Z), scaled by s.
+func place(name: String, pos: Vector3, facing: Vector3, s: float, shadows: bool = true) -> void:
+	var info := _prop(name)
+	if info.is_empty():
+		return
+	var z := Vector3(facing.x, 0, facing.z).normalized()
+	if z.length() < 0.5:
+		z = Vector3.FORWARD
+	var x := Vector3.UP.cross(z).normalized()
+	var b := _sb(Basis(x, Vector3.UP, z), Vector3(s, s, s))
+	var mxf: Transform3D = info.xf
+	var off: Vector3 = mxf.basis * info.base
+	var xf := Transform3D(b, pos) * Transform3D(mxf.basis, -off)
+	_queue(name, info.mesh, xf, Color(0, 0, 0, 0), shadows)
+
+
+func _queue(key: String, mesh: Mesh, xf: Transform3D, custom: Color, shadows: bool, mat: Material = null) -> void:
+	var cell := Vector2i(floori(xf.origin.x / 300.0), floori(xf.origin.z / 300.0))
+	var k := "%s|%d|%d" % [key, cell.x, cell.y]
+	if not _mm_groups.has(k):
+		_mm_groups[k] = {"mesh": mesh, "xf": [], "c": [], "shadows": shadows, "mat": mat}
+	_mm_groups[k].xf.append(xf)
+	_mm_groups[k].c.append(custom)
+
+
+func _flush_multimeshes() -> void:
+	for k in _mm_groups:
+		var g: Dictionary = _mm_groups[k]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = g.mesh
+		mm.instance_count = g.xf.size()
+		for i in g.xf.size():
+			mm.set_instance_transform(i, g.xf[i])
+			mm.set_instance_custom_data(i, g.c[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		if g.mat:
+			mmi.material_override = g.mat
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (g.shadows and quality >= 2) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.visibility_range_end = 1400.0
+		add_child(mmi)
+	_mm_groups.clear()
+
+
+var _box_mesh: ArrayMesh
+func box_mesh() -> ArrayMesh:
+	if _box_mesh:
+		return _box_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var faces := [
+		[Vector3(0, 0, 1), [Vector3(-0.5, 0, 0.5), Vector3(0.5, 0, 0.5), Vector3(0.5, 1, 0.5), Vector3(-0.5, 1, 0.5)]],
+		[Vector3(0, 0, -1), [Vector3(0.5, 0, -0.5), Vector3(-0.5, 0, -0.5), Vector3(-0.5, 1, -0.5), Vector3(0.5, 1, -0.5)]],
+		[Vector3(1, 0, 0), [Vector3(0.5, 0, 0.5), Vector3(0.5, 0, -0.5), Vector3(0.5, 1, -0.5), Vector3(0.5, 1, 0.5)]],
+		[Vector3(-1, 0, 0), [Vector3(-0.5, 0, -0.5), Vector3(-0.5, 0, 0.5), Vector3(-0.5, 1, 0.5), Vector3(-0.5, 1, -0.5)]],
+		[Vector3(0, 1, 0), [Vector3(-0.5, 1, 0.5), Vector3(0.5, 1, 0.5), Vector3(0.5, 1, -0.5), Vector3(-0.5, 1, -0.5)]],
+	]
+	for f in faces:
+		var q: Array = f[1]
+		for t in [[0, 1, 2], [0, 2, 3]]:
+			for ii in [t[0], t[2], t[1]]:
+				st.set_normal(f[0])
+				st.set_uv(Vector2(q[ii].x + 0.5, q[ii].y))
+				st.add_vertex(q[ii])
+	_box_mesh = st.commit()
+	return _box_mesh
+
+
+var _roof_mesh: ArrayMesh
+func roof_mesh() -> ArrayMesh:
+	if _roof_mesh:
+		return _roof_mesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var a := Vector3(-0.5, 0, 0.5)
+	var b := Vector3(0.5, 0, 0.5)
+	var c := Vector3(0.5, 0, -0.5)
+	var d := Vector3(-0.5, 0, -0.5)
+	var r1 := Vector3(-0.5, 1, 0)
+	var r2 := Vector3(0.5, 1, 0)
+	var tris := [[a, b, r2], [a, r2, r1], [c, d, r1], [c, r1, r2], [b, c, r2], [d, a, r1]]
+	for t in tris:
+		var nrm: Vector3 = (t[2] - t[0]).cross(t[1] - t[0]).normalized()
+		for p in [t[0], t[2], t[1]]:
+			st.set_normal(-nrm)
+			st.set_uv(Vector2(p.x + 0.5, p.y))
+			st.add_vertex(p)
+	_roof_mesh = st.commit()
+	return _roof_mesh
+
+
+func _box(pos: Vector3, size: Vector3, yaw_dir: Vector3, mat: Material, shadows := true) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	var z := Vector3(yaw_dir.x, 0, yaw_dir.z).normalized()
+	if z.length() < 0.5:
+		z = Vector3.BACK
+	mi.transform = Transform3D(Basis(Vector3.UP.cross(z).normalized(), Vector3.UP, z), pos)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+# ------------------------------------------------------------------ start area
+func _start_area() -> void:
+	var i0 := 0
+	var p: Vector3 = track.pts[i0]
+	var r: Vector3 = track.right[i0]
+	var f: Vector3 = track.fwd[i0]
+	var hw: float = track.half[i0]
+	# chequered start/finish stripe
+	var line := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(hw * 2.0, 1.6)
+	line.mesh = pm
+	line.material_override = mats.check
+	line.transform = Transform3D(Basis(r, Vector3.UP, -f), p + Vector3(0, 0.02, 0))
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(line)
+	# grid boxes
+	for k in 16:
+		var gp: Transform3D = track.grid_pose(k)
+		var bar := MeshInstance3D.new()
+		var bm := PlaneMesh.new()
+		bm.size = Vector2(2.6, 0.22)
+		bar.mesh = bm
+		bar.material_override = mats.white
+		var gb := gp.basis
+		bar.transform = Transform3D(Basis(gb.x, Vector3.UP, gb.z), gp.origin - gb.z * 2.8 + Vector3(0, -0.37, 0))
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(bar)
+	# gantry with five pairs of start lights
+	var wl: float = track.wall_l[i0]
+	var wr: float = track.wall_r[i0]
+	var y0 := p.y
+	var post_h := 7.2
+	_box(p - r * (wl + 0.8) + Vector3(0, post_h * 0.5 - 0.2, 0), Vector3(0.7, post_h, 0.7), f, mats.dark)
+	_box(p + r * (wr + 0.8) + Vector3(0, post_h * 0.5 - 0.2, 0), Vector3(0.7, post_h, 0.7), f, mats.dark)
+	var span := wl + wr + 1.6
+	var mid := p + r * (wr - wl) * 0.5 + Vector3(0, post_h - 0.6, 0)
+	var beam := _box(mid, Vector3(span, 1.4, 0.8), r.cross(Vector3.UP), mats.dark)
+	beam.transform.basis = Basis(r, Vector3.UP, r.cross(Vector3.UP).normalized())
+	var label := Label3D.new()
+	label.text = "APEXLINE"
+	label.font_size = 160
+	label.pixel_size = 0.006
+	label.outline_size = 0
+	label.modulate = Color(0.95, 0.95, 0.95)
+	label.transform = Transform3D(Basis(r, Vector3.UP, -f), mid - f * 0.42 + Vector3(0, 0.15, 0))
+	add_child(label)
+	start_lamps.clear()
+	for k in 5:
+		var lamp_mat := StandardMaterial3D.new()
+		lamp_mat.albedo_color = Color(0.15, 0.02, 0.02)
+		lamp_mat.emission_enabled = true
+		lamp_mat.emission = Color(1.0, 0.08, 0.05)
+		lamp_mat.emission_energy_multiplier = 0.0
+		for row in 2:
+			var s := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.22
+			sm.height = 0.44
+			s.mesh = sm
+			s.material_override = lamp_mat
+			s.position = mid + r * ((k - 2) * 0.9) - f * 0.5 + Vector3(0, -0.3 - row * 0.5, 0)
+			add_child(s)
+		start_lamps.append(lamp_mat)
+	# grandstands along the start straight, both sides, and pit garages on the left
+	for side in [-1.0, 1.0]:
+		var count := 5
+		for k in count:
+			var back := -60.0 + k * 22.0
+			var ii: int = track.idx(int(back / track.step))
+			var pp: Vector3 = track.pts[ii]
+			var rr: Vector3 = track.right[ii] * side
+			var w: float = track.wall_r[ii] if side > 0 else track.wall_l[ii]
+			if side < 0:
+				place("pitsGarage", pp + rr * (w + 11.0), -rr, 10.0)
+			else:
+				place("grandStandCovered", pp + rr * (w + 10.0), -rr, 14.0)
+	# grandstands at the sharpest bends (outside)
+	var bends := []
+	for i in track.n:
+		var c: float = absf(track.curv[i])
+		if c > 1.0 / 30.0:
+			bends.append([c, i])
+	bends.sort()
+	bends.reverse()
+	var used := []
+	for bnd in bends:
+		if used.size() >= 4:
+			break
+		var i: int = bnd[1]
+		var ok := true
+		for u in used:
+			if absi(u - i) < 120:
+				ok = false
+		if not ok or i < 60 or i > track.n - 60:
+			continue
+		used.append(i)
+		var side := -1.0 if track.curv[i] > 0.0 else 1.0
+		for k in [-8, 0, 8]:
+			var ii: int = track.idx(i + k)
+			var rr: Vector3 = track.right[ii] * side
+			var w: float = track.wall_r[ii] if side > 0 else track.wall_l[ii]
+			var pos: Vector3 = track.pts[ii] + rr * (w + 12.0)
+			if _clear(pos, 9.0) and not is_water(pos):
+				place("grandStandCovered", Vector3(pos.x, track.pts[ii].y, pos.z), -rr, 12.0)
+
+
+func set_start_lights(count: int, green := false) -> void:
+	for k in start_lamps.size():
+		var m: StandardMaterial3D = start_lamps[k]
+		if green:
+			m.emission = Color(0.1, 1.0, 0.3)
+			m.emission_energy_multiplier = 0.0
+		else:
+			m.emission = Color(1.0, 0.08, 0.05)
+			m.emission_energy_multiplier = 6.0 if k < count else 0.0
+			m.albedo_color = Color(0.6, 0.05, 0.05) if k < count else Color(0.15, 0.02, 0.02)
+
+
+## True when a footprint of radius rad at pos stays clear of every part of the circuit.
+func _clear(pos: Vector3, rad: float) -> bool:
+	var i: int = track.nearest(pos, 4)
+	var d := Vector2(track.pts[i].x - pos.x, track.pts[i].z - pos.z).length()
+	var wall := maxf(track.wall_l[i], track.wall_r[i])
+	return d > wall + 4.5 + rad
+
+
+# ------------------------------------------------------------------ tunnel
+func _tunnels() -> void:
+	for tn in track.tunnels:
+		var a: int = tn[0]
+		var cnt: int = tn[1]
+		var L := PackedVector3Array()
+		var R := PackedVector3Array()
+		var WL := PackedVector3Array()
+		var WR := PackedVector3Array()
+		var BL := PackedVector3Array()
+		var BR := PackedVector3Array()
+		var v := PackedFloat32Array()
+		var strip_rows := [PackedVector3Array(), PackedVector3Array()]
+		for k in cnt + 1:
+			var i: int = track.idx(a + k)
+			var p: Vector3 = track.pts[i]
+			var r: Vector3 = track.right[i]
+			var h := 6.8
+			L.append(p - r * (track.wall_l[i] + 0.6) + Vector3(0, h, 0))
+			R.append(p + r * (track.wall_r[i] + 0.6) + Vector3(0, h, 0))
+			WL.append(p - r * (track.wall_l[i] + 0.6) + Vector3(0, -0.2, 0))
+			WR.append(p + r * (track.wall_r[i] + 0.6) + Vector3(0, -0.2, 0))
+			BL.append(p - r * (track.wall_l[i] + 0.6) + Vector3(0, h + 1.2, 0))
+			BR.append(p + r * (track.wall_r[i] + 0.6) + Vector3(0, h + 1.2, 0))
+			strip_rows[0].append(p - r * 0.25 + Vector3(0, h - 0.05, 0))
+			strip_rows[1].append(p + r * 0.25 + Vector3(0, h - 0.05, 0))
+			v.append(k * track.step)
+		var concrete := StandardMaterial3D.new()
+		concrete.albedo_color = Color(0.5, 0.49, 0.47)
+		concrete.roughness = 0.9
+		concrete.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_add_mesh(_ribbon([L, R], PackedFloat32Array([0.0, 1.0]), v), concrete, true)
+		_add_mesh(_ribbon([BL, BR], PackedFloat32Array([0.0, 1.0]), v), concrete, true)
+		_add_mesh(_ribbon([WL, L], PackedFloat32Array([0.0, 1.0]), v), concrete, true)
+		_add_mesh(_ribbon([WR, R], PackedFloat32Array([0.0, 1.0]), v), concrete, true)
+		_add_mesh(_ribbon(strip_rows, PackedFloat32Array([0.0, 1.0]), v, PackedVector2Array(), true), mats.glow, false)
+		# a hotel block sits on top of the tunnel, as in the real one
+		var mid_i: int = track.idx(a + cnt / 2)
+		var mp: Vector3 = track.pts[mid_i]
+		var col := Color(0.95, 0.92, 0.86, 0.5)
+		var xf := Transform3D(_sb(Basis(track.right[mid_i], Vector3.UP, -track.fwd[mid_i]), Vector3(60, 22, cnt * track.step * 0.8)), mp + Vector3(0, 8.0, 0))
+		_queue("bld", box_mesh(), xf, col, true, mats.building)
+
+
+func _in_tunnel(i: int) -> bool:
+	for tn in track.tunnels:
+		var d: int = track.idx(i - tn[0])
+		if d <= tn[1] + 10 or d >= track.n - 10:
+			return true
+	return false
+
+
+# ------------------------------------------------------------------ buildings
+func _buildings() -> void:
+	var rows: int = theme.rows
+	if quality == 0:
+		rows = mini(rows, 1)
+	var palette: Array = theme.bld
+	var hr: Vector2 = theme.bld_h
+	var sr: Vector2 = theme.style
+	var lot: Vector2 = theme.get("lot", Vector2(12, 30))
+	var sparse: float = theme.get("sparse", 0.0)
+	for side in [-1.0, 1.0]:
+		for row in rows:
+			var s := rng.randf_range(0, 20)
+			while s < track.length:
+				var i: int = track.at_dist(s)
+				var w := rng.randf_range(lot.x, lot.y)
+				s += w + rng.randf_range(0.5, 6.0)
+				if _in_tunnel(i) or (row == 0 and i < 40) or (row == 0 and i > track.n - 70):
+					continue
+				if rng.randf() < sparse:
+					continue
+				var depth := rng.randf_range(12, 26) if row < 2 else rng.randf_range(18, 40)
+				var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				var setback := wall + 6.0 + row * 34.0 + depth * 0.5
+				var rdir: Vector3 = track.right[i] * side
+				var pos: Vector3 = track.pts[i] + rdir * setback
+				var along: Vector3 = track.fwd[i] * (w * 0.5)
+				if not _clear(pos, depth * 0.5 - 1.0) or not _clear(pos + along, 0.5) or not _clear(pos - along, 0.5) or is_water(pos):
+					continue
+				var tall = rng.randf() < theme.tower and row > 0
+				var hgt := rng.randf_range(theme.tower_h.x, theme.tower_h.y) if tall else rng.randf_range(hr.x, hr.y)
+				hgt *= 1.0 + row * 0.25
+				var gy := ground_h(pos) - 0.3
+				var col: Color = palette[rng.randi() % palette.size()]
+				col = col * rng.randf_range(0.9, 1.05)
+				col.a = rng.randf_range(sr.x, sr.y) if not tall else rng.randf_range(0.7, 1.0)
+				var b := Basis(rdir.cross(Vector3.UP).normalized(), Vector3.UP, -rdir)
+				var xf := Transform3D(_sb(b, Vector3(w * 0.94, hgt, depth)), Vector3(pos.x, gy, pos.z))
+				_queue("bld", box_mesh(), xf, col, true, mats.building)
+				if theme.roofs and not tall and rng.randf() < 0.55:
+					var rxf := Transform3D(_sb(b, Vector3(w * 0.96, rng.randf_range(2.5, 4.0), depth * 1.02)), Vector3(pos.x, gy + hgt, pos.z))
+					_queue("roof", roof_mesh(), rxf, Color(), true, mats.roof)
+				elif not tall and rng.randf() < 0.35:
+					# rooftop plant room
+					var pxf := Transform3D(_sb(b, Vector3(w * 0.35, 2.6, depth * 0.35)), Vector3(pos.x, gy + hgt, pos.z) + rdir * depth * 0.1)
+					var pc := col * 0.85
+					pc.a = 0.2
+					_queue("bld", box_mesh(), pxf, pc, false, mats.building)
+				if tall and rng.randf() < 0.6:
+					# set-back crown on towers
+					var cxf := Transform3D(_sb(b, Vector3(w * 0.6, hgt * 0.18, depth * 0.6)), Vector3(pos.x, gy + hgt, pos.z))
+					_queue("bld", box_mesh(), cxf, col, true, mats.building)
+	if theme.get("skyline", false) or theme.rows >= 2:
+		_skyline()
+
+
+func _skyline() -> void:
+	# distant blocks on a ring, mostly to give the horizon a city
+	var c: Vector2 = track.bounds.get_center()
+	var rad: float = track.bounds.size.length() * 0.5 + 260.0
+	var palette: Array = theme.bld
+	for k in 90:
+		var a := rng.randf() * TAU
+		var d := rad + rng.randf_range(0, 380)
+		var pos := Vector3(c.x + cos(a) * d, 0, c.y + sin(a) * d)
+		if is_water(pos):
+			continue
+		var h := rng.randf_range(25, 120) * (1.4 if theme.rows >= 3 else 1.0)
+		var col: Color = palette[rng.randi() % palette.size()]
+		col.a = rng.randf_range(0.5, 1.0)
+		var xf := Transform3D(_sb(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)), Vector3(rng.randf_range(20, 50), h, rng.randf_range(20, 50))), pos + Vector3(0, ground_h(pos) - 0.5, 0))
+		_queue("bld", box_mesh(), xf, col, false, mats.building)
+
+
+# ------------------------------------------------------------------ trees, lamps, floodlights
+func _trees_and_lamps() -> void:
+	var trees: Array = theme.trees
+	var gap: float = theme.tree_gap
+	var ts: float = theme.tree_s
+	var lamp_glow := []
+	for side in [-1.0, 1.0]:
+		var s := rng.randf_range(0, gap)
+		while s < track.length:
+			var i: int = track.at_dist(s)
+			s += gap * rng.randf_range(0.7, 1.3)
+			if _in_tunnel(i) or i < 25:
+				continue
+			var rdir: Vector3 = track.right[i] * side
+			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+			var pos: Vector3 = track.pts[i] + rdir * (wall + rng.randf_range(3.0, 4.5))
+			if not _clear(pos, -2.0) or is_water(pos):
+				continue
+			pos.y = track.pts[i].y + 0.1
+			place(trees[rng.randi() % trees.size()], pos, Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)), ts * rng.randf_range(0.85, 1.2))
+	# street lamps on both sides
+	if theme.lamp:
+		for side in [-1.0, 1.0]:
+			var s := 10.0 if side > 0 else 25.0
+			while s < track.length:
+				var i: int = track.at_dist(s)
+				s += 32.0
+				if _in_tunnel(i):
+					continue
+				var rdir: Vector3 = track.right[i] * side
+				var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				var pos: Vector3 = track.pts[i] + rdir * (wall + 1.6)
+				pos.y = track.pts[i].y + 0.12
+				place("lightPostModern", pos, -rdir, 10.0, false)
+				lamp_glow.append(Transform3D(_sb(Basis(), Vector3(0.5, 0.18, 1.1)), pos - rdir * 1.4 + Vector3(0, 7.45, 0)))
+	if theme.get("flood", false):
+		var s := 0.0
+		while s < track.length:
+			var i: int = track.at_dist(s)
+			s += 70.0
+			var side := 1.0 if (int(s / 70.0) % 2 == 0) else -1.0
+			var rdir: Vector3 = track.right[i] * side
+			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+			var pos: Vector3 = track.pts[i] + rdir * (wall + 2.6)
+			if _in_tunnel(i):
+				continue
+			var pole := Transform3D(_sb(Basis(), Vector3(0.35, 16.0, 0.35)), pos)
+			_queue("pole", box_mesh(), pole, Color(0.2, 0.2, 0.22, 0.0), false, mats.dark)
+			lamp_glow.append(Transform3D(_sb(Basis(rdir.cross(Vector3.UP).normalized(), Vector3.UP, -rdir), Vector3(3.2, 1.2, 0.4)), pos + Vector3(0, 15.4, 0) - rdir * 0.3))
+	for xf in lamp_glow:
+		_queue("glow", box_mesh(), xf, Color(), false, mats.glow)
+	# parkland scatter (lakeside, a little everywhere)
+	var park: float = theme.park
+	if park > 0.0:
+		var b: Rect2 = track.bounds.grow(220)
+		var count := int(900 * park) if quality >= 1 else int(350 * park)
+		for k in count:
+			var pos := Vector3(rng.randf_range(b.position.x, b.end.x), 0, rng.randf_range(b.position.y, b.end.y))
+			if not _clear(pos, 1.5) or is_water(pos):
+				continue
+			pos.y = ground_h(pos)
+			place(trees[rng.randi() % trees.size()], pos, Vector3(rng.randf_range(-1, 1), 0, 1), ts * rng.randf_range(0.8, 1.3))
+	# bushes and flower beds along the sidewalks in day themes
+	if not night:
+		var s := 5.0
+		while s < track.length:
+			var i: int = track.at_dist(s)
+			s += rng.randf_range(16, 30)
+			var side := 1.0 if rng.randf() < 0.5 else -1.0
+			var rdir: Vector3 = track.right[i] * side
+			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+			var pos: Vector3 = track.pts[i] + rdir * (wall + 2.2)
+			pos.y = track.pts[i].y + 0.12
+			if _in_tunnel(i) or not _clear(pos, -2.5):
+				continue
+			place(["Bush_1", "Bush_2", "Flowers", "Plant_3"][rng.randi() % 4], pos, rdir, 1.6, false)
+
+
+# ------------------------------------------------------------------ landmarks
+func _free_spot(near: Vector3, min_clear: float, tries: int = 60) -> Vector3:
+	for k in tries:
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(0, 300)
+		var p := near + Vector3(cos(a) * d, 0, sin(a) * d)
+		if _clear(p, min_clear) and not is_water(p):
+			p.y = ground_h(p)
+			return p
+	return Vector3.INF
+
+
+func _emissive(col: Color, e: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col * 0.4
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = e
+	return m
+
+
+func _landmarks() -> void:
+	var c: Vector2 = track.bounds.get_center()
+	var center := Vector3(c.x, 0, c.y)
+	match track.theme:
+		"marina":
+			# three hotel towers joined by a sky park, by the bay
+			var p := _free_spot(center + Vector3(260, 0, 120), 40.0)
+			if p != Vector3.INF:
+				var mat: Material = mats.building
+				for k in 3:
+					var xf := Transform3D(_sb(Basis(), Vector3(22, 150, 34)), p + Vector3((k - 1) * 40.0, 0, 0))
+					_queue("bld", box_mesh(), xf, Color(0.78, 0.82, 0.86, 0.95), true, mat)
+				var deck := _box(p + Vector3(0, 152, 0), Vector3(140, 4, 30), Vector3.BACK, mats.dark)
+				deck.material_override = _emissive(Color(0.9, 0.85, 0.7), 1.5)
+			# observation wheel
+			var w := _free_spot(center + Vector3(-200, 0, -200), 50.0)
+			if w != Vector3.INF:
+				_wheel(w, 70.0, Color(0.4, 0.7, 1.0))
+		"neon":
+			var p := _free_spot(center, 60.0)
+			if p != Vector3.INF:
+				var sphere := MeshInstance3D.new()
+				var sm := SphereMesh.new()
+				sm.radius = 55.0
+				sm.height = 110.0
+				sm.radial_segments = 48
+				sm.rings = 24
+				sphere.mesh = sm
+				sphere.material_override = _shader_mat("""shader_type spatial;
+render_mode unshaded;
+void fragment(){ vec2 g = UV * vec2(90.0, 45.0); vec2 f = abs(fract(g) - 0.5);
+float dotm = step(f.x, 0.32) * step(f.y, 0.32);
+vec3 c = 0.5 + 0.5 * cos(6.2831 * (UV.x * 2.0 + UV.y + TIME * 0.05 + vec3(0.0, 0.33, 0.67)));
+ALBEDO = c * dotm * 2.2 + vec3(0.02); }""")
+				sphere.position = p + Vector3(0, 50, 0)
+				add_child(sphere)
+			var w := _free_spot(center + Vector3(150, 0, 250), 55.0)
+			if w != Vector3.INF:
+				_wheel(w, 80.0, Color(1.0, 0.3, 0.8))
+		"oldcity":
+			# three flame-shaped towers on the hill
+			var p := _free_spot(center + Vector3(-350, 0, -250), 40.0)
+			if p != Vector3.INF:
+				for k in 3:
+					var h := 120.0 + k * 22.0
+					var tower := MeshInstance3D.new()
+					var cm := CylinderMesh.new()
+					cm.top_radius = 2.0
+					cm.bottom_radius = 16.0
+					cm.height = h
+					cm.radial_segments = 6
+					tower.mesh = cm
+					tower.material_override = _shader_mat("""shader_type spatial;
+void fragment(){ float f = UV.y; vec3 glass = mix(vec3(0.95,0.55,0.2), vec3(0.2,0.3,0.45), f);
+float grid = step(0.85, fract(UV.y * 40.0)) * 0.4; ALBEDO = glass * (1.0 - grid); METALLIC = 0.5; ROUGHNESS = 0.2; }""")
+					tower.position = p + Vector3((k - 1) * 36.0, h * 0.5, k * 10.0)
+					add_child(tower)
+		"lakeside":
+			for k in 22:
+				var a := rng.randf_range(-0.6, 0.6) - PI * 0.5
+				var d = track.bounds.size.length() * 0.5 + rng.randf_range(350, 650)
+				var pos := center + Vector3(cos(a) * d, 0, sin(a) * d)
+				var h := rng.randf_range(60, 230)
+				var xf := Transform3D(_sb(Basis(), Vector3(rng.randf_range(25, 45), h, rng.randf_range(25, 45))), pos)
+				_queue("bld", box_mesh(), xf, Color(0.75, 0.8, 0.86, rng.randf_range(0.7, 1.0)), false, mats.building)
+		"riviera":
+			# moored yachts along the harbour side
+			var made := 0
+			for k in 400:
+				if made >= 18:
+					break
+				var i = rng.randi() % track.n
+				var side := 1.0 if rng.randf() < 0.5 else -1.0
+				var p: Vector3 = track.pts[i] + track.right[i] * side * (track.wall_r[i] + rng.randf_range(30, 60))
+				if not is_water(p):
+					continue
+				_yacht(Vector3(p.x, -0.7, p.z), track.fwd[i], rng.randf_range(18, 40))
+				made += 1
+		"corniche":
+			# tall harbour fountain jet out at sea
+			var p := center + Vector3(-500, 0, 0)
+			var jet := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 5.0
+			cm.bottom_radius = 1.5
+			cm.height = 180.0
+			jet.mesh = cm
+			var jm := StandardMaterial3D.new()
+			jm.albedo_color = Color(1, 1, 1, 0.45)
+			jm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			jm.emission_enabled = true
+			jm.emission = Color(1.0, 0.8, 0.7)
+			jm.emission_energy_multiplier = 0.6
+			jet.material_override = jm
+			jet.position = p + Vector3(0, 90, 0)
+			jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(jet)
+
+
+func _wheel(p: Vector3, radius: float, col: Color) -> void:
+	var root := Node3D.new()
+	root.position = p + Vector3(0, radius + 8, 0)
+	add_child(root)
+	var torus := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = radius - 1.2
+	tm.outer_radius = radius
+	tm.rings = 64
+	torus.mesh = tm
+	torus.rotation_degrees = Vector3(90, 0, 0)
+	torus.material_override = _emissive(col, 3.0 if night else 0.8)
+	root.add_child(torus)
+	for k in 28:
+		var a := k * TAU / 28.0
+		var cab := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 2.0
+		sm.height = 3.2
+		cab.mesh = sm
+		cab.material_override = mats.white
+		cab.position = Vector3(cos(a) * radius, sin(a) * radius, 0)
+		root.add_child(cab)
+	for leg in [-1.0, 1.0]:
+		var l := _box(p + Vector3(leg * radius * 0.35, (radius + 8) * 0.5, 0), Vector3(1.5, radius + 10, 1.5), Vector3.BACK, mats.dark, false)
+		l.rotation_degrees.z = leg * 18.0
+
+
+func _yacht(p: Vector3, dir: Vector3, length: float) -> void:
+	var b := Basis(Vector3.UP.cross(dir).normalized(), Vector3.UP, dir.normalized())
+	var hull := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(length * 0.22, 2.4, length)
+	hull.mesh = pm
+	hull.material_override = mats.white
+	hull.transform = Transform3D(b * Basis(Vector3.RIGHT, PI), p + Vector3(0, 0.9, 0))
+	add_child(hull)
+	var cabin := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(length * 0.16, 2.2, length * 0.45)
+	cabin.mesh = bm
+	cabin.material_override = mats.white
+	cabin.transform = Transform3D(b, p + Vector3(0, 2.6, 0) - dir.normalized() * length * 0.08)
+	add_child(cabin)
+	var glass := MeshInstance3D.new()
+	var gm := BoxMesh.new()
+	gm.size = Vector3(length * 0.165, 0.7, length * 0.3)
+	glass.mesh = gm
+	glass.material_override = mats.dark
+	glass.transform = Transform3D(b, p + Vector3(0, 3.0, 0) - dir.normalized() * length * 0.05)
+	add_child(glass)

@@ -1,0 +1,221 @@
+extends RefCounted
+## Car performance maths shared by the garage, dealer, AI and the physics: builds a car's
+## effective spec from its base data plus upgrades, tuning and damage, and rates it (PI).
+
+const AIR := 1.225
+const G := 9.81
+
+const CLASSES := [
+	{"id": "D", "min": 0, "max": 399, "color": Color("7fd4a8")},
+	{"id": "C", "min": 400, "max": 499, "color": Color("6fb7ff")},
+	{"id": "B", "min": 500, "max": 599, "color": Color("b48cff")},
+	{"id": "A", "min": 600, "max": 699, "color": Color("ff7a8a")},
+	{"id": "S", "min": 700, "max": 799, "color": Color("ffb14a")},
+	{"id": "R", "min": 800, "max": 999, "color": Color("ff5a36")},
+]
+
+const UPGRADES := {
+	"engine": {"name": "Engine", "desc": "Intake, exhaust, cams and ECU", "levels": ["Stock", "Street", "Sport", "Race"], "cost": [0.0, 0.10, 0.19, 0.32]},
+	"weight": {"name": "Weight", "desc": "Lighter panels, seats and glass", "levels": ["Stock", "Street", "Sport", "Race"], "cost": [0.0, 0.08, 0.15, 0.26]},
+	"tires": {"name": "Tires", "desc": "Compound and width", "levels": ["Stock", "Sport", "Semi-slick", "Slick"], "cost": [0.0, 0.05, 0.11, 0.19]},
+	"brakes": {"name": "Brakes", "desc": "Pads, discs and calipers", "levels": ["Stock", "Street", "Sport", "Race"], "cost": [0.0, 0.04, 0.08, 0.13]},
+	"suspension": {"name": "Suspension", "desc": "Springs, dampers and anti-roll bars", "levels": ["Stock", "Street", "Sport", "Race"], "cost": [0.0, 0.05, 0.10, 0.17]},
+	"aero": {"name": "Aero", "desc": "Splitter, diffuser and wing", "levels": ["Stock", "Lip", "Sport wing", "Race aero"], "cost": [0.0, 0.05, 0.11, 0.19]},
+	"gearbox": {"name": "Gearbox", "desc": "Faster shifts and closer ratios", "levels": ["Stock", "Street", "Sport", "Sequential"], "cost": [0.0, 0.04, 0.09, 0.15]},
+}
+
+const TUNE_DEFAULT := {"final": 1.0, "bias": -1.0, "arb_f": -1.0, "arb_r": -1.0, "aero": 1.0, "diff": -1.0, "steer": -1.0}
+
+
+static func build(base: Dictionary, upg: Dictionary = {}, tune: Dictionary = {}, damage: Dictionary = {}) -> Dictionary:
+	var s := base.duplicate(true)
+	var e: int = upg.get("engine", 0)
+	var w: int = upg.get("weight", 0)
+	var t: int = upg.get("tires", 0)
+	var b: int = upg.get("brakes", 0)
+	var su: int = upg.get("suspension", 0)
+	var a: int = upg.get("aero", 0)
+	var gb: int = upg.get("gearbox", 0)
+	s.power_kw = base.power_kw * [1.0, 1.08, 1.17, 1.28][e]
+	s.mass = base.mass * [1.0, 0.96, 0.92, 0.87][w]
+	s.tire_mu = base.tire_mu * [1.0, 1.05, 1.10, 1.16][t]
+	s.tire_stiff = base.tire_stiff * [1.0, 1.04, 1.08, 1.13][t]
+	s.brake = base.brake * [1.0, 1.12, 1.25, 1.40][b]
+	s.spring_f = base.spring_f * [1.0, 1.12, 1.25, 1.42][su]
+	s.spring_r = base.spring_r * [1.0, 1.12, 1.25, 1.42][su]
+	s.damping = min(0.75, base.damping + [0.0, 0.04, 0.08, 0.13][su])
+	s.cog_height = base.cog_height - [0.0, 0.012, 0.025, 0.04][su]
+	s.cl_a = base.cl_a + [0.0, 0.22, 0.48, 0.85][a]
+	s.cd_a = base.cd_a + [0.0, 0.015, 0.035, 0.06][a]
+	s.shift_time = base.shift_time * [1.0, 0.8, 0.6, 0.42][gb]
+	if gb >= 2 and not base.electric:
+		# closer ratios: pull the top end down a little, the first gear up
+		var gr: Array = base.gears.duplicate()
+		for i in gr.size():
+			var k := float(i) / float(maxi(1, gr.size() - 1))
+			gr[i] = gr[i] * lerpf(0.95, 1.04, k)
+		s.gears = gr
+	# tuning
+	s.final_drive = base.final_drive * tune.get("final", 1.0)
+	var bias: float = tune.get("bias", -1.0)
+	if bias > 0.0:
+		s.brake_bias = bias
+	var af: float = tune.get("arb_f", -1.0)
+	if af >= 0.0:
+		s.arb_f = af
+	var ar: float = tune.get("arb_r", -1.0)
+	if ar >= 0.0:
+		s.arb_r = ar
+	s.cl_a = s.cl_a * tune.get("aero", 1.0)
+	var df: float = tune.get("diff", -1.0)
+	if df >= 0.0:
+		s.lsd = df
+		s.diff = "lsd" if df > 0.02 else "open"
+	var st: float = tune.get("steer", -1.0)
+	if st > 0.0:
+		s.steer_lock = st
+	# damage: engine (front), aero, alignment
+	if not damage.is_empty():
+		s.power_kw *= 1.0 - 0.35 * clampf(damage.get("engine", 0.0), 0.0, 1.0)
+		s.cl_a *= 1.0 - 0.5 * clampf(damage.get("aero", 0.0), 0.0, 1.0)
+		s.cd_a *= 1.0 + 0.25 * clampf(damage.get("aero", 0.0), 0.0, 1.0)
+		s.misalign = 0.05 * clampf(damage.get("susp", 0.0), 0.0, 1.0)
+	return s
+
+
+## Normalised torque shape (1.0 at the torque peak) at rpm fraction x of redline.
+static func torque_shape(spec: Dictionary, x: float) -> float:
+	if spec.get("electric", false):
+		return 1.0 if x < 0.35 else 0.35 / x
+	var flat: float = spec.get("torque_flat", 0.4)
+	var peaky := 0.30 + 0.70 * smoothstep(0.08, 0.62, x) - 0.28 * smoothstep(0.80, 1.02, x)
+	var torquey := 0.62 + 0.38 * smoothstep(0.05, 0.32, x) - 0.30 * smoothstep(0.55, 1.02, x)
+	var v := lerpf(peaky, torquey, flat)
+	if spec.get("turbo", false):
+		v *= 0.82 + 0.18 * smoothstep(0.25, 0.45, x)
+	return v
+
+
+## Peak torque (Nm) so that the curve makes the rated power at the power peak.
+static func torque_peak(spec: Dictionary) -> float:
+	var red: float = spec.redline
+	if spec.get("electric", false):
+		var w := 0.35 * red * TAU / 60.0
+		return spec.power_kw * 1000.0 / w
+	var best := 0.0
+	for i in range(30, 101):
+		var x := i / 100.0
+		var p := torque_shape(spec, x) * x
+		best = max(best, p)
+	return spec.power_kw * 1000.0 / (best * red * TAU / 60.0)
+
+
+## Laps a point-mass car round a fixed reference course; returns seconds.
+static func ref_lap(spec: Dictionary) -> float:
+	var m: float = spec.mass
+	var mu: float = spec.tire_mu * (0.97 + 0.03 * spec.get("tire_stiff", 1.0))
+	var cl: float = spec.cl_a
+	var cd: float = spec.cd_a
+	var p: float = spec.power_kw * 1000.0 * 0.86
+	var drive_frac := 1.0
+	match spec.drive:
+		"FWD":
+			drive_frac = spec.weight_front * 0.92
+		"RWD":
+			drive_frac = (1.0 - spec.weight_front) * 1.12
+		_:
+			drive_frac = 1.0
+	var r_wheel := 0.33
+	var ws: Dictionary = spec.wheels
+	for k in ws:
+		r_wheel = ws[k][3]
+	var top_gear: float = spec.gears[spec.gears.size() - 1]
+	var v_gear: float = spec.redline * TAU / 60.0 * r_wheel / (spec.final_drive * top_gear)
+	var brake_cap: float = G * (0.9 + 0.55 * spec.brake)
+	# course: [length, radius] (radius 0 = straight)
+	var course := [[420, 0], [60, 22], [180, 0], [90, 55], [260, 0], [45, 12], [140, 0], [120, 90], [520, 0],
+		[70, 30], [110, 0], [150, 140], [300, 0], [55, 18], [200, 0], [80, 40], [160, 0]]
+	var ds := 4.0
+	var curv := PackedFloat32Array()
+	for seg in course:
+		var n := int(seg[0] / ds)
+		for i in n:
+			curv.append(0.0 if seg[1] == 0 else 1.0 / float(seg[1]))
+	var n2 := curv.size()
+	var vmax := PackedFloat32Array()
+	vmax.resize(n2)
+	for i in n2:
+		var k := curv[i]
+		var lim := v_gear
+		if k > 0.0:
+			var den := k - mu * 0.5 * AIR * cl / m
+			if den > 0.0:
+				lim = min(lim, sqrt(mu * G / den))
+		vmax[i] = lim
+	# forward (accelerate) and backward (brake) passes on a closed loop, twice for wrap
+	var v := PackedFloat32Array()
+	v.resize(n2)
+	var cur := 10.0
+	for pass_i in 2:
+		for i in n2:
+			cur = min(cur, vmax[i])
+			v[i] = cur
+			var down := 0.5 * AIR * cl * cur * cur
+			var trac := mu * (m * G + down) * drive_frac
+			var f: float = min(p / max(cur, 1.0), trac) - 0.5 * AIR * cd * cur * cur - 0.012 * m * G
+			cur = sqrt(max(0.0, cur * cur + 2.0 * f / m * ds))
+	cur = v[0]
+	for pass_i in 2:
+		for j in n2:
+			var i := n2 - 1 - j
+			cur = min(cur, v[i])
+			v[i] = cur
+			var down := 0.5 * AIR * cl * cur * cur
+			var dec: float = min(mu * (G + down / m), brake_cap) + 0.5 * AIR * cd * cur * cur / m
+			cur = sqrt(cur * cur + 2.0 * dec * ds)
+	var tsum := 0.0
+	for i in n2:
+		tsum += ds / max(v[i], 1.0)
+	return tsum
+
+
+const T_SLOW := 135.0
+const T_FAST := 63.0
+
+static func pi(spec: Dictionary) -> int:
+	var t := ref_lap(spec)
+	var x := clampf((T_SLOW - t) / (T_SLOW - T_FAST), 0.0, 1.2)
+	return clampi(int(round(100.0 + 899.0 * pow(x, 1.25))), 100, 999)
+
+
+static func pi_class(p: int) -> Dictionary:
+	for c in CLASSES:
+		if p <= c.max:
+			return c
+	return CLASSES[CLASSES.size() - 1]
+
+
+static func class_index(id: String) -> int:
+	for i in CLASSES.size():
+		if CLASSES[i].id == id:
+			return i
+	return 0
+
+
+static func upgrade_cost(car_price: int, cat: String, level: int) -> int:
+	var f: float = UPGRADES[cat].cost[level]
+	return int(round(max(car_price * f, 300.0 * level) / 50.0) * 50)
+
+
+## Stat bars 0..1 for the garage and dealer.
+static func stats(spec: Dictionary) -> Dictionary:
+	var pw: float = spec.power_kw / spec.mass
+	var top := pow(2.0 * spec.power_kw * 1000.0 * 0.86 / (AIR * spec.cd_a), 1.0 / 3.0)
+	return {
+		"speed": clampf((top * 3.6 - 120.0) / 260.0, 0.04, 1.0),
+		"accel": clampf(pow(pw / 0.75, 0.7), 0.04, 1.0),
+		"handling": clampf((spec.tire_mu - 0.75) / 1.0 + spec.cl_a * 0.06, 0.04, 1.0),
+		"braking": clampf((spec.brake - 0.8) / 1.3 + (spec.tire_mu - 0.8) * 0.4, 0.04, 1.0),
+		"top_kmh": top * 3.6,
+		"pw": pw,
+	}

@@ -1,0 +1,460 @@
+extends CanvasLayer
+## Race HUD: position, lap, timing, speed and gear, minimap, start lights, messages, and the
+## multi-touch driving controls (steer buttons or tilt, throttle and brake pedals).
+
+const UI = preload("res://scripts/ui.gd")
+const GameS = preload("res://scripts/game.gd")
+
+signal pause_pressed
+signal camera_pressed
+signal reset_pressed
+
+var race
+var car
+var root: Control
+var pos_l: Label
+var pos_of: Label
+var lap_l: Label
+var time_l: Label
+var best_l: Label
+var delta_l: Label
+var speed_l: Label
+var unit_l: Label
+var gear_l: Label
+var rpm_bar: Control
+var map: Control
+var lights: Control
+var msg: Label
+var msg_sub: Label
+var dmg_l: Label
+var assist_l: Label
+var reset_b: Control
+var _msg_t := 0.0
+var _lights_on := 0
+var _lights_green := false
+var _tick := 0.0
+
+# touch
+var pads := {}        # name -> Control
+var touches := {}     # index -> pad name
+var steer_l := false
+var steer_r := false
+var gas := false
+var brake := false
+var tilt := false
+var sens := 1.0
+var manual := false
+
+
+func setup(r, c) -> void:
+	race = r
+	car = c
+	var game := get_node("/root/Game")
+	tilt = game.setting("controls") == "tilt"
+	sens = game.setting("steer_sens")
+	manual = not game.setting("auto_gears")
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = UI.theme()
+	add_child(root)
+	_build_top()
+	_build_bottom()
+	_build_pads()
+	_build_center()
+
+
+func _corner_panel() -> PanelContainer:
+	var p := UI.panel(Vector4(16, 10, 16, 10), Color(0.05, 0.055, 0.07, 0.62), 14)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
+func _build_top() -> void:
+	# position + lap, top left
+	var tl := _corner_panel()
+	tl.position = Vector2(20, 16)
+	root.add_child(tl)
+	var h := UI.hbox(14)
+	tl.add_child(h)
+	var pv := UI.vbox(0)
+	pv.add_child(UI.caps("Pos", 11))
+	var ph := UI.hbox(2)
+	pos_l = UI.label("1", 44, UI.TEXT, UI.display(700))
+	pos_of = UI.label("/12", 20, UI.MUTED, UI.display(600))
+	pos_of.size_flags_vertical = Control.SIZE_SHRINK_END
+	ph.add_child(pos_l)
+	ph.add_child(pos_of)
+	pv.add_child(ph)
+	h.add_child(pv)
+	var sep := ColorRect.new()
+	sep.color = UI.LINE
+	sep.custom_minimum_size = Vector2(1, 44)
+	h.add_child(sep)
+	var lv := UI.vbox(0)
+	lv.add_child(UI.caps("Lap", 11))
+	lap_l = UI.label("1/3", 32, UI.TEXT, UI.display(600))
+	lv.add_child(lap_l)
+	h.add_child(lv)
+	# timing, top centre
+	var tc := _corner_panel()
+	tc.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	tc.position = Vector2(-120, 16)
+	tc.custom_minimum_size = Vector2(240, 0)
+	root.add_child(tc)
+	var tv := UI.vbox(0)
+	time_l = UI.label("0:00.000", 30, UI.TEXT, UI.display(600), HORIZONTAL_ALIGNMENT_CENTER)
+	tv.add_child(time_l)
+	var bh := UI.hbox(10)
+	bh.alignment = BoxContainer.ALIGNMENT_CENTER
+	best_l = UI.label("BEST --:--.---", 13, UI.MUTED, UI.body(600))
+	delta_l = UI.label("", 13, UI.GOOD, UI.body(600))
+	bh.add_child(best_l)
+	bh.add_child(delta_l)
+	tv.add_child(bh)
+	tc.add_child(tv)
+	# minimap + buttons, top right
+	map = Control.new()
+	map.custom_minimum_size = Vector2(170, 170)
+	map.size = Vector2(170, 170)
+	map.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	map.position = Vector2(-190, 78)
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map.draw.connect(_draw_map)
+	root.add_child(map)
+	var bar := UI.hbox(8)
+	bar.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	bar.position = Vector2(-190, 16)
+	root.add_child(bar)
+	bar.add_child(_icon_button("cam", func(): camera_pressed.emit()))
+	bar.add_child(_icon_button("pause", func(): pause_pressed.emit()))
+	reset_b = _icon_button("reset", func(): reset_pressed.emit())
+	bar.add_child(reset_b)
+
+
+func _icon_button(kind: String, cb: Callable) -> Control:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(54, 50)
+	b.add_theme_stylebox_override("normal", UI.sb(Color(0.05, 0.055, 0.07, 0.62), UI.LINE, 12))
+	b.add_theme_stylebox_override("hover", UI.sb(Color(0.1, 0.11, 0.13, 0.8), UI.LINE, 12))
+	b.add_theme_stylebox_override("pressed", UI.sb(UI.ACCENT.darkened(0.2), UI.ACCENT, 12))
+	b.pressed.connect(cb)
+	b.draw.connect(_draw_icon.bind(b, kind))
+	return b
+
+
+func _draw_icon(b: Control, kind: String) -> void:
+	var c := b.size * 0.5
+	var col := UI.TEXT
+	match kind:
+		"pause":
+			b.draw_rect(Rect2(c + Vector2(-7, -9), Vector2(5, 18)), col)
+			b.draw_rect(Rect2(c + Vector2(2, -9), Vector2(5, 18)), col)
+		"cam":
+			b.draw_rect(Rect2(c + Vector2(-11, -6), Vector2(16, 13)), col, false, 2.0)
+			b.draw_colored_polygon(PackedVector2Array([c + Vector2(6, -2), c + Vector2(12, -6), c + Vector2(12, 7), c + Vector2(6, 3)]), col)
+		"reset":
+			b.draw_arc(c, 9, -PI * 0.2, PI * 1.5, 24, col, 2.5, true)
+			b.draw_colored_polygon(PackedVector2Array([c + Vector2(6, -11), c + Vector2(12, -4), c + Vector2(4, -3)]), col)
+
+
+func _build_bottom() -> void:
+	var bc := Control.new()
+	bc.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	bc.position = Vector2(-110, -132)
+	bc.size = Vector2(220, 116)
+	bc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bc)
+	speed_l = UI.label("0", 64, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	speed_l.position = Vector2(0, 6)
+	speed_l.size = Vector2(160, 70)
+	bc.add_child(speed_l)
+	gear_l = UI.label("N", 40, UI.ACCENT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	gear_l.position = Vector2(160, 16)
+	gear_l.size = Vector2(60, 50)
+	bc.add_child(gear_l)
+	unit_l = UI.label("MPH", 12, UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	unit_l.position = Vector2(0, 74)
+	unit_l.size = Vector2(160, 16)
+	bc.add_child(unit_l)
+	rpm_bar = Control.new()
+	rpm_bar.position = Vector2(10, 98)
+	rpm_bar.size = Vector2(200, 6)
+	rpm_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rpm_bar.draw.connect(func():
+		var red: float = car.spec.redline
+		var x := clampf(car.rpm / red, 0.0, 1.0)
+		var w := rpm_bar.size.x
+		rpm_bar.draw_rect(Rect2(0, 0, w, 6), Color(1, 1, 1, 0.1))
+		var col := UI.TEXT if x < 0.86 else (UI.ACCENT if x < 0.96 else UI.BAD)
+		rpm_bar.draw_rect(Rect2(0, 0, w * x, 6), col))
+	bc.add_child(rpm_bar)
+	dmg_l = UI.label("", 12, UI.BAD, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	dmg_l.position = Vector2(0, -16)
+	dmg_l.size = Vector2(220, 16)
+	bc.add_child(dmg_l)
+	assist_l = UI.label("", 11, UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	assist_l.position = Vector2(0, 104)
+	assist_l.size = Vector2(220, 14)
+	bc.add_child(assist_l)
+
+
+func _pad(name: String, rect: Rect2, anchor_right: bool) -> Control:
+	var c := Control.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if anchor_right:
+		c.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	else:
+		c.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	c.position = rect.position
+	c.size = rect.size
+	c.set_meta("pressed", false)
+	c.draw.connect(func(): _draw_pad(c, name))
+	root.add_child(c)
+	pads[name] = c
+	return c
+
+
+func _build_pads() -> void:
+	if not tilt:
+		_pad("left", Rect2(24, -214, 150, 190), false)
+		_pad("right", Rect2(186, -214, 150, 190), false)
+	_pad("brake", Rect2(-346, -200, 140, 176), true)
+	_pad("gas", Rect2(-194, -250, 170, 226), true)
+	if manual:
+		_pad("up", Rect2(-112, -330, 88, 66), true)
+		_pad("down", Rect2(-206, -330, 88, 66), true)
+
+
+func _draw_pad(c: Control, name: String) -> void:
+	var pressed: bool = c.get_meta("pressed", false)
+	var r := Rect2(Vector2.ZERO, c.size)
+	var bg := Color(1, 1, 1, 0.16) if pressed else Color(0.04, 0.045, 0.06, 0.38)
+	var border := UI.ACCENT if pressed and name in ["gas"] else (Color(1, 1, 1, 0.5) if pressed else Color(1, 1, 1, 0.22))
+	var sbx := UI.sb(bg, border, 22, 2)
+	c.draw_style_box(sbx, r)
+	var m := c.size * 0.5
+	var col := Color(1, 1, 1, 0.92 if pressed else 0.72)
+	match name:
+		"left":
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(-22, 0), m + Vector2(14, -26), m + Vector2(14, 26)]), col)
+		"right":
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(22, 0), m + Vector2(-14, -26), m + Vector2(-14, 26)]), col)
+		"gas":
+			for k in 5:
+				c.draw_rect(Rect2(m + Vector2(-30, -60 + k * 26), Vector2(60, 12)), col if k < 4 else Color(col, 0.4))
+			c.draw_string(UI.display(700), Vector2(0, c.size.y - 18), "THROTTLE", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 15, col)
+		"brake":
+			c.draw_rect(Rect2(m + Vector2(-34, -34), Vector2(68, 44)), col, false, 3.0)
+			c.draw_line(m + Vector2(-24, -12), m + Vector2(24, -12), col, 3.0)
+			c.draw_string(UI.display(700), Vector2(0, c.size.y - 18), "BRAKE", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 15, col)
+		"up":
+			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
+		"down":
+			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "−", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
+
+
+func _build_center() -> void:
+	lights = Control.new()
+	lights.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	lights.position = Vector2(-150, 96)
+	lights.size = Vector2(300, 60)
+	lights.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lights.draw.connect(func():
+		if _lights_on <= 0 and not _lights_green:
+			return
+		lights.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 16), Rect2(Vector2.ZERO, lights.size))
+		for k in 5:
+			var cc := Vector2(30 + k * 60, 30)
+			var col := Color(0.18, 0.05, 0.05)
+			if _lights_green:
+				col = UI.GOOD
+			elif k < _lights_on:
+				col = Color(1.0, 0.12, 0.08)
+			lights.draw_circle(cc, 18, col)
+			if k < _lights_on or _lights_green:
+				lights.draw_circle(cc, 24, Color(col, 0.18)))
+	root.add_child(lights)
+	msg = UI.label("", 54, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	msg.set_anchors_preset(Control.PRESET_CENTER)
+	msg.position = Vector2(-400, -150)
+	msg.size = Vector2(800, 70)
+	root.add_child(msg)
+	msg_sub = UI.label("", 18, UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	msg_sub.set_anchors_preset(Control.PRESET_CENTER)
+	msg_sub.position = Vector2(-400, -86)
+	msg_sub.size = Vector2(800, 30)
+	root.add_child(msg_sub)
+
+
+func set_lights(n: int, green := false) -> void:
+	_lights_on = n
+	_lights_green = green
+	lights.queue_redraw()
+
+
+func show_message(text: String, sub := "", t := 2.0, color := UI.TEXT) -> void:
+	msg.text = text.to_upper()
+	msg.add_theme_color_override("font_color", color)
+	msg_sub.text = sub
+	_msg_t = t
+	msg.modulate.a = 1.0
+	msg_sub.modulate.a = 1.0
+	msg.scale = Vector2.ONE * 1.12
+	msg.pivot_offset = msg.size * 0.5
+	var tw := msg.create_tween()
+	tw.tween_property(msg, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+# ------------------------------------------------------------------ touch input
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			var p := _pad_at(event.position)
+			if p != "":
+				touches[event.index] = p
+				_on_pad_down(p)
+		else:
+			if touches.has(event.index):
+				touches.erase(event.index)
+		_refresh_pads()
+	elif event is InputEventScreenDrag:
+		if touches.has(event.index):
+			var p := _pad_at(event.position)
+			# allow sliding between the steer buttons and between the pedals
+			if p != "" and p != touches[event.index] and p in ["left", "right", "gas", "brake"]:
+				touches[event.index] = p
+				_refresh_pads()
+
+
+func _pad_at(pos: Vector2) -> String:
+	for name in pads:
+		var c: Control = pads[name]
+		var r := c.get_global_rect().grow(14)
+		if r.has_point(pos):
+			return name
+	return ""
+
+
+func _on_pad_down(p: String) -> void:
+	if p == "up":
+		car.shift_up()
+	elif p == "down":
+		car.shift_down()
+	var game := get_node("/root/Game")
+	if game.setting("haptics"):
+		Input.vibrate_handheld(12)
+
+
+func _refresh_pads() -> void:
+	var active := {}
+	for k in touches:
+		active[touches[k]] = true
+	steer_l = active.has("left")
+	steer_r = active.has("right")
+	gas = active.has("gas")
+	brake = active.has("brake")
+	for name in pads:
+		var c: Control = pads[name]
+		var was: bool = c.get_meta("pressed", false)
+		var now := active.has(name)
+		if was != now:
+			c.set_meta("pressed", now)
+			c.queue_redraw()
+
+
+## Steering from buttons or the phone's tilt, -1..1.
+func steer_input() -> float:
+	if tilt:
+		var g := Input.get_gravity()
+		if g.length() < 0.1:
+			return 0.0
+		var a := atan2(g.y, -g.x) if absf(g.x) > 0.01 else 0.0
+		# landscape: rolling the phone like a wheel changes the gravity's y component
+		var v := clampf(g.y / 9.81, -1.0, 1.0)
+		var o := DisplayServer.screen_get_orientation()
+		if o == DisplayServer.SCREEN_REVERSE_LANDSCAPE:
+			v = -v
+		var dz := 0.04
+		var out := 0.0
+		if absf(v) > dz:
+			out = signf(v) * (absf(v) - dz) / 0.42 * sens
+		return clampf(out, -1.0, 1.0)
+	return (1.0 if steer_r else 0.0) - (1.0 if steer_l else 0.0)
+
+
+# ------------------------------------------------------------------ per-frame
+func _process(delta: float) -> void:
+	if car == null or race == null:
+		return
+	if _msg_t > 0.0:
+		_msg_t -= delta
+		if _msg_t < 0.4:
+			msg.modulate.a = _msg_t / 0.4
+			msg_sub.modulate.a = _msg_t / 0.4
+		if _msg_t <= 0.0:
+			msg.text = ""
+			msg_sub.text = ""
+	_tick -= delta
+	rpm_bar.queue_redraw()
+	if _tick > 0.0:
+		return
+	_tick = 0.05
+	var game := get_node("/root/Game")
+	var mph: bool = game.setting("units") == "mph"
+	var v: float = absf(car.speed) * (2.23694 if mph else 3.6)
+	speed_l.text = str(int(v))
+	unit_l.text = "MPH" if mph else "KM/H"
+	var g: int = car.gear
+	gear_l.text = "R" if g < 0 else ("N" if g == 0 else str(g))
+	var info: Dictionary = race.player_info()
+	pos_l.text = str(info.pos)
+	pos_of.text = "/" + str(info.count)
+	pos_l.get_parent().get_parent().visible = info.count > 1
+	lap_l.text = "%d/%d" % [mini(info.lap, info.laps), info.laps]
+	time_l.text = GameS.fmt_time(info.lap_time) if info.lap_time > 0.0 else "0:00.000"
+	best_l.text = "BEST " + GameS.fmt_time(info.best)
+	if info.delta_valid:
+		delta_l.text = ("+%.2f" % info.delta) if info.delta > 0.0 else ("−%.2f" % -info.delta)
+		delta_l.add_theme_color_override("font_color", UI.BAD if info.delta > 0.0 else UI.GOOD)
+	else:
+		delta_l.text = ""
+	var dmg: float = car.damage_total()
+	dmg_l.text = "DAMAGE %d%%" % int(dmg * 100.0) if dmg > 0.04 else ""
+	var a := []
+	if car.abs_active:
+		a.append("ABS")
+	if car.tc_active:
+		a.append("TC")
+	assist_l.text = "  ".join(a)
+	reset_b.visible = race.can_reset()
+	map.queue_redraw()
+
+
+var _map_pts := PackedVector2Array()
+var _map_xf := Transform2D()
+
+
+func _draw_map() -> void:
+	var t = race.track
+	if _map_pts.is_empty():
+		var b: Rect2 = t.bounds
+		var s := 150.0 / maxf(b.size.x, b.size.y)
+		var off := Vector2(85, 85) - b.get_center() * s
+		_map_xf = Transform2D(0.0, Vector2(s, s), 0.0, off)
+		for i in range(0, t.n, 4):
+			_map_pts.append(_map_xf * Vector2(t.pts[i].x, t.pts[i].z))
+		_map_pts.append(_map_pts[0])
+	map.draw_circle(Vector2(85, 85), 88, Color(0.04, 0.045, 0.06, 0.55))
+	map.draw_polyline(_map_pts, Color(1, 1, 1, 0.16), 7.0, true)
+	map.draw_polyline(_map_pts, Color(1, 1, 1, 0.75), 2.5, true)
+	var sp: Vector3 = t.pts[0]
+	map.draw_circle(_map_xf * Vector2(sp.x, sp.z), 3.5, UI.GOOD)
+	for c in race.cars:
+		if c == car:
+			continue
+		var p: Vector3 = c.global_position
+		map.draw_circle(_map_xf * Vector2(p.x, p.z), 4.0, Color(0.85, 0.87, 0.92))
+	var pp: Vector3 = car.global_position
+	map.draw_circle(_map_xf * Vector2(pp.x, pp.z), 6.5, UI.BG)
+	map.draw_circle(_map_xf * Vector2(pp.x, pp.z), 5.0, UI.ACCENT)
