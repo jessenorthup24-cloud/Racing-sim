@@ -106,11 +106,36 @@ func _show_loading() -> void:
 	v.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	v.position = Vector2(80, -80)
 	loading.add_child(v)
-	v.add_child(UI.caps(info.get("city", ""), 14, UI.ACCENT))
+	var what := "Quick race"
+	if str(cfg.get("event", "")) != "":
+		what = str(game.event(cfg.event).get("name", what))
+	elif cfg.has("daily"):
+		what = "Daily challenge"
+	elif cfg.mode == "practice":
+		what = "Practice"
+	v.add_child(UI.label(what, 18, UI.MUTED, UI.body(500)))
 	v.add_child(UI.heading(info.get("name", cfg.track), 64))
-	v.add_child(UI.label("Layout based on the %s  ·  %.2f km" % [info.get("inspired", ""), info.get("length", 0.0) / 1000.0], 16, UI.MUTED))
-	v.add_child(UI.spacer(0, 24))
-	v.add_child(UI.caps("Building circuit", 12))
+	var car_name: String = game.base(cfg.car).name if game.by_id.has(cfg.car) else ""
+	var bits := "%s, %.2f km, after the %s" % [info.get("city", ""), info.get("length", 0.0) / 1000.0, info.get("inspired", "")]
+	v.add_child(UI.label(bits, 16, UI.MUTED))
+	v.add_child(UI.label("%s%s" % [car_name, "   In the rain" if str(cfg.get("weather", "dry")) == "wet" else ""], 16, UI.TEXT, UI.body(500)))
+	v.add_child(UI.spacer(0, 26))
+	# a thin line with a light running along it while the circuit is built
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(320, 3)
+	var t0 := Time.get_ticks_msec()
+	bar.draw.connect(func():
+		bar.draw_rect(Rect2(Vector2.ZERO, bar.size), Color(1, 1, 1, 0.1))
+		var k := fposmod((Time.get_ticks_msec() - t0) / 900.0, 1.0)
+		var x := (k * 1.4 - 0.4) * bar.size.x
+		bar.draw_rect(Rect2(maxf(x, 0.0), 0, minf(bar.size.x * 0.4, bar.size.x - maxf(x, 0.0)) + minf(x, 0.0), bar.size.y), UI.ACCENT))
+	var redraw := Timer.new()
+	redraw.wait_time = 0.016
+	redraw.autostart = true
+	redraw.timeout.connect(bar.queue_redraw)
+	bar.add_child(redraw)
+	v.add_child(bar)
+	UI.slide_in(v, Vector2(0, 12), 0.4)
 
 
 func _build() -> void:
@@ -159,7 +184,10 @@ func _build() -> void:
 	if (int(game.save.stats.races) < 2 and not autopilot) or OS.get_environment("APEX_HINTS") != "":
 		hud.show_hints()
 	_prepare_mode()
-	loading.queue_free()
+	var ld := loading
+	var lt := ld.create_tween()
+	lt.tween_property(ld, "modulate:a", 0.0, 0.45).set_trans(UI.TRANS).set_ease(UI.EASE)
+	lt.tween_callback(ld.queue_free)
 	phase = "intro"
 	builder.set_start_lights(0)
 	var sfx := get_node_or_null("/root/Sfx")
@@ -811,7 +839,7 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	p.add_child(v)
 	var head := UI.hbox()
 	var hv := UI.vbox(2)
-	hv.add_child(UI.caps(game.tracks[cfg.track].name, 13, UI.ACCENT))
+	hv.add_child(UI.caps(game.tracks[cfg.track].name, 13))
 	var title := "Results"
 	if cfg.mode == "tt":
 		title = ["No medal", "Bronze", "Silver", "Gold"][_medal(state[player].best)]
@@ -824,7 +852,9 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	head.add_child(UI.spacer(0, 0, true))
 	var mv := UI.vbox(0)
 	mv.add_child(UI.caps("Earned", 12))
-	mv.add_child(UI.money(out.earned, 40, UI.GOOD if out.earned > 0 else UI.MUTED))
+	var earned_l := UI.money(0, 40, UI.GOOD if out.earned > 0 else UI.MUTED)
+	mv.add_child(earned_l)
+	UI.count_to(earned_l, 0.0, float(out.earned), func(x: float): return "$" + GameS.fmt_money(int(round(x))), 1.1)
 	head.add_child(mv)
 	v.add_child(head)
 	v.add_child(UI.rule())
@@ -863,8 +893,10 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	flow.add_theme_constant_override("h_separation", 22)
 	flow.add_theme_constant_override("v_separation", 2)
 	for n in out.notes:
-		flow.add_child(UI.label("•  " + n, 15, UI.GOLD))
+		flow.add_child(UI.label(n, 15, UI.GOLD))
 	v.add_child(flow)
+	UI.stagger(list, 0.045, 0.3, 0.15)
+	UI.stagger(flow, 0.08, 0.3, 0.15 + rows.size() * 0.045)
 	if out.has("xp"):
 		var xh := UI.hbox(12)
 		xh.add_child(UI.caps("Driver level %d" % out.level, 12, UI.ACCENT if out.level_up else UI.MUTED))
@@ -872,9 +904,15 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		bar.custom_minimum_size = Vector2(220, 8)
 		bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		var prog: float = game.level_progress()
+		var shown := {"p": 0.0 if out.level_up else maxf(prog - 0.25, 0.0)}
 		bar.draw.connect(func():
 			bar.draw_rect(Rect2(Vector2.ZERO, bar.size), Color(1, 1, 1, 0.1))
-			bar.draw_rect(Rect2(Vector2.ZERO, Vector2(bar.size.x * prog, bar.size.y)), UI.ACCENT))
+			bar.draw_rect(Rect2(Vector2.ZERO, Vector2(bar.size.x * shown.p, bar.size.y)), UI.ACCENT))
+		var bt := bar.create_tween()
+		bt.tween_interval(0.5)
+		bt.tween_method(func(x: float):
+			shown.p = x
+			bar.queue_redraw(), shown.p, prog, 0.9).set_trans(UI.TRANS).set_ease(UI.EASE)
 		xh.add_child(bar)
 		xh.add_child(UI.label("+%d XP" % out.xp, 14, UI.TEXT, UI.body(600)))
 		v.add_child(xh)
@@ -888,20 +926,28 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		bh.add_child(UI.button("Next round", func(): game.start_event(game.event(cfg.event)), true, 220))
 	bh.add_child(UI.button("Continue", _to_menu, cfg.mode != "champ" or out.champ.has("final"), 200))
 	v.add_child(bh)
-	UI.fade_in(bg)
+	UI.fade_in(bg, 0.3)
+	_rise.call_deferred(p)
 	return bg
+
+
+func _rise(p: Control) -> void:
+	if is_instance_valid(p):
+		p.pivot_offset = p.size * 0.5
+		p.scale = Vector2.ONE * 0.97
+		var tw := p.create_tween()
+		tw.tween_property(p, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(UI.EASE)
 
 
 func _retry() -> void:
 	if cfg.mode == "champ":
 		_to_menu()
 		return
-	get_tree().reload_current_scene()
+	game.go_scene("res://scenes/race.tscn")
 
 
 func _to_menu() -> void:
-	get_tree().paused = false
-	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+	game.go_scene("res://scenes/menu.tscn")
 
 
 ## Test hook: drive the in-race controls (camera, pause menu, pads, swipe look, reset, quit).
@@ -918,7 +964,7 @@ func _ui_test() -> void:
 			labels.append(b.text)
 		print("UI pause menu: ", labels)
 		for b in paused_ui.find_children("*", "Button", true, false):
-			if b.text == "RESUME":
+			if b.text.to_upper() == "RESUME":
 				b.pressed.emit()
 		print("UI resumed paused=", get_tree().paused, " ui=", paused_ui)
 	elif _ui_step == 1 and t > 3.0:
@@ -959,7 +1005,7 @@ func _ui_test() -> void:
 		player.damage.body = 0.25
 		_pause()
 		for b in paused_ui.find_children("*", "Button", true, false):
-			if b.text in ["QUIT TO MENU", "RETIRE FROM ROUND"]:
+			if b.text.to_upper() in ["QUIT TO MENU", "RETIRE FROM ROUND"]:
 				print("UI pressing ", b.text)
 				var tree := get_tree()
 				if OS.get_environment("APEX_TEST") != "":
@@ -968,7 +1014,7 @@ func _ui_test() -> void:
 				break
 		# a championship asks first
 		for b in paused_ui.find_children("*", "Button", true, false):
-			if is_instance_valid(b) and b.text == "RETIRE":
+			if is_instance_valid(b) and b.text.to_upper() == "RETIRE":
 				print("UI confirming RETIRE")
 				b.pressed.emit()
 
@@ -998,9 +1044,7 @@ func _pause() -> void:
 	v.add_child(UI.heading("Paused", 48))
 	v.add_child(UI.button("Resume", _resume, true))
 	if cfg.mode != "champ":
-		v.add_child(UI.button("Restart", func():
-			get_tree().paused = false
-			get_tree().reload_current_scene()))
+		v.add_child(UI.button("Restart", func(): game.go_scene("res://scenes/race.tscn")))
 	if hud.tilt:
 		v.add_child(UI.button("Recenter tilt", func():
 			hud.recenter_tilt()

@@ -85,7 +85,7 @@ func _run() -> void:
 	print("ACTION starter modal: choose first car")
 	var sc := _page_controls()
 	for c in sc:
-		if c is Button and c.text == "CHOOSE":
+		if c is Button and c.text.to_upper() == "CHOOSE":
 			_press(c)
 			break
 	await _frames(3)

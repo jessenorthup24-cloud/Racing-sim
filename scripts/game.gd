@@ -4,7 +4,7 @@ extends Node
 
 const Perf = preload("res://scripts/perf.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.1.6"
+const VERSION := "0.1.7"
 
 signal money_changed(value: int)
 signal garage_changed
@@ -706,13 +706,46 @@ func start_daily(d: Dictionary) -> void:
 	_go_race()
 
 
+var _fader: ColorRect
+var _changing := false
+
+
+## Every scene change fades through the backdrop colour instead of cutting.
+func go_scene(path: String) -> void:
+	if _changing:
+		return
+	_changing = true
+	if _fader == null:
+		var layer := CanvasLayer.new()
+		layer.layer = 100
+		layer.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(layer)
+		_fader = ColorRect.new()
+		_fader.color = Color(0.03, 0.035, 0.045)
+		_fader.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_fader.modulate.a = 0.0
+		layer.add_child(_fader)
+	_fader.mouse_filter = Control.MOUSE_FILTER_STOP
+	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.tween_property(_fader, "modulate:a", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	await tw.finished
+	get_tree().paused = false
+	get_tree().change_scene_to_file(path)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var tw2 := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw2.tween_property(_fader, "modulate:a", 0.0, 0.4).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_fader.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_changing = false
+
+
 func _go_race() -> void:
 	if has_meta("test_no_race"):
 		# UI tests: report what would start instead of loading the race
 		print("RACE_START mode=%s track=%s laps=%s field=%d car=%s weather=%s" % [pending.mode, pending.track, pending.laps, pending.field.size(), pending.car, pending.get("weather", "dry")])
 		set_meta("last_race", pending.duplicate(true))
 		return
-	get_tree().change_scene_to_file("res://scenes/race.tscn")
+	go_scene("res://scenes/race.tscn")
 
 
 ## Called by the race when the player takes the flag. Returns what the results screen shows.
@@ -1009,8 +1042,7 @@ func dailies() -> Array:
 	for d in out:
 		d.done = d.id in save.daily.done
 		d.weather = "wet" if rng.randf() < 0.35 else "dry"
-		if d.weather == "wet":
-			d.desc += " In the rain."
+
 	return out
 
 

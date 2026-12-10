@@ -1,18 +1,25 @@
 extends RefCounted
 ## Shared look: fonts, colours, theme and small widget builders for the menus and HUD.
 
-const BG := Color("0b0c0f")
-const PANEL := Color(0.075, 0.082, 0.1, 0.94)
-const PANEL2 := Color("1a1d24")
-const LINE := Color("2b2f38")
-const TEXT := Color("f3f3f1")
-const MUTED := Color("8d939e")
-const ACCENT := Color("ff5a36")
-const GOOD := Color("3ddc97")
-const BAD := Color("ff4d5e")
-const GOLD := Color("e8c468")
+# "Pit wall at night": graphite glass over the showroom, barrier-white text and main actions,
+# and the timing screen's fastest-lap purple used only for selection and focus.
+const BG := Color("15171c")
+const PANEL := Color(0.098, 0.106, 0.129, 0.86)
+const PANEL2 := Color("22252d")
+const LINE := Color(1, 1, 1, 0.09)
+const TEXT := Color("f2f4f7")
+const MUTED := Color("8b929d")
+const FAINT := Color("5d636d")
+const ACCENT := Color("9f6bff")
+const CTA := Color("f2f4f7")
+const CTA_TEXT := Color("15171c")
+const GOOD := Color("3ddc84")
+const BAD := Color("ff5468")
+const GOLD := Color("f2c94c")
 const SILVER := Color("c9ced6")
 const BRONZE := Color("cd8a57")
+const EASE := Tween.EASE_OUT
+const TRANS := Tween.TRANS_CUBIC
 
 static var _fonts := {}
 static var _theme: Theme
@@ -60,25 +67,28 @@ static func theme() -> Theme:
 	t.default_font_size = 18
 	t.set_color("font_color", "Label", TEXT)
 	t.set_color("font_color", "Button", TEXT)
-	t.set_color("font_hover_color", "Button", Color.WHITE)
-	t.set_color("font_pressed_color", "Button", Color.WHITE)
-	t.set_color("font_disabled_color", "Button", MUTED * Color(1, 1, 1, 0.6))
+	t.set_color("font_hover_color", "Button", TEXT)
+	t.set_color("font_pressed_color", "Button", TEXT)
+	t.set_color("font_hover_pressed_color", "Button", TEXT)
+	t.set_color("font_disabled_color", "Button", FAINT)
 	t.set_color("font_focus_color", "Button", TEXT)
 	t.set_font("font", "Button", display(600))
-	t.set_font_size("font_size", "Button", 22)
-	t.set_stylebox("normal", "Button", sb(PANEL2, LINE))
-	t.set_stylebox("hover", "Button", sb(PANEL2.lightened(0.05), Color("454b57")))
-	t.set_stylebox("pressed", "Button", sb(ACCENT.darkened(0.25), ACCENT))
-	t.set_stylebox("disabled", "Button", sb(PANEL2.darkened(0.2), LINE))
+	t.set_font_size("font_size", "Button", 21)
+	# secondary actions: a hairline outline that fills a little when touched
+	t.set_stylebox("normal", "Button", sb(Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.16), 12))
+	t.set_stylebox("hover", "Button", sb(Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.22), 12))
+	t.set_stylebox("pressed", "Button", sb(Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.3), 12))
+	t.set_stylebox("hover_pressed", "Button", sb(Color(1, 1, 1, 0.12), Color(1, 1, 1, 0.3), 12))
+	t.set_stylebox("disabled", "Button", sb(Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.06), 12))
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	t.set_stylebox("panel", "Panel", sb(PANEL, LINE, 18))
-	t.set_stylebox("panel", "PanelContainer", sb(PANEL, LINE, 18, 1, Vector4(22, 18, 22, 18)))
+	t.set_stylebox("panel", "Panel", sb(PANEL, Color(0, 0, 0, 0), 22))
+	t.set_stylebox("panel", "PanelContainer", sb(PANEL, Color(0, 0, 0, 0), 22, 0, Vector4(24, 20, 24, 20)))
 	t.set_constant("separation", "VBoxContainer", 10)
 	t.set_constant("separation", "HBoxContainer", 10)
 	# sliders
-	var groove := sb(Color("2a2e37"), Color(0, 0, 0, 0), 4, 0, Vector4(0, 3, 0, 3))
+	var groove := sb(Color(1, 1, 1, 0.1), Color(0, 0, 0, 0), 2, 0, Vector4(0, 2, 0, 2))
 	t.set_stylebox("slider", "HSlider", groove)
-	var fill := sb(ACCENT, Color(0, 0, 0, 0), 4, 0, Vector4(0, 3, 0, 3))
+	var fill := sb(ACCENT, Color(0, 0, 0, 0), 2, 0, Vector4(0, 2, 0, 2))
 	t.set_stylebox("grabber_area", "HSlider", fill)
 	t.set_stylebox("grabber_area_highlight", "HSlider", fill)
 	var g := Image.create(28, 28, false, Image.FORMAT_RGBA8)
@@ -86,8 +96,8 @@ static func theme() -> Theme:
 	for y in 28:
 		for x in 28:
 			var d := Vector2(x - 13.5, y - 13.5).length()
-			if d < 12.5:
-				g.set_pixel(x, y, Color.WHITE if d < 11.0 else Color(1, 1, 1, 12.5 - d))
+			if d < 10.5:
+				g.set_pixel(x, y, Color.WHITE if d < 9.0 else Color(1, 1, 1, 10.5 - d))
 	var gt := ImageTexture.create_from_image(g)
 	t.set_icon("grabber", "HSlider", gt)
 	t.set_icon("grabber_highlight", "HSlider", gt)
@@ -100,8 +110,9 @@ static func theme() -> Theme:
 		t.set_icon(ic, "CheckButton", off_t)
 	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
 		t.set_stylebox(st, "CheckButton", StyleBoxEmpty.new())
-	t.set_stylebox("scroll", "VScrollBar", sb(Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
-	t.set_stylebox("grabber", "VScrollBar", sb(Color(1, 1, 1, 0.18), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
+	t.set_stylebox("scroll", "VScrollBar", sb(Color(1, 1, 1, 0.0), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
+	t.set_stylebox("grabber", "VScrollBar", sb(Color(1, 1, 1, 0.16), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
+	t.set_stylebox("grabber_highlight", "VScrollBar", sb(Color(1, 1, 1, 0.28), Color(0, 0, 0, 0), 3, 0, Vector4(2, 0, 2, 0)))
 	t.set_stylebox("scroll", "HScrollBar", sb(Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), 3, 0, Vector4(0, 2, 0, 2)))
 	t.set_stylebox("grabber", "HScrollBar", sb(Color(1, 1, 1, 0.18), Color(0, 0, 0, 0), 3, 0, Vector4(0, 2, 0, 2)))
 	_theme = t
@@ -110,8 +121,8 @@ static func theme() -> Theme:
 
 ## Style every state of a button so a selection shows even while a finger still "hovers" it
 ## (touch screens leave the last tapped button in the hover state).
-static func paint(b: Button, selected: bool, sel_bg: Color = ACCENT, radius := 10, pad := Vector4(12, 6, 12, 6), sel_font: Color = Color.WHITE,
-		off_bg: Color = Color(1, 1, 1, 0.04), off_border: Color = LINE, off_font: Color = MUTED, sel_border: Color = Color(0, 0, 0, 0)) -> void:
+static func paint(b: Button, selected: bool, sel_bg: Color = CTA, radius := 10, pad := Vector4(12, 6, 12, 6), sel_font: Color = CTA_TEXT,
+		off_bg: Color = Color(1, 1, 1, 0.0), off_border: Color = Color(0, 0, 0, 0), off_font: Color = MUTED, sel_border: Color = Color(0, 0, 0, 0)) -> void:
 	var states := ["normal", "hover", "pressed", "hover_pressed", "disabled"]
 	var fonts := ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
@@ -122,16 +133,34 @@ static func paint(b: Button, selected: bool, sel_bg: Color = ACCENT, radius := 1
 		for fc in fonts:
 			b.add_theme_color_override(fc, sel_font)
 	else:
-		b.add_theme_stylebox_override("normal", sb(off_bg, off_border, radius, 1, pad))
-		b.add_theme_stylebox_override("hover", sb(off_bg.lightened(0.04) if off_bg.a > 0.0 else Color(1, 1, 1, 0.05), off_border.lightened(0.2), radius, 1, pad))
-		b.add_theme_stylebox_override("pressed", sb(sel_bg.darkened(0.25), sel_bg, radius, 1, pad))
-		b.add_theme_stylebox_override("hover_pressed", sb(sel_bg.darkened(0.25), sel_bg, radius, 1, pad))
-		b.add_theme_stylebox_override("disabled", sb(off_bg, off_border, radius, 1, pad))
+		var bw := 1 if off_border.a > 0.0 else 0
+		b.add_theme_stylebox_override("normal", sb(off_bg, off_border, radius, bw, pad))
+		b.add_theme_stylebox_override("hover", sb(Color(1, 1, 1, maxf(off_bg.a, 0.0) + 0.04), off_border, radius, bw, pad))
+		b.add_theme_stylebox_override("pressed", sb(Color(1, 1, 1, maxf(off_bg.a, 0.0) + 0.1), off_border, radius, bw, pad))
+		b.add_theme_stylebox_override("hover_pressed", sb(Color(1, 1, 1, maxf(off_bg.a, 0.0) + 0.1), off_border, radius, bw, pad))
+		b.add_theme_stylebox_override("disabled", sb(off_bg, off_border, radius, bw, pad))
 		b.add_theme_color_override("font_color", off_font)
 		b.add_theme_color_override("font_hover_color", TEXT)
-		b.add_theme_color_override("font_pressed_color", Color.WHITE)
-		b.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
+		b.add_theme_color_override("font_pressed_color", TEXT)
+		b.add_theme_color_override("font_hover_pressed_color", TEXT)
 		b.add_theme_color_override("font_focus_color", off_font)
+	press_fx(b)
+
+
+## A touch squeezes the control slightly and lets it spring back: the response a finger expects.
+static func press_fx(c: Control, amount := 0.965) -> void:
+	if c.has_meta("press_fx") or not (c is BaseButton):
+		return
+	c.set_meta("press_fx", true)
+	var b := c as BaseButton
+	b.button_down.connect(func():
+		c.pivot_offset = c.size * 0.5
+		var tw := c.create_tween()
+		tw.tween_property(c, "scale", Vector2.ONE * amount, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT))
+	b.button_up.connect(func():
+		c.pivot_offset = c.size * 0.5
+		var tw := c.create_tween()
+		tw.tween_property(c, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 
 
 static func _switch_tex(on: bool) -> ImageTexture:
@@ -173,23 +202,27 @@ static func heading(text: String, size := 40) -> Label:
 	return label(text.to_upper(), size, TEXT, display(700))
 
 
+## Small secondary label: sentence case, quiet.
 static func caps(text: String, size := 14, color := MUTED) -> Label:
-	var l := label(text.to_upper(), size, color, body(600))
-	return l
+	return label(text, size + 1, color, body(500))
 
 
+## Primary: solid barrier white. Secondary: the outlined theme button.
 static func button(text: String, cb: Callable, primary := false, min_w := 0.0, h := 54.0) -> Button:
 	var b := Button.new()
-	b.text = text.to_upper()
+	b.text = text
 	b.custom_minimum_size = Vector2(min_w, h)
 	if primary:
-		b.add_theme_stylebox_override("normal", sb(ACCENT, Color(0, 0, 0, 0)))
-		b.add_theme_stylebox_override("hover", sb(ACCENT.lightened(0.08), Color(0, 0, 0, 0)))
-		b.add_theme_stylebox_override("pressed", sb(ACCENT.darkened(0.2), Color(0, 0, 0, 0)))
-		b.add_theme_color_override("font_color", Color.WHITE)
+		b.add_theme_stylebox_override("normal", sb(CTA, Color(0, 0, 0, 0), 12))
+		b.add_theme_stylebox_override("hover", sb(Color("ffffff"), Color(0, 0, 0, 0), 12))
+		b.add_theme_stylebox_override("pressed", sb(Color("d9dce1"), Color(0, 0, 0, 0), 12))
+		b.add_theme_stylebox_override("hover_pressed", sb(Color("d9dce1"), Color(0, 0, 0, 0), 12))
+		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+			b.add_theme_color_override(fc, CTA_TEXT)
 	b.pressed.connect(func():
 		_click()
 		cb.call())
+	press_fx(b)
 	return b
 
 
@@ -202,7 +235,7 @@ static func _click() -> void:
 
 static func panel(pad := Vector4(22, 18, 22, 18), bg := PANEL, radius := 18) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", sb(bg, LINE, radius, 1, pad))
+	p.add_theme_stylebox_override("panel", sb(bg, Color(0, 0, 0, 0), radius, 0, pad))
 	return p
 
 
@@ -241,10 +274,10 @@ static func stat_bar(name: String, value: float, preview := -1.0, w := 260.0) ->
 	top.add_child(caps(name, 12))
 	v.add_child(top)
 	var bar := Control.new()
-	bar.custom_minimum_size = Vector2(w, 6)
+	bar.custom_minimum_size = Vector2(w, 4)
 	bar.draw.connect(func():
 		var r := Rect2(Vector2.ZERO, bar.size)
-		bar.draw_rect(r, Color(1, 1, 1, 0.08))
+		bar.draw_rect(r, Color(1, 1, 1, 0.1))
 		if preview > value:
 			bar.draw_rect(Rect2(0, 0, r.size.x * clampf(preview, 0, 1), r.size.y), ACCENT)
 		bar.draw_rect(Rect2(0, 0, r.size.x * clampf(value, 0, 1), r.size.y), TEXT))
@@ -274,7 +307,35 @@ static func money(n: int, size := 22, color := TEXT) -> Label:
 	return label("$" + preload("res://scripts/game.gd").fmt_money(n), size, color, display(600))
 
 
-static func fade_in(c: CanvasItem, t := 0.22) -> void:
+static func fade_in(c: CanvasItem, t := 0.22, delay := 0.0) -> void:
 	c.modulate.a = 0.0
 	var tw := c.create_tween()
-	tw.tween_property(c, "modulate:a", 1.0, t).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if delay > 0.0:
+		tw.tween_interval(delay)
+	tw.tween_property(c, "modulate:a", 1.0, t).set_trans(TRANS).set_ease(EASE)
+
+
+## Fade in while gliding a short way into place. For controls that are not laid out by a
+## container (a container would overwrite the position).
+static func slide_in(c: Control, from := Vector2(18, 0), t := 0.32, delay := 0.0) -> void:
+	var to := c.position
+	c.position = to + from
+	c.modulate.a = 0.0
+	var tw := c.create_tween().set_parallel(true)
+	tw.tween_property(c, "position", to, t).set_trans(TRANS).set_ease(EASE).set_delay(delay)
+	tw.tween_property(c, "modulate:a", 1.0, t * 0.8).set_trans(TRANS).set_ease(EASE).set_delay(delay)
+
+
+## Reveal the children of a container one after another (fade only, the container owns layout).
+static func stagger(box: Node, step := 0.04, t := 0.26, delay := 0.0) -> void:
+	var i := 0
+	for c in box.get_children():
+		if c is CanvasItem:
+			fade_in(c, t, delay + i * step)
+			i += 1
+
+
+## Count a money or number label from one value to another.
+static func count_to(l: Label, from: float, to: float, fmt: Callable, t := 0.6) -> void:
+	var tw := l.create_tween()
+	tw.tween_method(func(x: float): l.text = fmt.call(x), from, to, t).set_trans(Tween.TRANS_QUART).set_ease(EASE)

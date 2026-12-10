@@ -32,12 +32,22 @@ var q_diff := 1
 var q_weather := 0
 var level_l: Label
 var level_bar: Control
+var nav_rail: VBoxContainer
+var nav_marker: ColorRect
+var header: HBoxContainer
+var _money_shown := 0
+var _level_shown := 0.0
+var _first_page := true
+var _cam_len := 0.0
+var _spin_vel := 0.22
+var _dragging := false
 
 
 func _ready() -> void:
 	game = get_node("/root/Game")
 	_showroom()
 	_build_ui()
+	_opening()
 	game.money_changed.connect(func(_v): _refresh_money())
 	var ota := get_node_or_null("/root/Ota")
 	if ota:
@@ -171,7 +181,7 @@ void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz; }
 void fragment(){ float d = length(wp.xz); float pool = exp(-d * d * 0.02);
 vec3 c = mix(vec3(0.02,0.022,0.026), vec3(0.11,0.115,0.125), pool);
 float ring = smoothstep(3.55, 3.6, d) * (1.0 - smoothstep(3.6, 3.65, d));
-c += vec3(1.0, 0.35, 0.21) * ring * 0.6;
+c += vec3(0.62, 0.42, 1.0) * ring * 0.32;
 ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.6; }"""
 	fm.shader = sh
 	floor.material_override = fm
@@ -199,21 +209,33 @@ ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.6; }"""
 	fill.position = Vector3(-3, 1.5, 4)
 	fill.omni_range = 9.0
 	fill.light_energy = 1.2
-	fill.light_color = Color(1.0, 0.5, 0.35)
+	fill.light_color = Color(0.62, 0.45, 1.0)
 	add_child(fill)
 	cam = Camera3D.new()
 	cam.fov = 34.0
 	add_child(cam)
 	cam.make_current()
-	_frame_cam(5.0)
+	_frame_cam(5.0, true)
 
 
-func _frame_cam(length: float) -> void:
-	var d := 6.4 + length * 1.75
+func _frame_cam(length: float, instant := false) -> void:
+	var to := 6.4 + length * 1.75
+	if instant or _cam_len <= 0.0:
+		_cam_len = length
+		_place_cam()
+		return
+	var tw := create_tween()
+	tw.tween_method(func(x: float):
+		_cam_len = x
+		_place_cam(), _cam_len, length, 0.6).set_trans(UI.TRANS).set_ease(Tween.EASE_IN_OUT)
+
+
+func _place_cam() -> void:
+	var d := 6.4 + _cam_len * 1.75
 	cam.position = Vector3(-d * 0.62, d * 0.25, d * 0.78)
 	cam.look_at(Vector3(0, 0.5, 0), Vector3.UP)
 	# push the car toward the right of the screen, the panels live on the left
-	cam.h_offset = -(length * 0.62 + 1.6)
+	cam.h_offset = -(_cam_len * 0.62 + 1.6)
 
 
 func show_car(id: String) -> void:
@@ -221,7 +243,10 @@ func show_car(id: String) -> void:
 		return
 	show_id = id
 	for c in turntable.get_children():
-		c.queue_free()
+		# the outgoing car sinks through the floor
+		var out := c.create_tween()
+		out.tween_property(c, "position:y", -1.6, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		out.tween_callback(c.queue_free)
 	var base: Dictionary = game.base(id)
 	var scn: PackedScene = load("res://assets/cars/" + base.file)
 	var inst := scn.instantiate()
@@ -229,9 +254,10 @@ func show_car(id: String) -> void:
 	_fix_mats(inst)
 	_frame_cam(base.dims.length)
 	inst.scale = Vector3.ONE * 0.96
-	var tw := inst.create_tween()
-	inst.position.y = 0.25
-	tw.tween_property(inst, "position:y", 0.0, 0.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	inst.position.y = 0.5
+	var tw := inst.create_tween().set_parallel(true)
+	tw.tween_property(inst, "position:y", 0.0, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(0.12)
+	tw.tween_property(inst, "scale", Vector3.ONE, 0.5).set_trans(UI.TRANS).set_ease(UI.EASE).set_delay(0.12)
 
 
 func _fix_mats(n: Node) -> void:
@@ -239,8 +265,20 @@ func _fix_mats(n: Node) -> void:
 
 
 func _process(delta: float) -> void:
-	_spin += delta * 0.22
+	# slow turntable; a swipe across the showroom spins it and it eases back to the slow turn
+	_spin_vel = lerpf(_spin_vel, 0.22, 1.0 - exp(-delta * (0.8 if not _dragging else 0.0)))
+	_spin += delta * _spin_vel
 	turntable.rotation.y = _spin
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if modal:
+		return
+	if event is InputEventScreenTouch:
+		_dragging = event.pressed and event.position.x > get_viewport().get_visible_rect().size.x * 0.45
+	elif event is InputEventScreenDrag and _dragging:
+		_spin += event.relative.x * 0.006
+		_spin_vel = clampf(event.velocity.x * 0.004, -6.0, 6.0)
 
 
 # ------------------------------------------------------------------ frame
@@ -268,59 +306,57 @@ func _build_ui() -> void:
 	shade.custom_minimum_size = Vector2(900, 0)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(shade)
-	# nav rail
-	var rail := UI.vbox(6)
-	rail.position = Vector2(18, 92)
+	# nav rail: plain words, a purple marker slides to the page you are on
+	var rail := UI.vbox(2)
+	rail.position = Vector2(22, 96)
 	ui.add_child(rail)
+	nav_rail = rail
 	for item in [["home", "Home"], ["career", "Career"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
 		var b := Button.new()
-		b.text = item[1].to_upper()
-		b.custom_minimum_size = Vector2(150, 50)
+		b.text = item[1]
+		b.custom_minimum_size = Vector2(150, 48)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_override("font", UI.display(600))
-		b.add_theme_font_size_override("font_size", 20)
+		b.add_theme_font_size_override("font_size", 22)
 		var pid: String = item[0]
 		b.pressed.connect(func():
 			UI._click()
 			_go(pid))
 		rail.add_child(b)
 		nav_buttons[pid] = b
-	# top bar
-	var logo := UI.label("APEXLINE", 34, UI.TEXT, UI.display(700))
-	logo.position = Vector2(24, 22)
+	nav_marker = ColorRect.new()
+	nav_marker.color = UI.ACCENT
+	nav_marker.size = Vector2(3, 22)
+	nav_marker.position = Vector2(12, 96 + 13)
+	nav_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(nav_marker)
+	# top bar: the name on the left; level and credits on the right, as plain figures
+	var logo := UI.label("APEXLINE", 30, UI.TEXT, UI.display(700))
+	logo.position = Vector2(30, 24)
 	ui.add_child(logo)
-	var tag := UI.caps("Street circuit racing", 11, UI.ACCENT)
-	tag.position = Vector2(170, 38)
-	ui.add_child(tag)
-	var mp := UI.panel(Vector4(18, 6, 18, 6), Color(0.06, 0.065, 0.08, 0.85), 22)
-	mp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	mp.position = Vector2(-250, 20)
-	mp.custom_minimum_size = Vector2(226, 0)
-	ui.add_child(mp)
-	var mh := UI.hbox(10)
-	mh.alignment = BoxContainer.ALIGNMENT_END
-	mh.add_child(UI.caps("Credits", 11))
-	money_l = UI.money(game.money(), 26)
-	mh.add_child(money_l)
-	mp.add_child(mh)
-	# driver level, with progress to the next
-	var lp := UI.panel(Vector4(16, 6, 16, 6), Color(0.06, 0.065, 0.08, 0.85), 22)
-	lp.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	lp.position = Vector2(-430, 20)
-	lp.custom_minimum_size = Vector2(170, 0)
-	ui.add_child(lp)
-	var lh := UI.hbox(10)
-	lh.add_child(UI.caps("Level", 11))
-	level_l = UI.label(str(game.level()), 26, UI.TEXT, UI.display(700))
-	lh.add_child(level_l)
+	header = UI.hbox(30)
+	header.anchor_left = 1.0
+	header.anchor_right = 1.0
+	header.offset_left = -30
+	header.offset_right = -30
+	header.offset_top = 22
+	header.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	header.alignment = BoxContainer.ALIGNMENT_END
+	ui.add_child(header)
+	var lv := UI.vbox(5)
+	lv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	level_l = UI.label("Level %d" % game.level(), 15, UI.TEXT, UI.body(600))
+	lv.add_child(level_l)
 	level_bar = Control.new()
-	level_bar.custom_minimum_size = Vector2(64, 6)
-	level_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	level_bar.custom_minimum_size = Vector2(96, 3)
 	level_bar.draw.connect(func():
 		level_bar.draw_rect(Rect2(Vector2.ZERO, level_bar.size), Color(1, 1, 1, 0.12))
-		level_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(level_bar.size.x * game.level_progress(), level_bar.size.y)), UI.ACCENT))
-	lh.add_child(level_bar)
-	lp.add_child(lh)
+		level_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(level_bar.size.x * _level_shown, level_bar.size.y)), UI.ACCENT))
+	lv.add_child(level_bar)
+	header.add_child(lv)
+	money_l = UI.money(game.money(), 30)
+	_money_shown = game.money()
+	header.add_child(money_l)
 	# page container
 	content = Control.new()
 	content.position = Vector2(188, 92)
@@ -339,21 +375,67 @@ func _build_ui() -> void:
 	ui.add_child(toast_box)
 
 
+## Credits count to their new value instead of jumping.
+func _opening() -> void:
+	var veil := ColorRect.new()
+	veil.color = Color(0.03, 0.035, 0.045)
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(veil)
+	ui.move_child(veil, 0)
+	var tw := veil.create_tween()
+	tw.tween_property(veil, "modulate:a", 0.0, 0.6).set_trans(UI.TRANS).set_ease(UI.EASE)
+	tw.tween_callback(veil.queue_free)
+	UI.stagger(nav_rail, 0.035, 0.3, 0.1)
+	UI.fade_in(header, 0.4, 0.2)
+	UI.fade_in(nav_marker, 0.4, 0.35)
+
+
 func _refresh_money() -> void:
-	money_l.text = "$" + GameS.fmt_money(game.money())
+	var to = game.money()
+	if to == _money_shown:
+		money_l.text = "$" + GameS.fmt_money(to)
+		return
+	UI.count_to(money_l, float(_money_shown), float(to), func(x: float): return "$" + GameS.fmt_money(int(round(x))), 0.7)
+	_money_shown = to
 
 
 func _toast(text: String, t := 2.6) -> void:
-	var p := UI.panel(Vector4(18, 12, 18, 12), Color(0.08, 0.085, 0.1, 0.96), 14)
-	p.add_child(UI.label(text, 16, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER))
+	var p := UI.panel(Vector4(20, 12, 20, 12), Color(0.13, 0.14, 0.17, 0.97), 14)
+	var tl := UI.label(text, 16, UI.TEXT, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD
+	p.add_child(tl)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_box.add_child(p)
-	UI.fade_in(p)
+	UI.fade_in(p, 0.25)
 	get_tree().create_timer(t).timeout.connect(func():
 		if is_instance_valid(p):
 			var tw := p.create_tween()
 			tw.tween_property(p, "modulate:a", 0.0, 0.3)
 			tw.tween_callback(p.queue_free))
+
+
+func _move_marker(p: String) -> void:
+	if not nav_buttons.has(p) or nav_marker == null:
+		return
+	var b: Button = nav_buttons[p]
+	var y: float = nav_rail.position.y + b.position.y + (b.size.y - nav_marker.size.y) * 0.5
+	var tw := nav_marker.create_tween()
+	tw.tween_property(nav_marker, "position:y", y, 0.28).set_trans(UI.TRANS).set_ease(UI.EASE)
+	# the level line fills to where the driver is
+	var lp: float = game.level_progress()
+	if absf(lp - _level_shown) > 0.001:
+		var tl := level_bar.create_tween()
+		tl.tween_method(func(x: float):
+			_level_shown = x
+			level_bar.queue_redraw(), _level_shown, lp, 0.6).set_trans(UI.TRANS).set_ease(UI.EASE)
+
+
+## Page entrance: glide in from a little to the right. The very first page waits for the
+## opening sequence.
+func _enter(c: Control) -> void:
+	UI.slide_in(c, Vector2(22, 0), 0.34, 0.25 if _first_page else 0.0)
+	_first_page = false
 
 
 func _clear() -> void:
@@ -365,7 +447,8 @@ func _go(p: String) -> void:
 	page = p
 	for k in nav_buttons:
 		var b: Button = nav_buttons[k]
-		UI.paint(b, k == p, Color(1, 1, 1, 0.08), 12, Vector4(18, 10, 18, 10), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
+		UI.paint(b, k == p, Color(0, 0, 0, 0), 10, Vector4(14, 8, 14, 8), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
+	_move_marker.call_deferred(p)
 	_clear()
 	match p:
 		"home":
@@ -385,13 +468,13 @@ func _go(p: String) -> void:
 
 
 func _page_panel(w := 520.0) -> VBoxContainer:
-	var p := UI.panel(Vector4(26, 22, 26, 22), Color(0.055, 0.06, 0.075, 0.9))
+	var p := UI.panel(Vector4(28, 24, 28, 24), UI.PANEL, 22)
 	p.custom_minimum_size = Vector2(w, 0)
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	p.offset_right = w
 	content.add_child(p)
-	UI.fade_in(p)
+	_enter(p)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	p.add_child(sc)
@@ -411,12 +494,12 @@ func _page_home() -> void:
 	content.add_child(v)
 	UI.fade_in(v)
 	var b: Dictionary = game.base(id)
-	v.add_child(UI.caps(b.make, 14, UI.ACCENT))
+	v.add_child(UI.label(b.make, 17, UI.MUTED, UI.body(600)))
 	var nm: String = b.name.trim_prefix(b.make + " ")
 	v.add_child(UI.heading(nm, 64))
 	var row := UI.hbox(14)
 	row.add_child(UI.class_badge(game.cls(id), game.pi(id), 20))
-	row.add_child(UI.label("%d hp  ·  %s  ·  %s" % [int(game.spec(id).power_kw * 1.341), b.drive, _type_name(b.type)], 17, UI.MUTED))
+	row.add_child(UI.label("%d hp      %s      %s" % [int(game.spec(id).power_kw * 1.341), b.drive, _type_name(b.type)], 17, UI.MUTED))
 	v.add_child(row)
 	var dmg: float = game.damage_level(id)
 	if dmg > 0.01:
@@ -450,11 +533,11 @@ func _page_home() -> void:
 		if not d.done:
 			left += 1
 	v.add_child(UI.spacer(0, 8))
-	var dp := UI.panel(Vector4(18, 12, 18, 12), Color(0.06, 0.065, 0.08, 0.8), 14)
+	var dp := UI.panel(Vector4(20, 14, 16, 14), UI.PANEL, 16)
 	var dh := UI.hbox(12)
 	var dv := UI.vbox(2)
-	dv.add_child(UI.caps("Daily challenges", 11, UI.ACCENT))
-	dv.add_child(UI.label("%d of 3 open today" % left if left > 0 else "All done today. New ones at midnight.", 16, UI.TEXT, UI.body(600)))
+	dv.add_child(UI.label("Daily challenges", 17, UI.TEXT, UI.body(600)))
+	dv.add_child(UI.label("%d of 3 open today" % left if left > 0 else "All done today. New ones at midnight.", 15, UI.MUTED))
 	dh.add_child(dv)
 	dh.add_child(UI.spacer(0, 0, true))
 	dh.add_child(UI.button("View", func(): _go("daily"), false, 110, 44))
@@ -462,7 +545,7 @@ func _page_home() -> void:
 	dp.custom_minimum_size = Vector2(470, 0)
 	v.add_child(dp)
 	var st: Dictionary = game.save.stats
-	v.add_child(UI.label("%d races  ·  %d wins  ·  %d podiums  ·  $%s earned" % [st.races, st.wins, st.podiums, GameS.fmt_money(int(st.earned))], 13, UI.MUTED))
+	v.add_child(UI.label("%d races      %d wins      %d podiums      $%s earned" % [st.races, st.wins, st.podiums, GameS.fmt_money(int(st.earned))], 13, UI.MUTED))
 
 
 func _type_name(t: String) -> String:
@@ -488,7 +571,7 @@ func _class_tabs(sel: String, cb: Callable, with_all := false) -> HBoxContainer:
 		b.text = id
 		b.custom_minimum_size = Vector2(52 if id != "All" else 64, 44)
 		var col: Color = UI.TEXT if id == "All" else Perf.CLASSES[Perf.class_index(id)].color
-		UI.paint(b, id == sel, col, 10, Vector4(10, 6, 10, 6), UI.BG, Color(0, 0, 0, 0), Color(col, 0.6), col)
+		UI.paint(b, id == sel, col, 10, Vector4(10, 6, 10, 6), UI.BG, Color(0, 0, 0, 0), Color(col, 0.35), Color(col, 0.85))
 		var cid: String = id
 		b.pressed.connect(func():
 			UI._click()
@@ -502,8 +585,7 @@ func _page_career() -> void:
 	var v := _page_panel(700)
 	var head := UI.hbox()
 	var hv := UI.vbox(0)
-	hv.add_child(UI.caps("Career", 12, UI.ACCENT))
-	hv.add_child(UI.heading("Race your way up", 38))
+	hv.add_child(UI.heading("Career", 40))
 	head.add_child(hv)
 	v.add_child(head)
 	v.add_child(UI.label("Each class has its own events. Your car's PI must fit the class. Win to earn credits, then buy and upgrade faster cars.", 15, UI.MUTED))
@@ -532,13 +614,13 @@ func _page_career() -> void:
 func _event_card(e: Dictionary) -> Control:
 	var st: Dictionary = game.career_state(e.id)
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.035), UI.LINE, 14, 1, Vector4(16, 14, 16, 14)))
+	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.045), Color(0, 0, 0, 0), 16, 0, Vector4(18, 16, 18, 16)))
 	p.custom_minimum_size = Vector2(312, 150)
 	var v := UI.vbox(4)
 	p.add_child(v)
 	var top := UI.hbox(8)
 	var tname: String = {"race": "Race", "champ": "Championship", "tt": "Time trial", "duel": "Duel", "overtake": "Comeback", "clean": "Clean race"}[e.type]
-	top.add_child(UI.caps(tname, 11, UI.ACCENT))
+	top.add_child(UI.caps(tname, 12))
 	top.add_child(UI.spacer(0, 0, true))
 	if st.get("done", false):
 		top.add_child(UI.caps("Complete", 11, UI.GOOD))
@@ -552,10 +634,10 @@ func _event_card(e: Dictionary) -> Control:
 	var where: String = tr.name if e.tracks.size() == 1 else "%d circuits" % e.tracks.size()
 	var wx := ""
 	if e.type == "champ":
-		wx = "  ·  rain in round 3"
+		wx = ", rain in round 3"
 	elif game.event_weather(e) == "wet":
-		wx = "  ·  wet"
-	v.add_child(UI.label("%s  ·  %d laps%s" % [where, e.laps, wx], 14, UI.MUTED))
+		wx = ", in the rain"
+	v.add_child(UI.label("%s, %d laps%s" % [where, e.laps, wx], 14, UI.MUTED))
 	var bot := UI.hbox()
 	bot.add_child(UI.money(e.reward, 20, UI.GOLD))
 	bot.add_child(UI.spacer(0, 0, true))
@@ -570,8 +652,8 @@ func _event_card(e: Dictionary) -> Control:
 	btn.flat = true
 	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
 	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), UI.ACCENT, 14))
-	btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.06), UI.ACCENT, 14))
+	btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), Color(0, 0, 0, 0), 16))
+	btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 16))
 	btn.pressed.connect(func():
 		UI._click()
 		_event_modal(e))
@@ -581,7 +663,7 @@ func _event_card(e: Dictionary) -> Control:
 
 func _event_modal(e: Dictionary) -> void:
 	var v := _modal(560)
-	v.add_child(UI.caps(e.cls + " class  ·  max PI " + str(Perf.CLASSES[Perf.class_index(e.cls)].max), 12, UI.ACCENT))
+	v.add_child(UI.caps("%s class, up to PI %d" % [e.cls, Perf.CLASSES[Perf.class_index(e.cls)].max], 13))
 	v.add_child(UI.heading(e.name, 40))
 	var l := UI.label(game.event_desc(e), 16, UI.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -590,9 +672,9 @@ func _event_modal(e: Dictionary) -> void:
 		var t: Dictionary = game.tracks[e.tracks[i]]
 		var h := UI.hbox(10)
 		if e.tracks.size() > 1:
-			h.add_child(UI.label("R%d" % (i + 1), 15, UI.ACCENT, UI.display(700)))
+			h.add_child(UI.label("R%d" % (i + 1), 15, UI.MUTED, UI.display(700)))
 		h.add_child(UI.label(t.name, 17, UI.TEXT, UI.body(600)))
-		h.add_child(UI.label("%.1f km%s" % [t.length / 1000.0, "  ·  night" if t.night else ""], 14, UI.MUTED))
+		h.add_child(UI.label("%.1f km%s" % [t.length / 1000.0, ", at night" if t.night else ""], 14, UI.MUTED))
 		v.add_child(h)
 	if e.type == "champ" and game.save.champ.has(e.id):
 		var cs: Dictionary = game.save.champ[e.id]
@@ -635,32 +717,49 @@ func _event_modal(e: Dictionary) -> void:
 func _modal(w := 520.0) -> VBoxContainer:
 	_close_modal()
 	modal = ColorRect.new()
-	(modal as ColorRect).color = Color(0.02, 0.022, 0.03, 0.72)
+	(modal as ColorRect).color = Color(0.03, 0.035, 0.045, 0.66)
 	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
 	ui.add_child(modal)
-	var p := UI.panel(Vector4(30, 26, 30, 26))
+	var p := UI.panel(Vector4(32, 28, 32, 28), Color(0.11, 0.118, 0.143, 0.98), 22)
 	p.custom_minimum_size = Vector2(w, 0)
 	p.set_anchors_preset(Control.PRESET_CENTER)
 	p.position = Vector2(-w * 0.5, -240)
 	modal.add_child(p)
-	var v := UI.vbox(12)
+	var v := UI.vbox(14)
 	p.add_child(v)
-	UI.fade_in(modal, 0.15)
+	UI.fade_in(modal, 0.18)
+	_pop_in.call_deferred(p)
 	return v
+
+
+## A dialog rises a few pixels and settles as it appears.
+func _pop_in(p: Control) -> void:
+	if not is_instance_valid(p):
+		return
+	p.pivot_offset = p.size * 0.5
+	p.scale = Vector2.ONE * 0.96
+	UI.fade_in(p, 0.22)
+	var tw := p.create_tween()
+	tw.tween_property(p, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(UI.EASE)
 
 
 func _close_modal() -> void:
 	if modal:
-		modal.queue_free()
+		var m := modal
 		modal = null
+		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for c in m.find_children("*", "BaseButton", true, false):
+			(c as BaseButton).disabled = true
+		var tw := m.create_tween()
+		tw.tween_property(m, "modulate:a", 0.0, 0.14)
+		tw.tween_callback(m.queue_free)
 
 
 # ------------------------------------------------------------------ quick race
 func _page_quick() -> void:
 	show_car(game.current())
 	var v := _page_panel(640)
-	v.add_child(UI.caps("Quick race", 12, UI.ACCENT))
-	v.add_child(UI.heading("Pick a circuit", 38))
+	v.add_child(UI.heading("Quick race", 40))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 10)
@@ -672,12 +771,12 @@ func _page_quick() -> void:
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(285, 76)
 		b.text = ""
-		UI.paint(b, sel, Color(1, 1, 1, 0.07), 12, Vector4(18, 10, 18, 10), UI.TEXT, Color(1, 1, 1, 0.025), UI.LINE, UI.MUTED, UI.ACCENT)
+		UI.paint(b, sel, Color(1, 1, 1, 0.08), 14, Vector4(18, 10, 18, 10), UI.TEXT, Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
 		var bv := UI.vbox(0)
 		bv.position = Vector2(16, 10)
 		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bv.add_child(UI.label(t.name, 20, UI.TEXT, UI.display(700)))
-		var sub := UI.label("%s  ·  %.1f km%s" % [t.city, t.length / 1000.0, "  ·  night" if t.night else ""], 13, UI.MUTED)
+		var sub := UI.label("%s, %.1f km%s" % [t.city, t.length / 1000.0, ", at night" if t.night else ""], 13, UI.MUTED)
 		bv.add_child(sub)
 		b.add_child(bv)
 		var id: String = tid
@@ -704,21 +803,27 @@ func _page_quick() -> void:
 
 
 func _choice_row(name: String, opts: Array, sel: int, cb: Callable) -> Control:
-	var h := UI.hbox(8)
-	var l := UI.caps(name, 12)
-	l.custom_minimum_size = Vector2(110, 0)
+	var h := UI.hbox(12)
+	var l := UI.label(name, 16, UI.MUTED, UI.body(500))
+	l.custom_minimum_size = Vector2(124, 0)
 	h.add_child(l)
+	# one segmented control: a quiet track, the chosen option in barrier white
+	var track := PanelContainer.new()
+	track.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.06), Color(0, 0, 0, 0), 12, 0, Vector4(3, 3, 3, 3)))
+	var seg := UI.hbox(2)
+	track.add_child(seg)
+	h.add_child(track)
 	var buttons := []
 	for i in opts.size():
 		var b := Button.new()
 		b.text = str(opts[i])
-		b.custom_minimum_size = Vector2(maxf(56, 16 + str(opts[i]).length() * 11), 42)
+		b.custom_minimum_size = Vector2(maxf(50, 18 + str(opts[i]).length() * 10), 38)
 		b.add_theme_font_size_override("font_size", 18)
 		buttons.append(b)
-		h.add_child(b)
+		seg.add_child(b)
 	var paint := func(k: int):
 		for i in buttons.size():
-			UI.paint(buttons[i], i == k)
+			UI.paint(buttons[i], i == k, UI.CTA, 9, Vector4(12, 4, 12, 4), UI.CTA_TEXT)
 	paint.call(sel)
 	for i in buttons.size():
 		var k := i
@@ -735,7 +840,7 @@ func _page_garage() -> void:
 	show_car(id)
 	var v := _page_panel(560)
 	var b: Dictionary = game.base(id)
-	v.add_child(UI.caps("Garage  ·  %d cars" % game.save.owned.size(), 12, UI.ACCENT))
+	v.add_child(UI.caps("Your garage, %d car%s" % [game.save.owned.size(), "" if game.save.owned.size() == 1 else "s"], 13))
 	var nh := UI.hbox(12)
 	var nm := UI.heading(b.name, 34)
 	nm.clip_text = true
@@ -759,10 +864,10 @@ func _page_garage() -> void:
 	var tabs := UI.hbox(6)
 	for t in [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["info", "Info"]]:
 		var tb := Button.new()
-		tb.text = t[1].to_upper()
+		tb.text = t[1]
 		tb.custom_minimum_size = Vector2(130, 42)
 		var on: bool = garage_tab == t[0]
-		UI.paint(tb, on, Color(1, 1, 1, 0.08), 10, Vector4(18, 8, 18, 8), UI.TEXT, Color(0, 0, 0, 0), UI.LINE, UI.MUTED, UI.ACCENT)
+		UI.paint(tb, on, UI.CTA, 10, Vector4(18, 8, 18, 8), UI.CTA_TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
 		var key: String = t[0]
 		tb.pressed.connect(func():
 			UI._click()
@@ -795,7 +900,7 @@ func _page_garage() -> void:
 func _thumb_button(id: String, selected: bool, cb: Callable) -> Control:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(140, 84)
-	UI.paint(b, selected, Color(1, 1, 1, 0.08), 10, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.05), UI.LINE, UI.MUTED, UI.ACCENT)
+	UI.paint(b, selected, Color(1, 1, 1, 0.08), 12, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
 	var tr := TextureRect.new()
 	tr.texture = _thumb(id)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -825,7 +930,7 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 		var u: Dictionary = Perf.UPGRADES[cat]
 		var lv: int = game.upgrade_level(id, cat)
 		var row := PanelContainer.new()
-		row.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.03), UI.LINE, 12, 1, Vector4(14, 10, 14, 10)))
+		row.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), 14, 0, Vector4(16, 12, 14, 12)))
 		var h := UI.hbox(12)
 		row.add_child(h)
 		var lvv := UI.vbox(2)
@@ -835,7 +940,7 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 		pips.custom_minimum_size = Vector2(120, 6)
 		pips.draw.connect(func():
 			for k in 3:
-				pips.draw_rect(Rect2(k * 40, 0, 34, 5), UI.ACCENT if k < lv else Color(1, 1, 1, 0.12)))
+				pips.draw_rect(Rect2(k * 40, 0, 34, 3), UI.ACCENT if k < lv else Color(1, 1, 1, 0.12)))
 		lvv.add_child(pips)
 		lvv.add_child(UI.label(u.levels[lv], 13, UI.MUTED))
 		h.add_child(lvv)
@@ -848,7 +953,7 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 			var nc := Perf.pi_class(new_pi)
 			var info := UI.vbox(0)
 			info.add_child(UI.label(u.levels[lv + 1], 14, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_RIGHT))
-			var pil := UI.label("PI %d → %d%s" % [cur_pi, new_pi, ("  ·  class " + nc.id) if nc.id != cls_now.id else ""], 12, UI.GOLD if nc.id != cls_now.id else UI.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT)
+			var pil := UI.label("PI %d → %d%s" % [cur_pi, new_pi, (", class " + nc.id) if nc.id != cls_now.id else ""], 12, UI.GOLD if nc.id != cls_now.id else UI.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT)
 			info.add_child(pil)
 			h.add_child(info)
 			var c = cat
@@ -858,7 +963,7 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 					_toast("%s upgraded" % u.name)
 					_go("garage")
 				else:
-					_toast("Not enough credits"), true, 120, 46)
+					_toast("Not enough credits"), false, 120, 46)
 			bb.disabled = game.money() < cost
 			h.add_child(bb)
 		else:
@@ -892,7 +997,7 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		var top := UI.hbox()
 		top.add_child(UI.label(r[1], 16, UI.TEXT, UI.body(600)))
 		top.add_child(UI.spacer(0, 0, true))
-		var val := UI.label("", 15, UI.ACCENT, UI.display(600))
+		var val := UI.label("", 16, UI.TEXT, UI.display(600))
 		top.add_child(val)
 		box.add_child(top)
 		var s := HSlider.new()
@@ -925,12 +1030,12 @@ func _info(v: VBoxContainer, id: String) -> void:
 	var lines := [
 		["Type", _type_name(b.type)],
 		["Power", "%d hp  (%d kW)" % [int(sp.power_kw * 1.341), int(sp.power_kw)]],
-		["Weight", "%d kg  ·  %d%% front" % [int(sp.mass), int(sp.weight_front * 100)]],
-		["Drive", "%s  ·  %s diff" % [b.drive, "limited-slip" if sp.diff == "lsd" else "open"]],
+		["Weight", "%d kg, %d%% on the front" % [int(sp.mass), int(sp.weight_front * 100)]],
+		["Drive", "%s, %s diff" % [b.drive, "limited-slip" if sp.diff == "lsd" else "open"]],
 		["Gearbox", ("%d-speed" % sp.gears.size()) if not b.electric else "Single speed, electric"],
-		["Top speed", "%d mph  ·  %d km/h" % [int(st.top_kmh / 1.609), int(st.top_kmh)]],
+		["Top speed", "%d mph (%d km/h)" % [int(st.top_kmh / 1.609), int(st.top_kmh)]],
 		["Downforce", "none" if sp.cl_a < 0.05 else "%.1f m² (%s)" % [sp.cl_a, "race aero" if sp.cl_a > 2.0 else "road aero"]],
-		["Races", "%d  ·  %d wins" % [int(e.get("races", 0)), int(e.get("wins", 0))]],
+		["Races", "%d, %d won" % [int(e.get("races", 0)), int(e.get("wins", 0))]],
 		["Value", "$" + GameS.fmt_money(game.resale(id))],
 	]
 	for l in lines:
@@ -960,8 +1065,8 @@ func _info(v: VBoxContainer, id: String) -> void:
 # ------------------------------------------------------------------ dealer
 func _page_dealer() -> void:
 	var v := _page_panel(720)
-	v.add_child(UI.caps("Dealer  ·  %d cars" % game.cars.size(), 12, UI.ACCENT))
-	v.add_child(UI.heading("Street to race", 38))
+	v.add_child(UI.heading("Dealer", 40))
+	v.add_child(UI.caps("%d cars, from city hatchbacks to prototypes" % game.cars.size(), 13))
 	v.add_child(_class_tabs(dealer_cls, func(c):
 		dealer_cls = c
 		dealer_sel = ""
@@ -978,7 +1083,7 @@ func _page_dealer() -> void:
 		dv.add_child(UI.label(sel.name, 22, UI.TEXT, UI.display(700)))
 		var spx := Perf.build(sel)
 		var stx := Perf.stats(spx)
-		dv.add_child(UI.label("%d hp  ·  %d kg  ·  %s  ·  %s  ·  %d mph" % [int(sel.power_kw * 1.341), int(sel.mass), sel.drive, _type_name(sel.type), int(stx.top_kmh / 1.609)], 14, UI.MUTED))
+		dv.add_child(UI.label("%d hp      %d kg      %s      %s      %d mph" % [int(sel.power_kw * 1.341), int(sel.mass), sel.drive, _type_name(sel.type), int(stx.top_kmh / 1.609)], 14, UI.MUTED))
 		dh.add_child(dv)
 		dh.add_child(UI.spacer(0, 0, true))
 		if game.owned(dealer_sel):
@@ -1018,7 +1123,7 @@ func _dealer_card(c: Dictionary) -> Control:
 	var sel: bool = c.id == dealer_sel
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(158, 128)
-	UI.paint(b, sel, Color(1, 1, 1, 0.07), 12, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.025), UI.LINE, UI.MUTED, UI.ACCENT)
+	UI.paint(b, sel, Color(1, 1, 1, 0.08), 14, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
 	var tr := TextureRect.new()
 	tr.texture = _thumb(c.id)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -1050,8 +1155,7 @@ func _dealer_card(c: Dictionary) -> Control:
 func _page_daily() -> void:
 	show_car(game.current())
 	var v := _page_panel(560)
-	v.add_child(UI.caps("Daily challenges", 12, UI.ACCENT))
-	v.add_child(UI.heading("Three new every day", 38))
+	v.add_child(UI.heading("Daily challenges", 40))
 	var now := Time.get_time_dict_from_system()
 	var left = (23 - now.hour) * 60 + (59 - now.minute)
 	v.add_child(UI.label("Run them in your current car. New set in %dh %02dm." % [left / 60, left % 60], 15, UI.MUTED))
@@ -1060,7 +1164,7 @@ func _page_daily() -> void:
 		var h := UI.hbox(12)
 		var dv := UI.vbox(2)
 		dv.add_child(UI.label(d.name, 22, UI.TEXT, UI.display(700)))
-		dv.add_child(UI.label(game.tracks[d.track].name + ("  ·  wet" if d.get("weather", "dry") == "wet" else ""), 14, UI.MUTED))
+		dv.add_child(UI.label(game.tracks[d.track].name + (", in the rain" if d.get("weather", "dry") == "wet" else ""), 14, UI.MUTED))
 		var dl := UI.label(d.desc, 14, UI.MUTED)
 		dl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		dl.custom_minimum_size = Vector2(300, 0)
@@ -1079,9 +1183,9 @@ func _page_daily() -> void:
 		v.add_child(p)
 	# career goals: what is next, then what is done
 	v.add_child(UI.spacer(0, 10))
-	v.add_child(UI.caps("Career goals", 12, UI.ACCENT))
+	v.add_child(UI.label("Career goals", 24, UI.TEXT, UI.display(600)))
 	var done: Array = game.save.goals_claimed
-	v.add_child(UI.label("%d of %d complete  ·  Driver level %d" % [done.size(), GameS.GOALS.size(), game.level()], 15, UI.MUTED))
+	v.add_child(UI.label("%d of %d complete" % [done.size(), GameS.GOALS.size()], 15, UI.MUTED))
 	var open := []
 	var closed := []
 	for g in GameS.GOALS:
@@ -1094,7 +1198,7 @@ func _page_daily() -> void:
 		var gv := UI.vbox(2)
 		gv.add_child(UI.label(g[1], 18, UI.MUTED if is_done else UI.TEXT, UI.display(700)))
 		var cur: int = mini(game.goal_value(g[3]), int(g[4]))
-		gv.add_child(UI.label("%s  ·  %s / %s" % [g[2], GameS.fmt_money(cur), GameS.fmt_money(int(g[4]))], 13, UI.MUTED))
+		gv.add_child(UI.label("%s      %s of %s" % [g[2], GameS.fmt_money(cur), GameS.fmt_money(int(g[4]))], 13, UI.MUTED))
 		gh.add_child(gv)
 		gh.add_child(UI.spacer(0, 0, true))
 		if is_done:
@@ -1109,16 +1213,16 @@ func _page_daily() -> void:
 func _page_settings() -> void:
 	show_car(game.current())
 	var v := _page_panel(600)
-	v.add_child(UI.caps("Settings", 12, UI.ACCENT))
-	v.add_child(UI.heading("Setup", 38))
-	v.add_child(UI.caps("Controls", 12, UI.ACCENT))
+	v.add_child(UI.heading("Settings", 40))
+	v.add_child(UI.label("Controls", 24, UI.TEXT, UI.display(600)))
 	v.add_child(_choice_row("Steering", ["Buttons", "Tilt"], 1 if game.setting("controls") == "tilt" else 0, func(i): game.set_setting("controls", "tilt" if i == 1 else "buttons")))
 	v.add_child(_slider_row("Tilt sensitivity", 0.5, 2.0, game.setting("steer_sens"), func(x): game.set_setting("steer_sens", x)))
 	v.add_child(_toggle_row("Invert tilt", "tilt_invert", "Only if tilting right steers left on your phone"))
 	v.add_child(_choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
 	v.add_child(_choice_row("Camera", ["Chase", "Close", "Hood", "Bumper"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
 	v.add_child(_choice_row("Racing line", ["Off", "Braking", "Full"], ["off", "braking", "full"].find(game.line_mode()), func(i): game.set_setting("line", ["off", "braking", "full"][i])))
-	v.add_child(UI.caps("Assists", 12, UI.ACCENT))
+	v.add_child(UI.spacer(0, 4))
+	v.add_child(UI.label("Assists", 24, UI.TEXT, UI.display(600)))
 	v.add_child(_toggle_row("Steering assist", "steer_assist", "Full input asks for the grip-limited angle"))
 	v.add_child(_toggle_row("ABS", "abs", "Stops the wheels locking under braking"))
 	v.add_child(_toggle_row("Traction control", "tc", "Trims power when the tyres spin"))
@@ -1129,7 +1233,8 @@ func _page_settings() -> void:
 		dn.append(d.name)
 	v.add_child(_choice_row("AI level", dn, int(game.setting("difficulty")), func(i): game.set_setting("difficulty", i)))
 	v.add_child(UI.label("Harder AI pays more: Easy 80%, Medium 100%, Hard 125%, Pro 155%.", 12, UI.MUTED))
-	v.add_child(UI.caps("Display & sound", 12, UI.ACCENT))
+	v.add_child(UI.spacer(0, 4))
+	v.add_child(UI.label("Display and sound", 24, UI.TEXT, UI.display(600)))
 	v.add_child(_choice_row("Quality", ["Low", "Medium", "High"], int(game.setting("quality")), func(i): game.set_setting("quality", i)))
 	v.add_child(_choice_row("Frame rate", ["30", "60", "120"], [30, 60, 120].find(int(game.setting("fps"))), func(i): game.set_setting("fps", [30, 60, 120][i])))
 	v.add_child(_choice_row("Units", ["MPH", "KM/H"], 0 if game.setting("units") == "mph" else 1, func(i): game.set_setting("units", "mph" if i == 0 else "kmh")))
@@ -1138,7 +1243,7 @@ func _page_settings() -> void:
 	v.add_child(UI.rule())
 	var ota := get_node_or_null("/root/Ota")
 	var build: int = ota.installed_build() if ota else 1
-	v.add_child(UI.label("APEXLINE %s  ·  build %d  ·  %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 13, UI.MUTED))
+	v.add_child(UI.label("APEXLINE %s, build %d. %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 13, UI.MUTED))
 	var cred := UI.label("Circuit layouts from bacinger/f1-circuits (MIT). Cars: Lowpoly Vehicle Mega Pack. Props: Kenney Racing Kit (CC0), Quaternius Ultimate Nature (CC0). Sound: Vehicle SFX by heyheythere. Fonts: Barlow Condensed and Inter (OFL).", 12, UI.MUTED)
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(cred)
@@ -1173,9 +1278,9 @@ func _find_button(n: Node, text: String) -> Button:
 func _toggle_row(name: String, key: String, hint: String) -> Control:
 	var h := UI.hbox(10)
 	var vv := UI.vbox(0)
-	vv.add_child(UI.label(name, 16, UI.TEXT, UI.body(600)))
+	vv.add_child(UI.label(name, 16, UI.TEXT, UI.body(500)))
 	if hint != "":
-		vv.add_child(UI.label(hint, 12, UI.MUTED))
+		vv.add_child(UI.label(hint, 13, UI.MUTED))
 	h.add_child(vv)
 	h.add_child(UI.spacer(0, 0, true))
 	var b := CheckButton.new()
@@ -1189,8 +1294,8 @@ func _toggle_row(name: String, key: String, hint: String) -> Control:
 
 func _slider_row(name: String, lo: float, hi: float, val: float, cb: Callable) -> Control:
 	var h := UI.hbox(10)
-	var l := UI.caps(name, 12)
-	l.custom_minimum_size = Vector2(150, 0)
+	var l := UI.label(name, 16, UI.MUTED, UI.body(500))
+	l.custom_minimum_size = Vector2(124, 0)
 	h.add_child(l)
 	var s := HSlider.new()
 	s.min_value = lo
@@ -1217,7 +1322,6 @@ func _starter_modal() -> void:
 	v.position = Vector2(-500, -250)
 	v.custom_minimum_size = Vector2(1000, 0)
 	modal.add_child(v)
-	v.add_child(UI.caps("Welcome to APEXLINE", 14, UI.ACCENT))
 	v.add_child(UI.heading("Choose your first car", 50))
 	v.add_child(UI.label("Start in the D class. Win races to earn credits, upgrade, and work your way up to GT and prototype racers.", 16, UI.MUTED))
 	var h := UI.hbox(16)
@@ -1234,9 +1338,9 @@ func _starter_modal() -> void:
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.custom_minimum_size = Vector2(288, 150)
 		pv.add_child(tr)
-		pv.add_child(UI.caps(_type_name(b.type), 11, UI.ACCENT))
+		pv.add_child(UI.caps(_type_name(b.type), 12))
 		pv.add_child(UI.label(b.name, 22, UI.TEXT, UI.display(700)))
-		pv.add_child(UI.label("%d hp  ·  %d kg  ·  %s" % [int(b.power_kw * 1.341), int(b.mass), b.drive], 14, UI.MUTED))
+		pv.add_child(UI.label("%d hp      %d kg      %s" % [int(b.power_kw * 1.341), int(b.mass), b.drive], 14, UI.MUTED))
 		var cid: String = id
 		pv.add_child(UI.button("Choose", func():
 			game.give_car(cid)

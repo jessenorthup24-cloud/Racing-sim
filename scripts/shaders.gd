@@ -282,7 +282,7 @@ void sky() {
 	// horizon strip
 	c += vec3(0.9, 0.92, 1.0) * (smoothstep(0.03, 0.0, abs(h - 0.12)) * 0.9);
 	// warm accent from one side
-	c += vec3(1.0, 0.45, 0.25) * 0.5 * smoothstep(0.85, 1.0, dot(d, normalize(vec3(-1.0, 0.25, 0.3))));
+	c += vec3(0.6, 0.45, 1.0) * 0.4 * smoothstep(0.85, 1.0, dot(d, normalize(vec3(-1.0, 0.25, 0.3))));
 	// floor bounce
 	c = mix(c, vec3(0.05, 0.05, 0.06), clamp(-h * 8.0, 0.0, 1.0));
 	COLOR = c;

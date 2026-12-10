@@ -107,12 +107,14 @@ func _build_top() -> void:
 	lap_l = UI.label("1/3", 32, UI.TEXT, UI.display(600))
 	lv.add_child(lap_l)
 	h.add_child(lv)
-	# gaps to the cars either side
-	gap_l = UI.label("", 13, UI.MUTED, UI.body(600))
-	gap_l.position = Vector2(24, 104)
-	gap_l.size = Vector2(240, 18)
+	# gaps to the cars either side, under position and lap
+	gap_l = UI.label("", 13, UI.MUTED, UI.body(500))
 	gap_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(gap_l)
+	var tlv := UI.vbox(2)
+	h.get_parent().remove_child(h)
+	tlv.add_child(h)
+	tlv.add_child(gap_l)
+	tl.add_child(tlv)
 	# timing, top centre
 	var tc := _corner_panel()
 	tc.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -124,7 +126,7 @@ func _build_top() -> void:
 	tv.add_child(time_l)
 	var bh := UI.hbox(10)
 	bh.alignment = BoxContainer.ALIGNMENT_CENTER
-	best_l = UI.label("BEST --:--.---", 13, UI.MUTED, UI.body(600))
+	best_l = UI.label("Best --:--.---", 13, UI.MUTED, UI.body(500))
 	delta_l = UI.label("", 13, UI.GOOD, UI.body(600))
 	bh.add_child(best_l)
 	bh.add_child(delta_l)
@@ -557,10 +559,11 @@ func _process(delta: float) -> void:
 	if info.behind >= 0.0 and info.behind < 60.0:
 		gt.append("▼ %.1fs" % info.behind)
 	gap_l.text = "    ".join(gt)
+	gap_l.visible = gap_l.text != ""
 	pos_l.get_parent().get_parent().visible = info.count > 1
 	lap_l.text = "%d/%d" % [mini(info.lap, info.laps), info.laps]
 	time_l.text = GameS.fmt_time(info.lap_time) if info.lap_time > 0.0 else "0:00.000"
-	best_l.text = "BEST " + GameS.fmt_time(info.best)
+	best_l.text = "Best " + GameS.fmt_time(info.best)
 	if info.delta_valid:
 		delta_l.text = ("+%.2f" % info.delta) if info.delta > 0.0 else ("−%.2f" % -info.delta)
 		delta_l.add_theme_color_override("font_color", UI.BAD if info.delta > 0.0 else UI.GOOD)
