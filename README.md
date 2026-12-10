@@ -28,17 +28,18 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 4. Sign the APK (uber-apk-signer). The signing key is not stored in this repo.
 
 ## Over-the-air updates
-The app checks `https://github.com/jessenorthup24-cloud/racing-sim-updates/releases/latest/download/manifest.json`
-on launch. Manifest: `{"build": N, "pck": "<url of game.pck>", "notes": "...", "min_apk": 1}`.
-Updates are patch packs holding only the files changed since the installed APK:
-1. Check out the tag of the APK build (`apk-build-2` = APK 0.1.1) and export the base:
-   `godot --headless --path . --export-pack Android base.pck`
-2. Back on the new code, bump `data/build.json`, then
-   `godot --headless --path . --export-patch Android game.pck --patches base.pck`
-3. Make a release `build-N` in jessenorthup24-cloud/racing-sim-updates with `game.pck` and
-   `manifest.json` (`min_apk` = the APK build the patch was made against).
-The app downloads it in the background and applies it on the next launch. `boot.gd` is not
-updatable this way; a new APK (new base tag) is needed for engine, permission or boot changes.
+The app reads `https://raw.githubusercontent.com/jessenorthup24-cloud/racing-sim-updates/main/manifest.json`
+on launch: `{"build": N, "pck": "<raw url of packs/build-N.pck>", "notes": "...", "min_apk": A}`.
+Updates are patch packs holding only the files changed since the installed APK (build A):
+1. Check out the source commit of APK build A (listed in the updates repo README) and export
+   the base: `godot --headless --path . --export-pack Android base.pck`
+2. On the new code, bump `data/build.json` to N, then
+   `godot --headless --path . --export-patch Android build-N.pck --patches base.pck`
+3. Commit `packs/build-N.pck` and the new `manifest.json` to racing-sim-updates (plain git push;
+   no GitHub release needed).
+The app downloads the pack in the background and applies it on the next launch. `boot.gd`,
+engine, permission or plugin changes need a new APK (new build A). Set `APEX_OTA_TEST=<manifest
+url>` to run the check from an editor or headless build.
 
 ## Testing
 `APEX_SCENE=res://scenes/race.tscn APEX_TEST=1 APEX_TRACK=riviera APEX_LAPS=2 APEX_FIELD=7 godot --headless --path . --fixed-fps 60`

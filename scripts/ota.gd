@@ -5,7 +5,7 @@ extends Node
 signal update_ready(build: int, notes: String)
 signal status(text: String)
 
-const MANIFEST := "https://github.com/jessenorthup24-cloud/racing-sim-updates/releases/latest/download/manifest.json"
+const MANIFEST := "https://raw.githubusercontent.com/jessenorthup24-cloud/racing-sim-updates/main/manifest.json"
 const DIR := "user://ota"
 var http: HTTPRequest
 var pending_build := 0
@@ -33,7 +33,8 @@ func _ready() -> void:
 
 
 func check() -> void:
-	if checked or OS.has_feature("editor") or DisplayServer.get_name() == "headless":
+	var testing := OS.get_environment("APEX_OTA_TEST") != ""
+	if checked or ((OS.has_feature("editor") or DisplayServer.get_name() == "headless") and not testing):
 		return
 	checked = true
 	DirAccess.make_dir_recursive_absolute(DIR)
@@ -43,7 +44,8 @@ func check() -> void:
 	add_child(http)
 	http.request_completed.connect(_on_manifest)
 	status.emit("Checking for updates…")
-	if http.request(MANIFEST) != OK:
+	var url := MANIFEST if not testing else OS.get_environment("APEX_OTA_TEST")
+	if http.request(url + "?t=%d" % int(Time.get_unix_time_from_system())) != OK:
 		status.emit("Update check failed")
 
 
