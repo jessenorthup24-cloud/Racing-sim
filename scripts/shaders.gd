@@ -262,6 +262,28 @@ void sky() {
 }
 """
 
+## Showroom reflections: a dark studio with soft boxes overhead and a light strip at eye level.
+const STUDIO_SKY := """
+shader_type sky;
+void sky() {
+	vec3 d = EYEDIR;
+	float h = d.y;
+	vec3 c = vec3(0.03, 0.033, 0.04) + vec3(0.05) * clamp(h, 0.0, 1.0);
+	// long soft boxes above the car
+	float a = atan(d.x, d.z);
+	float boxes = smoothstep(0.62, 0.66, h) * (1.0 - smoothstep(0.93, 0.95, h));
+	boxes *= smoothstep(0.3, 0.2, abs(sin(a * 1.0)));
+	c += vec3(1.6, 1.62, 1.7) * boxes;
+	// horizon strip
+	c += vec3(0.9, 0.92, 1.0) * (smoothstep(0.03, 0.0, abs(h - 0.12)) * 0.9);
+	// warm accent from one side
+	c += vec3(1.0, 0.45, 0.25) * 0.5 * smoothstep(0.85, 1.0, dot(d, normalize(vec3(-1.0, 0.25, 0.3))));
+	// floor bounce
+	c = mix(c, vec3(0.05, 0.05, 0.06), clamp(-h * 8.0, 0.0, 1.0));
+	COLOR = c;
+}
+"""
+
 const LIGHTSTRIP := """
 shader_type spatial;
 render_mode unshaded;

@@ -4,7 +4,7 @@ extends Node
 
 const Perf = preload("res://scripts/perf.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.1.2"
+const VERSION := "0.1.3"
 
 signal money_changed(value: int)
 signal garage_changed
@@ -56,7 +56,7 @@ func default_save() -> Dictionary:
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
-			"auto_gears": true, "line": true, "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9,
+			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9,
 			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
 		},
 	}
@@ -86,6 +86,14 @@ func save_game() -> void:
 	if f:
 		f.store_string(JSON.stringify(save))
 		f.close()
+
+
+## Racing line overlay: "off", "braking" (only where you need to slow) or "full".
+func line_mode() -> String:
+	var v = setting("line")
+	if typeof(v) == TYPE_BOOL:
+		return "full" if v else "off"
+	return String(v) if String(v) in ["off", "braking", "full"] else "full"
 
 
 func setting(key: String):

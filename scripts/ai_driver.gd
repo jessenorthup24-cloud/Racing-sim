@@ -118,6 +118,9 @@ func build_profile() -> void:
 
 
 var race_t := 0.0
+var _cars: Array = []
+var _prog_s := 0.0
+var _prog_t := 0.0
 
 
 func update(dt: float, cars: Array, race_on: bool) -> void:
@@ -128,6 +131,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		car.in_brake = 1.0
 		car.in_steer = 0.0
 		return
+	_cars = cars
 	var pos: Vector3 = car.global_position
 	idx = track.track_index(pos, idx, 20)
 	s = track.progress(pos, idx)
@@ -295,11 +299,48 @@ func _recover(dt: float, v: float) -> void:
 		car.force_reverse = false
 	if stuck > 5.0 or flip_t > 1.5:
 		respawn()
+		return
+	# whatever the cause (wedged in a pile-up, rocking between reverse and drive), a car that
+	# has gained under 10 m of track in 7 s goes back on the road just past the jam
+	_prog_t += dt
+	if _prog_t >= 7.0:
+		var gained := fposmod(s - _prog_s, track.length)
+		if gained > track.length * 0.5:
+			gained = 0.0
+		if race_t > 9.0 and gained < 10.0:
+			respawn(true)
+		_prog_t = 0.0
+		_prog_s = s
 
 
-func respawn() -> void:
+func respawn(clear_ahead := false) -> void:
 	var i: int = track.idx(idx - 4)
-	car.reset_to(track.pose(i, track.line[i]))
+	var lat_p: float = track.line[i]
+	if clear_ahead:
+		# first spot past the trouble with no car within 8 m
+		var found := false
+		for k in [6, 10, 15, 21, 28]:
+			var j: int = track.idx(idx + k)
+			for lo in [0.0, -3.0, 3.0]:
+				var l: float = clampf(track.line[j] + lo, -track.half[j] + 1.5, track.half[j] - 1.5)
+				var p: Vector3 = track.pts[j] + track.right[j] * l
+				var free := true
+				for c in _cars:
+					if c != car and c.global_position.distance_to(p) < 8.0:
+						free = false
+						break
+				if free:
+					i = j
+					lat_p = l
+					found = true
+					break
+			if found:
+				break
+	car.reset_to(track.pose(i, lat_p))
+	idx = i
+	s = track.progress(track.pts[i], i)
+	_prog_s = s
+	_prog_t = 0.0
 	stuck = 0.0
 	flip_t = 0.0
 	car.force_reverse = false

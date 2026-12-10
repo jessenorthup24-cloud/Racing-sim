@@ -10,6 +10,22 @@ var _shake := 0.0
 var _fov := 62.0
 var intro := 0.0
 var orbit_center := Vector3.ZERO
+# free look: the player swipes to swing the camera round the car; it drifts back behind on release
+var look_yaw := 0.0
+var look_pitch := 0.0
+var look_hold := false
+var _look_t := 0.0
+
+
+## Swipe input in radians.
+func look(dyaw: float, dpitch: float) -> void:
+	look_yaw = wrapf(look_yaw + dyaw, -PI, PI)
+	look_pitch = clampf(look_pitch + dpitch, -0.25, 0.9)
+	_look_t = 1.4
+
+
+func looking() -> bool:
+	return look_hold or absf(look_yaw) > 0.004 or absf(look_pitch) > 0.004
 
 
 func snap() -> void:
@@ -34,12 +50,13 @@ func _desired() -> Vector3:
 	var d: Dictionary = car.spec.dims
 	var L: float = d.length
 	var H: float = d.height
-	match mode:
-		0:
-			return car.global_position - _dir * (L * 0.5 + 4.6) + Vector3.UP * (H + 1.15)
-		1:
-			return car.global_position - _dir * (L * 0.5 + 2.6) + Vector3.UP * (H + 0.55)
-	return car.global_position
+	var od := _dir.rotated(Vector3.UP, look_yaw)
+	var dist := L * 0.5 + (2.6 if mode == 1 else 4.6)
+	var h := H + (0.55 if mode == 1 else 1.15)
+	# raise the camera over the car as the player swipes down
+	var e := atan2(h - H * 0.5, dist) + look_pitch
+	var r := Vector2(dist, h - H * 0.5).length()
+	return car.global_position - od * r * cos(e) + Vector3.UP * (H * 0.5 + r * sin(e))
 
 
 func _physics_process(delta: float) -> void:
@@ -60,7 +77,18 @@ func _physics_process(delta: float) -> void:
 			snap()
 		return
 	var d: Dictionary = car.spec.dims
-	if mode <= 1:
+	# free look eases back to straight behind once the finger is lifted
+	if not look_hold and _look_t <= 0.0:
+		var kl := 1.0 - exp(-delta * 3.5)
+		look_yaw = wrapf(lerp_angle(look_yaw, 0.0, kl), -PI, PI)
+		look_pitch = lerpf(look_pitch, 0.0, kl)
+		if absf(look_yaw) < 0.004 and absf(look_pitch) < 0.004:
+			look_yaw = 0.0
+			look_pitch = 0.0
+	elif not look_hold:
+		_look_t -= delta
+	var free := looking()
+	if mode <= 1 or free:
 		# look along the nose, leaning a little toward the direction of travel in slides
 		var nose := _flat(-b.z, _dir)
 		var vel := _flat(car.linear_velocity, nose) if spd > 4.0 else nose
@@ -68,9 +96,12 @@ func _physics_process(delta: float) -> void:
 			vel = nose  # reversing: keep looking forward
 		var want := (nose * 0.75 + vel * 0.25).normalized()
 		var k := 1.0 - exp(-delta * (5.5 if mode == 0 else 7.5))
+		if mode >= 2:
+			want = nose
+			k = 1.0
 		_dir = _dir.slerp(want, k).normalized() if _dir.dot(want) > -0.95 else want
 		var des := _desired()
-		_pos = _pos.lerp(des, 1.0 - exp(-delta * 14.0))
+		_pos = _pos.lerp(des, 1.0 - exp(-delta * (30.0 if free else 14.0)))
 		# keep height tight to the car so crests do not swing the camera
 		_pos.y = lerpf(_pos.y, des.y, 1.0 - exp(-delta * 20.0))
 		# never end up behind a barrier: pull in along the line of sight
@@ -82,7 +113,10 @@ func _physics_process(delta: float) -> void:
 			global_position = hit.position - dir * 0.35 + Vector3.UP * 0.4
 		else:
 			global_position = _pos
-		look_at(car.global_position + _dir * 5.0 + Vector3.UP * (d.height * 0.55), Vector3.UP)
+		var od := _dir.rotated(Vector3.UP, look_yaw)
+		# looking ahead of the car from behind; at the car itself once swung round
+		var ahead := 5.0 * clampf(1.0 - absf(look_yaw) * 0.9 - look_pitch * 1.2, 0.0, 1.0)
+		look_at(car.global_position + od * ahead + Vector3.UP * (d.height * 0.55), Vector3.UP)
 	elif mode == 2:
 		global_transform = xf * Transform3D(Basis(), Vector3(0, d.height * 0.84, d.front * 0.05))
 	else:

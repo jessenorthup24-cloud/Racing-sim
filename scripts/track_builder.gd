@@ -157,7 +157,7 @@ func _environment() -> void:
 	sky.sky_material = _shader_mat(Shaders.SKY, {"top": theme.sky_top, "horizon": theme.sky_hor, "bottom": theme.sky_bot,
 		"sun_col": theme.sun_col, "stars": theme.stars, "glow": theme.glow, "sun_size": 0.012 if night else 0.02})
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
-	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	if theme.has("amb_col"):

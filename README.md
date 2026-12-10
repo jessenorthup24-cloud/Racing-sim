@@ -18,6 +18,9 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 - `scripts/` game code. `data/cars.json` (rated roster), `data/tracks/*.json` (circuits).
 - `assets/` cars (glTF, wheels named Wheel_FL/FR/RL/RR, car faces -Z), thumbs, props, sfx, fonts.
 - `tools/` pipeline: `gen_tracks.py`, `gen_cars.py`, `rate_cars.gd`, `thumbs.gd`, physics tests.
+  `wheel_axes.py <repo>` fits each wheel mesh's true axle and hub (the pack poses many front
+  wheels pre-steered) into `cars.json` `axles`; rerun it after `gen_cars.py`.
+  `wheel_anim.gd` renders side-on frames of a spinning wheel (`CAR=<id>`).
 
 ## Build (headless Linux)
 1. Godot 4.4.1 + export templates.

@@ -48,6 +48,7 @@ var _tilt_zero := 0.0
 var _tilt_f := 0.0
 var _tilt_cal := false
 var tilt_meter: Control
+var _sensor_t := 0.0   # how long the motion sensor has given nothing
 var sens := 1.0
 var manual := false
 
@@ -274,7 +275,8 @@ func _draw_tilt() -> void:
 	var w := c.size.x
 	var y := 54.0
 	c.draw_style_box(UI.sb(Color(0.04, 0.045, 0.06, 0.38), Color(1, 1, 1, 0.18), 18, 1), Rect2(Vector2.ZERO, c.size))
-	c.draw_string(UI.body(600), Vector2(0, 26), "TILT", HORIZONTAL_ALIGNMENT_CENTER, w, 12, UI.MUTED)
+	var no_sensor := _sensor_t > 1.5
+	c.draw_string(UI.body(600), Vector2(0, 26), "NO MOTION SENSOR" if no_sensor else "TILT", HORIZONTAL_ALIGNMENT_CENTER, w, 12, UI.BAD if no_sensor else UI.MUTED)
 	c.draw_line(Vector2(24, y), Vector2(w - 24, y), Color(1, 1, 1, 0.2), 4.0, true)
 	c.draw_line(Vector2(w * 0.5, y - 10), Vector2(w * 0.5, y + 10), Color(1, 1, 1, 0.35), 2.0, true)
 	var x := w * 0.5 + tilt_value * (w * 0.5 - 24.0)
@@ -342,17 +344,41 @@ func _input(event: InputEvent) -> void:
 			if p != "":
 				touches[event.index] = p
 				_on_pad_down(p)
+			elif _in_look_zone(event.position):
+				touches[event.index] = "look"
+				_set_look_hold()
 		else:
 			if touches.has(event.index):
 				touches.erase(event.index)
+				_set_look_hold()
 		_refresh_pads()
 	elif event is InputEventScreenDrag:
-		if touches.has(event.index):
+		if touches.get(event.index, "") == "look":
+			var vs := get_viewport().get_visible_rect().size
+			# drag across the whole screen for a full turn round the car
+			race.cam.look(-event.relative.x / vs.x * TAU * 1.15, event.relative.y / vs.y * 1.6)
+		elif touches.has(event.index):
 			var p := _pad_at(event.position)
 			# allow sliding between the steer buttons and between the pedals
 			if p != "" and p != touches[event.index] and p in ["left", "right", "gas", "brake"]:
 				touches[event.index] = p
 				_refresh_pads()
+
+
+## Anywhere clear of the pedals, steering pads and the top bar can be swiped to look round the car.
+func _in_look_zone(pos: Vector2) -> bool:
+	var vs := get_viewport().get_visible_rect().size
+	return pos.y > vs.y * 0.2 and race != null and race.cam != null
+
+
+func _set_look_hold() -> void:
+	if race == null or race.cam == null:
+		return
+	var held := false
+	for k in touches:
+		if touches[k] == "look":
+			held = true
+	race.cam.look_hold = held
 
 
 func _pad_at(pos: Vector2) -> String:
@@ -421,7 +447,9 @@ func _roll() -> float:
 	if g.length() < 0.5:
 		g = Input.get_accelerometer()
 	if g.length() < 0.5:
+		_sensor_t += get_process_delta_time()
 		return _tilt_zero
+	_sensor_t = 0.0
 	return asin(clampf(g.x / g.length(), -1.0, 1.0))
 
 

@@ -45,6 +45,9 @@ var loading: Control
 var _headless := false
 var autopilot := false
 var _traj: FileAccess   # set by tools: the AI drives the player's car
+var rline: Node3D
+var _wlog: FileAccess
+var _wlog_on := OS.get_environment("APEX_WLOG") != ""
 
 
 func _ready() -> void:
@@ -105,6 +108,11 @@ func _build() -> void:
 	skids = preload("res://scripts/skidmarks.gd").new()
 	add_child(skids)
 	_spawn()
+	var lm: String = game.line_mode()
+	if lm != "off":
+		rline = preload("res://scripts/racing_line.gd").new()
+		add_child(rline)
+		rline.build(track, player, lm, builder.night)
 	cam = Cam.new()
 	add_child(cam)
 	cam.target = player
@@ -309,6 +317,13 @@ func _physics_process(delta: float) -> void:
 			for c in cars:
 				var a = ais.get(c)
 				_traj.store_line("%.2f,%s,%.1f,%.1f,%.1f,%.2f,%.2f,%d" % [race_time, c.name, c.global_position.x, c.global_position.z, c.speed, a.lat_cmd if a else 0.0, track.lateral(c.global_position, state[c].idx), c.get_meta("hits", 0)])
+		if autopilot and _wlog_on:
+			if _wlog == null:
+				_wlog = FileAccess.open("/tmp/wlog.csv", FileAccess.WRITE)
+			for c in cars:
+				var w0 = c.wheels[0]
+				var w2 = c.wheels[2]
+				_wlog.store_line("%.4f,%s,%.3f,%.3f,%.4f,%.4f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%d" % [race_time, state[c].name, rad_to_deg(w0.steer), c.in_steer, w0.comp, w2.comp, w0.omega, c.speed, c.in_throttle, c.in_brake, c.tc_cut, c.gear, state[c].idx])
 		if autopilot and int(race_time * 120.0) % 1200 == 0:
 			var line := "T%5.1f " % race_time
 			for c in cars:
@@ -584,6 +599,9 @@ func _shots(delta: float) -> void:
 	if want:
 		_shot_pending = true
 		_shot_next += _shot_cfg[2]
+		if OS.get_environment("APEX_LOOK") != "":
+			cam.look_hold = true
+			cam.look_yaw = wrapf(_shot_n * float(OS.get_environment("APEX_LOOK")), -PI, PI)
 	if t > _shot_cfg[1]:
 		get_tree().quit()
 
@@ -592,6 +610,8 @@ func _process(delta: float) -> void:
 	if phase == "loading":
 		return
 	_shots(delta)
+	if rline and player:
+		rline.update(state[player].s, player.speed)
 	# smoke, skids, nearest engines
 	for c in cars:
 		var sm: GPUParticles3D = c.get_meta("smoke")

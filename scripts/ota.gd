@@ -57,7 +57,10 @@ func _on_manifest(result: int, code: int, _h: PackedStringArray, body: PackedByt
 	if not (m is Dictionary):
 		return
 	var b := int(m.get("build", 0))
-	if b <= installed_build() or int(m.get("min_apk", 0)) > load("res://scripts/boot.gd").BUILD:
+	if int(m.get("min_apk", 0)) > load("res://scripts/boot.gd").BUILD:
+		status.emit("New app version out: install the latest APK")
+		return
+	if b <= installed_build() or str(m.get("pck", "")) == "":
 		status.emit("Up to date")
 		return
 	pending_build = b

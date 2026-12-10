@@ -4,6 +4,7 @@ extends RigidBody3D
 ## brakes with bias, ABS and traction control, aerodynamic drag and downforce, and damage.
 
 const Perf = preload("res://scripts/perf.gd")
+const CarPaint = preload("res://scripts/car_paint.gd")
 const AIR := 1.225
 const G := 9.81
 
@@ -120,6 +121,7 @@ class Wheel:
 	var inertia := 1.1
 	var abs_cut := 1.0
 	var mesh_basis := Basis()
+	var hub := Vector3.ZERO      # hub centre in the wheel mesh's own space
 
 
 func setup(car_spec: Dictionary, scene: PackedScene) -> void:
@@ -217,8 +219,19 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 			var t: Transform3D = mi.transform
 			mi.get_parent().remove_child(mi)
 			w.pivot.add_child(mi)
-			mi.transform = Transform3D(t.basis, Vector3.ZERO)
-			w.mesh_basis = t.basis
+			# the pack poses front wheels already steered (some cambered): straighten the fitted
+			# axle (tools/wheel_axes.py) onto the car's x axis and spin about the fitted hub
+			var ax_d: Array = spec.get("axles", {}).get(w.name, [])
+			var a := Vector3.RIGHT
+			if ax_d.size() == 6:
+				a = Vector3(ax_d[0], ax_d[1], ax_d[2])
+				w.hub = Vector3(ax_d[3], ax_d[4], ax_d[5])
+			a = (t.basis * a).normalized()
+			if a.x < 0.0:
+				a = -a
+			var fix := Basis(Quaternion(a, Vector3.RIGHT)) if a.x < 0.99995 else Basis()
+			w.mesh_basis = fix * t.basis
+			mi.transform = Transform3D(w.mesh_basis, -(w.mesh_basis * w.hub))
 			w.mesh = mi
 	_body_mesh = model.find_child("Body*", true, false) as MeshInstance3D
 	_ray_q.collision_mask = 1
@@ -227,24 +240,7 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 
 
 func _fix_materials(n: Node) -> void:
-	if n is MeshInstance3D:
-		var mi := n as MeshInstance3D
-		for i in mi.mesh.get_surface_count():
-			var m := mi.mesh.surface_get_material(i)
-			if m is StandardMaterial3D:
-				var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
-				var nm := String(m.resource_name).to_lower()
-				if nm.contains("vinyl"):
-					sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-					sm.alpha_scissor_threshold = 0.5
-				if nm.contains("light"):
-					sm.emission_enabled = true
-					sm.emission_energy_multiplier = 0.6
-					lights_mat.append(sm)
-				sm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-				mi.set_surface_override_material(i, sm)
-	for c in n.get_children():
-		_fix_materials(c)
+	CarPaint.apply(n, lights_mat)
 
 
 func set_night(on: bool) -> void:
@@ -709,7 +705,8 @@ func _process(delta: float) -> void:
 		w.pivot.rotation = Vector3(0, -w.steer if w.front else 0.0, 0)
 		if w.mesh:
 			# spin about the axle, keeping the wheel's own orientation (left wheels are mirrored)
-			w.mesh.transform.basis = Basis(Vector3.RIGHT, -fposmod(w.spin, TAU)) * w.mesh_basis
+			var bb: Basis = Basis(Vector3.RIGHT, -fposmod(w.spin, TAU)) * w.mesh_basis
+			w.mesh.transform = Transform3D(bb, -(bb * w.hub))
 	if not lights_mat.is_empty():
 		var e := (2.6 if night else 0.6) + brake_light * 2.0
 		lights_mat[0].emission_energy_multiplier = e

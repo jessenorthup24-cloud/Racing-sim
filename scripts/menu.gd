@@ -4,6 +4,8 @@ extends Node3D
 
 const UI = preload("res://scripts/ui.gd")
 const Perf = preload("res://scripts/perf.gd")
+const Shaders = preload("res://scripts/shaders.gd")
+const CarPaint = preload("res://scripts/car_paint.gd")
 const GameS = preload("res://scripts/game.gd")
 
 var game
@@ -114,7 +116,16 @@ func _showroom() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.035, 0.038, 0.045)
 	env.fog_density = 0.018
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_BG
+	# a studio "sky" that only the paint sees: soft boxes overhead and a light strip at the horizon
+	var sky := Sky.new()
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = Shaders.STUDIO_SKY
+	sky.sky_material = sm
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	env.sky = sky
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -195,16 +206,7 @@ func show_car(id: String) -> void:
 
 
 func _fix_mats(n: Node) -> void:
-	if n is MeshInstance3D:
-		var mi := n as MeshInstance3D
-		for i in mi.mesh.get_surface_count():
-			var m := mi.mesh.surface_get_material(i)
-			if m is StandardMaterial3D and String(m.resource_name).to_lower().contains("vinyl"):
-				var sm := (m as StandardMaterial3D).duplicate() as StandardMaterial3D
-				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-				mi.set_surface_override_material(i, sm)
-	for c in n.get_children():
-		_fix_mats(c)
+	CarPaint.apply(n)
 
 
 func _process(delta: float) -> void:
@@ -1035,6 +1037,7 @@ func _page_settings() -> void:
 	v.add_child(_toggle_row("Invert tilt", "tilt_invert", "Only if tilting right steers left on your phone"))
 	v.add_child(_choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
 	v.add_child(_choice_row("Camera", ["Chase", "Close", "Hood", "Bumper"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
+	v.add_child(_choice_row("Racing line", ["Off", "Braking", "Full"], ["off", "braking", "full"].find(game.line_mode()), func(i): game.set_setting("line", ["off", "braking", "full"][i])))
 	v.add_child(UI.caps("Assists", 12, UI.ACCENT))
 	v.add_child(_toggle_row("Steering assist", "steer_assist", "Full input asks for the grip-limited angle"))
 	v.add_child(_toggle_row("ABS", "abs", "Stops the wheels locking under braking"))
