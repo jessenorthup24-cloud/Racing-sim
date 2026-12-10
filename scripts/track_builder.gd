@@ -67,8 +67,26 @@ const THEMES := {
 	},
 }
 
+## Light for a time of day other than the circuit's own (the sun keeps the circuit's bearing).
+const TIME_LIGHT := {
+	"day": {"sun_el": 52.0, "sun_col": Color(1.0, 0.95, 0.86), "sun_e": 1.3, "night": false, "dusk": false,
+		"sky_top": Color(0.16, 0.42, 0.82), "sky_hor": Color(0.74, 0.86, 0.96), "sky_bot": Color(0.4, 0.45, 0.5), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.62, "fog": Color(0.75, 0.84, 0.93), "fog_d": 0.0011, "exposure": 1.0},
+	"dusk": {"sun_el": 5.0, "sun_col": Color(1.0, 0.55, 0.45), "sun_e": 0.9, "night": false, "dusk": true,
+		"sky_top": Color(0.12, 0.14, 0.38), "sky_hor": Color(0.95, 0.52, 0.42), "sky_bot": Color(0.3, 0.22, 0.25), "stars": 0.1, "glow": Color(0.35, 0.12, 0.08),
+		"amb": 0.75, "fog": Color(0.75, 0.48, 0.45), "fog_d": 0.0012, "exposure": 1.1},
+	"night": {"sun_el": 40.0, "sun_col": Color(0.6, 0.68, 0.95), "sun_e": 0.42, "night": true, "dusk": false,
+		"sky_top": Color(0.01, 0.02, 0.06), "sky_hor": Color(0.1, 0.1, 0.2), "sky_bot": Color(0.05, 0.05, 0.08), "stars": 0.8, "glow": Color(0.35, 0.22, 0.18),
+		"amb": 1.25, "amb_col": Color(0.42, 0.45, 0.58), "fog": Color(0.12, 0.12, 0.2), "fog_d": 0.0016, "exposure": 1.15},
+}
+
 var track
 var theme: Dictionary
+var time := ""          # day, dusk or night
+var dusk := false
+var fog := false
+## Where the street lamps and floodlights shine from, for the race's moving pools of light.
+var light_points := PackedVector3Array()
 var sky_mat: ShaderMaterial
 var wet := false
 var quality := 2
@@ -88,11 +106,27 @@ var kept_groups := {}
 const CHUNK := 64
 
 
-func build(t, q: int = 2) -> void:
+func build(t, q: int = 2, at_time := "") -> void:
 	track = t
 	quality = q
-	theme = THEMES.get(track.theme, THEMES.riviera)
+	theme = THEMES.get(track.theme, THEMES.riviera).duplicate()
+	var own := "night" if theme.night else ("dusk" if theme.get("dusk", false) else "day")
+	time = at_time if at_time in TIME_LIGHT else own
+	if time != own:
+		# another time of day: the city stays, the light changes
+		var l: Dictionary = TIME_LIGHT[time]
+		for k in l:
+			if k != "sun_el":
+				theme[k] = l[k]
+		if not l.has("amb_col"):
+			theme.erase("amb_col")
+		theme.sun = Vector2(l.sun_el, theme.sun.y)
 	night = theme.night
+	dusk = theme.get("dusk", false)
+	if night:
+		# after dark every circuit has its street lamps lit and floodlights up
+		theme.lamp = true
+		theme.flood = true
 	rng.seed = hash(track.id)
 	_materials()
 	_environment()
@@ -132,10 +166,10 @@ func _materials() -> void:
 	mats.tecpro = _shader_mat(Shaders.WALL, {"tecpro": 1.0, "night": nf})
 	mats.fence = _shader_mat(Shaders.FENCE)
 	mats.ground = _shader_mat(Shaders.GROUND, {"col_a": theme.ground_a, "col_b": theme.ground_b, "urban": theme.urban})
-	mats.building = _shader_mat(Shaders.BUILDING, {"night": 1.0 if night else (0.35 if theme.get("dusk", false) else 0.0), "neon": theme.neon})
+	mats.building = _shader_mat(Shaders.BUILDING, {"night": 1.0 if night else (0.35 if dusk else 0.0), "neon": theme.neon})
 	mats.roof = _shader_mat(Shaders.ROOF, {"col": theme.get("roof_col", Color(0.5, 0.3, 0.2))})
 	mats.water = _shader_mat(Shaders.WATER, {"night": nf})
-	mats.glow = _shader_mat(Shaders.LIGHTSTRIP, {"col": Color(1.0, 0.88, 0.66), "energy": 4.0 if night else 1.2})
+	mats.glow = _shader_mat(Shaders.LIGHTSTRIP, {"col": Color(1.0, 0.88, 0.66), "energy": 4.0 if night else (2.2 if dusk else 1.2)})
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.12, 0.13, 0.15)
 	dark.roughness = 0.6
@@ -216,6 +250,34 @@ func _environment() -> void:
 	sun.shadow_normal_bias = 0.8
 	sun.light_angular_distance = 0.5
 	add_child(sun)
+
+
+## Fog: thick low cloud over the circuit, soft light and the far end of every straight gone grey.
+## Grip is as in the dry; what changes is how far ahead you can see.
+func set_fog() -> void:
+	fog = true
+	var mist := Color(0.72, 0.75, 0.78)
+	if dusk:
+		mist = Color(0.7, 0.58, 0.55)
+	elif night:
+		mist = Color(0.1, 0.11, 0.14)
+	sky_mat.set_shader_parameter("top", Color(theme.sky_top).lerp(mist * 0.9, 0.85))
+	sky_mat.set_shader_parameter("horizon", Color(theme.sky_hor).lerp(mist, 0.9))
+	sky_mat.set_shader_parameter("bottom", Color(theme.sky_bot).lerp(mist * 0.8, 0.8))
+	sky_mat.set_shader_parameter("sun_col", Color(theme.sun_col) * 0.25)
+	sky_mat.set_shader_parameter("stars", 0.0)
+	sun.light_energy = float(theme.sun_e) * (0.55 if not night else 0.8)
+	sun.shadow_blur = 3.0
+	sun.shadow_opacity = 0.55
+	env.fog_light_color = mist
+	env.fog_light_energy = 1.0
+	env.fog_density = 0.0085 if not night else 0.007
+	env.fog_sky_affect = 1.0
+	env.fog_aerial_perspective = 0.0
+	env.adjustment_saturation = 0.85
+	env.adjustment_contrast = 1.0
+	if wet:
+		env.fog_density *= 0.85
 
 
 ## Rain: wet tarmac with puddles, an overcast sky, low soft sun and thicker spray-grey air.
@@ -1091,6 +1153,7 @@ func _trees_and_lamps() -> void:
 			lamp_glow.append(Transform3D(_sb(Basis(rdir.cross(Vector3.UP).normalized(), Vector3.UP, -rdir), Vector3(3.2, 1.2, 0.4)), pos + Vector3(0, 15.4, 0) - rdir * 0.3))
 	for xf in lamp_glow:
 		_queue("glow", box_mesh(), xf, Color(), false, mats.glow)
+		light_points.append(xf.origin - Vector3(0, 0.4, 0))
 	# parkland scatter (lakeside, a little everywhere)
 	var park: float = theme.park
 	if park > 0.0:

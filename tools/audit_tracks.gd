@@ -41,7 +41,7 @@ func _dump(id: String) -> void:
 	var b = Builder.new()
 	b.keep_groups = true
 	root.add_child(b)
-	b.build(t, 2)
+	b.build(t, 2, OS.get_environment("AUDIT_TIME"))
 	var tris := PackedFloat32Array()
 	var labels: Array = []
 	var lab_idx := PackedInt32Array()

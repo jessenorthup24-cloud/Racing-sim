@@ -50,6 +50,13 @@ func _order(field: Array, player_pos: int) -> Array:
 	return rows
 
 
+func _uniq(a: Array) -> int:
+	var d := {}
+	for x in a:
+		d[x] = true
+	return d.size()
+
+
 func _finish(pos: int, extra := {}) -> Dictionary:
 	var p: Dictionary = g.pending
 	var r := {"position": pos, "best_lap": 150.0, "damage": {}, "contacts": 0, "medal": 0, "order": _order(p.field, pos), "distance": 6000.0, "grid": 5, "fastest": false}
@@ -156,10 +163,40 @@ func _run() -> void:
 	out = _finish(1)
 	check("daily win completes it", g.dailies()[0].done and g.money() > m0)
 	# quick race and practice
-	g.start_quick("lakeside_r", 2, 5, 2, "random")
-	check("quick race", g.pending.mode == "quick" and g.pending.weather in ["dry", "wet"] and g.pending.field.size() == 5)
-	g.start_quick("lakeside", 2, 0, 1, "dry")
-	check("no opponents is practice", g.pending.mode == "practice")
+	g.start_quick("lakeside_r@night-wet", 2, 5, 2)
+	check("quick race on a variant", g.pending.mode == "quick" and g.pending.track == "lakeside_r" and g.pending.weather == "wet"
+		and g.pending.time == "night" and g.pending.variant == "lakeside_r@night-wet" and g.pending.field.size() == 5, g.pending.get("variant"))
+	g.start_quick("lakeside", 2, 0, 1)
+	check("no opponents is practice", g.pending.mode == "practice" and g.pending.time == "day" and g.pending.weather == "dry")
+	# track variants: 18 a circuit, the base open, a podium opens the next ones
+	var V = preload("res://scripts/variants.gd")
+	check("18 variants a circuit, all distinct", V.all_for("marina").size() == 18 and _uniq(V.all_for("marina")) == 18)
+	check("every variant id reads back", V.all_for("neon").all(func(x): return V.valid(x)))
+	check("base open, others shut", g.variant_unlocked("corniche") and not g.variant_unlocked("corniche@night-dry")
+		and not g.variant_unlocked("corniche_r") and not g.variant_unlocked("corniche@dusk-wet"))
+	check("events run at the circuit's own time", (func():
+		g.start_event(g.event("D_sprint"))
+		return g.pending.time == V.NATIVE[str(g.pending.track).trim_suffix("_r")] and g.pending.has("variant")).call())
+	g.start_quick("corniche", 2, 5, 1)
+	out = _finish(4)
+	check("fourth opens nothing", not g.variant_unlocked("corniche@night-dry") and not "corniche" in g.save.variants)
+	g.start_quick("corniche", 2, 5, 1)
+	out = _finish(3)
+	check("podium opens the next five", g.variant_unlocked("corniche@night-dry") and g.variant_unlocked("corniche@day-dry")
+		and g.variant_unlocked("corniche@dusk-wet") and g.variant_unlocked("corniche@dusk-fog") and g.variant_unlocked("corniche_r")
+		and not g.variant_unlocked("corniche@night-wet") and g.variants_open("corniche") >= 6, out.notes)
+	check("unlock is in the notes", out.notes.any(func(n): return str(n).begins_with("Unlocked on")), out.notes)
+	g.start_quick("corniche@night-dry", 2, 5, 1)
+	out = _finish(1, {"best_lap": 99.0})
+	check("night podium opens night rain, fog and reverse", g.variant_unlocked("corniche@night-wet") and g.variant_unlocked("corniche_r@night-dry"))
+	check("records are kept per variant", g.save.records.has("corniche@night-dry|" + g.cls(g.current()).id) and float(g.save.records["corniche@night-dry|" + g.cls(g.current()).id]) == 99.0)
+	g.start_quick("corniche@night-wet", 2, 0, 1)
+	out = _finish(1)
+	check("practice opens nothing", not g.variant_unlocked("corniche_r@night-wet"))
+	g.save.variants.append("nowhere@day-dry")
+	g.save.variants.append("corniche")
+	g._sanitize()
+	check("unknown and doubled variants are dropped", not "nowhere@day-dry" in g.save.variants and g.save.variants.count("corniche") == 1)
 	# levels and goals
 	check("xp and level", int(g.save.xp) > 0 and g.level() >= 2, "xp %d level %d" % [g.save.xp, g.level()])
 	check("goals claimed", g.save.goals_claimed.size() >= 3, g.save.goals_claimed)

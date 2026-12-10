@@ -4,6 +4,7 @@ extends Node
 
 const Perf = preload("res://scripts/perf.gd")
 const UI = preload("res://scripts/ui.gd")
+const Variants = preload("res://scripts/variants.gd")
 const SAVE_PATH := "user://save.json"
 const VERSION := "0.2.0"
 ## Layout revision of the circuits. Build 10 moved apart road sections that overlapped on these
@@ -61,7 +62,7 @@ func _ready() -> void:
 func default_save() -> Dictionary:
 	return {
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
-		"career": {}, "champ": {}, "records": {}, "daily": {"date": "", "done": []},
+		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {},
 		"settings": {
@@ -226,6 +227,12 @@ func _sanitize() -> void:
 	for key in save.records.keys():
 		if not (save.records[key] is float or save.records[key] is int) or float(save.records[key]) <= 0.0:
 			save.records.erase(key)
+	# track variants with a podium or a medal: known ids only, each once
+	var vs := []
+	for vid in save.variants:
+		if vid is String and Variants.valid(vid) and not vid in vs:
+			vs.append(vid)
+	save.variants = vs
 	if old_layouts < LAYOUTS:
 		_drop_old_layout_times()
 	save.layouts = LAYOUTS
@@ -810,17 +817,58 @@ func start_event(e: Dictionary) -> void:
 	pending = {"mode": e.type, "event": e.id, "track": track_id, "laps": e.laps, "car": car, "field": field,
 		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i,
 		"weather": event_weather(e, round_i), "tyres": e.get("tyres", false)}
+	_set_variant()
 	_go_race()
 
 
-func start_quick(track_id: String, laps: int, n_opp: int, diff_i: int, weather := "dry") -> void:
+## A quick race on a track variant ("riviera_r@night-wet"; a plain layout id is its own time, dry).
+func start_quick(vid: String, laps: int, n_opp: int, diff_i: int) -> void:
 	return_page = "quick"
 	var car := current()
 	var diff: Dictionary = DIFFS[diff_i]
 	var field := opponents(car, n_opp, diff.skill, Time.get_ticks_msec())
-	pending = {"mode": "quick" if n_opp > 0 else "practice", "event": "", "track": track_id, "laps": laps, "car": car, "field": field,
-		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.7 * (0.55 + 0.15 * laps)), "cls": cls(car).id, "goal": 0, "round": 0, "weather": q_weather(weather)}
+	var v := Variants.parse(vid)
+	pending = {"mode": "quick" if n_opp > 0 else "practice", "event": "", "track": v.layout, "laps": laps, "car": car, "field": field,
+		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.7 * (0.55 + 0.15 * laps)), "cls": cls(car).id, "goal": 0, "round": 0,
+		"weather": v.weather, "time": v.time}
+	_set_variant()
 	_go_race()
+
+
+## Fill in the race's time of day (the circuit's own unless chosen) and its variant id.
+func _set_variant() -> void:
+	var base := str(pending.track).trim_suffix("_r")
+	var t := str(pending.get("time", ""))
+	if not t in Variants.TIMES:
+		t = Variants.NATIVE.get(base, "day")
+	var w := str(pending.get("weather", "dry"))
+	if not w in Variants.WEATHERS:
+		w = "dry"
+	pending.time = t
+	pending.weather = w
+	pending.variant = Variants.make(str(pending.track), t, w)
+
+
+## Open to race: a circuit's base variant always, the rest once the one before has a podium.
+func variant_unlocked(vid: String) -> bool:
+	var par := Variants.parent(vid)
+	return par == "" or par in save.variants
+
+
+## "Riviera Harbour Reverse" plus "Night, rain" for anything but the circuit's own conditions.
+func variant_name(vid: String, with_conditions := true) -> String:
+	var v := Variants.parse(vid)
+	var n: String = tracks.get(v.layout, {}).get("name", v.layout)
+	return n + ("  ·  " + Variants.conditions(vid) if with_conditions else "")
+
+
+## How many of a circuit's 18 variants are open.
+func variants_open(base: String) -> int:
+	var n := 0
+	for vid in Variants.all_for(base):
+		if variant_unlocked(vid):
+			n += 1
+	return n
 
 
 func start_daily(d: Dictionary) -> void:
@@ -833,6 +881,7 @@ func start_daily(d: Dictionary) -> void:
 	pending = {"mode": d.type, "event": "", "daily": d.id, "track": d.track, "laps": d.laps, "car": car, "field": field,
 		"grid": "back" if d.type == "overtake" else "mid", "reward": d.reward, "cls": cls(car).id, "goal": d.get("goal", 0), "round": 0,
 		"weather": d.get("weather", "dry")}
+	_set_variant()
 	_go_race()
 
 
@@ -955,7 +1004,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 			st0.class_wins = cw
 			if wet_race:
 				st0.wet_wins = int(st0.get("wet_wins", 0)) + 1
-			if tracks.get(p.track, {}).get("night", false):
+			if str(p.get("time", "")) == "night":
 				st0.night_wins = int(st0.get("night_wins", 0)) + 1
 	if p.mode == "tt" and int(r.get("medal", 0)) == 3:
 		var key_g: String = p.get("event", "") if p.get("event", "") != "" else p.get("daily", "")
@@ -1016,9 +1065,21 @@ func finish_race(r: Dictionary) -> Dictionary:
 			save.daily.done.append(p.daily)
 			earned += int(p.reward * mult)
 			notes.append("Daily challenge complete")
+	# track variants: a podium (or a time-trial medal) opens the next ones on that circuit
+	var vid := str(p.get("variant", p.track))
+	var earned_variant: bool = (racing and pos >= 1 and pos <= 3 and p.field.size() > 0) or (p.mode == "tt" and int(r.get("medal", 0)) >= 1)
+	if earned_variant and Variants.valid(vid) and not vid in save.variants:
+		save.variants.append(vid)
+		var opened := []
+		for o in Variants.all_for(Variants.parse(vid).base):
+			if Variants.parent(o) == vid:
+				var ov := Variants.parse(o)
+				opened.append(str(Variants.TIME_NAMES[ov.time]) + ("" if ov.weather == "dry" else " " + str(Variants.WEATHER_NAMES[ov.weather]).to_lower()) + (" reversed" if ov.rev else ""))
+		if not opened.is_empty():
+			notes.append("Unlocked on %s: %s" % [tracks.get(Variants.parse(vid).base, {}).get("name", ""), ", ".join(opened)])
 	# records
 	if r.get("best_lap", 0.0) > 0.0:
-		var key: String = p.track + "|" + cls(car).id
+		var key: String = vid + "|" + cls(car).id
 		var old: float = save.records.get(key, 0.0)
 		if old <= 0.0 or r.best_lap < old:
 			save.records[key] = r.best_lap

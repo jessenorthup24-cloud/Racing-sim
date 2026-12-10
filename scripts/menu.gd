@@ -8,6 +8,7 @@ const Shaders = preload("res://scripts/shaders.gd")
 const CarPaint = preload("res://scripts/car_paint.gd")
 const GameS = preload("res://scripts/game.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
+const Variants = preload("res://scripts/variants.gd")
 
 var game
 var ui: Control
@@ -26,11 +27,10 @@ var career_cls := "D"
 var garage_tab := "upgrades"
 var dealer_sel := ""
 var q_track := "riviera"
-var q_rev := false
+var q_var := "riviera"   # the chosen track variant on q_track
 var q_laps := 3
 var q_opp := 9
 var q_diff := 1
-var q_weather := 0
 var level_l: Label
 var level_bar: Control
 var nav_rail: VBoxContainer
@@ -76,7 +76,7 @@ func _ready() -> void:
 			career_cls = str(pd.cls)
 		elif game.return_page == "quick" and pd.has("track"):
 			q_track = str(pd.track).trim_suffix("_r")
-			q_rev = str(pd.track).ends_with("_r")
+			q_var = str(pd.get("variant", pd.track))
 			q_laps = clampi(int(pd.get("laps", 3)), 1, 5)
 			q_opp = int(pd.field.size()) if pd.get("field") is Array else 9
 		_go(game.return_page)
@@ -973,19 +973,21 @@ func _page_quick() -> void:
 		bv.position = Vector2(16, 10)
 		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bv.add_child(UI.label(t.name, 20, UI.TEXT, UI.display(700)))
-		var sub := UI.label("%s, %.1f km%s" % [t.city, t.length / 1000.0, ", at night" if t.night else ""], 13, UI.MUTED)
+		var sub := UI.label("%s, %.1f km  ·  %d of 18 open" % [t.city, t.length / 1000.0, game.variants_open(tid)], 13, UI.MUTED)
 		bv.add_child(sub)
 		b.add_child(bv)
 		var id: String = tid
 		b.pressed.connect(func():
 			UI._click()
-			q_track = id
+			if q_track != id:
+				q_track = id
+				q_var = id
 			_go("quick"))
 		grid.add_child(b)
 	var t: Dictionary = game.tracks[q_track]
 	var insp := UI.label("Layout based on the " + t.inspired + ".", 13, UI.MUTED)
 	v.add_child(insp)
-	v.add_child(_choice_row("Direction", ["Normal", "Reverse"], 1 if q_rev else 0, func(i): q_rev = i == 1))
+	_variant_picker(v)
 	var lap_hint := UI.label("", 13, UI.MUTED)
 	var set_hint := func():
 		var pay := int(GameS.CLASS_PAY[game.cls(game.current()).id] * 0.7 * (0.55 + 0.15 * q_laps) * GameS.DIFFS[q_diff].pay)
@@ -1002,7 +1004,6 @@ func _page_quick() -> void:
 	v.add_child(_choice_row("AI", dn, q_diff, func(i):
 		q_diff = i
 		set_hint.call()))
-	v.add_child(_choice_row("Weather", ["Dry", "Wet", "Random"], q_weather, func(i): q_weather = i))
 	set_hint.call()
 	var bh := UI.hbox()
 	bh.alignment = BoxContainer.ALIGNMENT_END
@@ -1010,8 +1011,87 @@ func _page_quick() -> void:
 	lap_hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	lap_hint.autowrap_mode = TextServer.AUTOWRAP_WORD
 	bh.add_child(lap_hint)
-	bh.add_child(UI.button("Race", func(): game.start_quick(q_track + ("_r" if q_rev else ""), q_laps, q_opp, q_diff, ["dry", "wet", "random"][q_weather]), true, 220, 60))
+	bh.add_child(UI.button("Race", func(): game.start_quick(q_var, q_laps, q_opp, q_diff), true, 220, 60))
 	v.add_child(bh)
+
+
+## The circuit's 18 variants: a block per time of day (its own first), and in each the three
+## weathers, the normal way round and reversed. Locked ones say what opens them.
+func _variant_picker(v: VBoxContainer) -> void:
+	if not Variants.valid(q_var) or Variants.parse(q_var).base != q_track or not game.variant_unlocked(q_var):
+		q_var = q_track
+	var all: Array = Variants.all_for(q_track)
+	var picked := UI.label("", 15, UI.TEXT, UI.body(600))
+	var buttons := {}
+	var refresh := func():
+		for vid in buttons:
+			var open: bool = game.variant_unlocked(vid)
+			UI.paint(buttons[vid], vid == q_var, Color(1, 1, 1, 0.1), 12, Vector4(12, 6, 12, 6), UI.TEXT,
+				Color(1, 1, 1, 0.04 if open else 0.015), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
+		var pv := Variants.parse(q_var)
+		picked.text = "%s%s" % [Variants.conditions(q_var), ", reversed" if pv.rev else ""]
+	var head := UI.hbox()
+	head.add_child(UI.caps("Conditions", 14))
+	head.add_child(UI.spacer(0, 0, true))
+	head.add_child(picked)
+	v.add_child(head)
+	var times := []
+	for vid in all:
+		var tm: String = Variants.parse(vid).time
+		if not tm in times:
+			times.append(tm)
+	for tm in times:
+		var own: bool = tm == Variants.NATIVE.get(q_track, "day")
+		v.add_child(UI.label(Variants.TIME_NAMES[tm] + ("  (the circuit's own)" if own else ""), 13, UI.MUTED, UI.body(600)))
+		var g := GridContainer.new()
+		g.columns = 3
+		g.add_theme_constant_override("h_separation", 8)
+		g.add_theme_constant_override("v_separation", 8)
+		v.add_child(g)
+		for rev in [false, true]:
+			for w in Variants.WEATHERS:
+				var vid := Variants.make(q_track + ("_r" if rev else ""), tm, w)
+				var open: bool = game.variant_unlocked(vid)
+				var b := Button.new()
+				b.custom_minimum_size = Vector2(186, 58)
+				var bv := UI.vbox(0)
+				bv.position = Vector2(12, 7)
+				bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				var nm := str(Variants.WEATHER_NAMES[w]) + (", reverse" if rev else "")
+				bv.add_child(UI.label(nm, 16, UI.TEXT if open else UI.MUTED, UI.body(600)))
+				var sub := ""
+				if not open:
+					sub = "Podium " + _unlock_hint(vid)
+				elif vid in game.save.variants:
+					sub = "Podium done"
+				else:
+					sub = "Open"
+				bv.add_child(UI.label(sub, 12, UI.ACCENT if open and sub == "Open" else UI.MUTED))
+				b.add_child(bv)
+				var id: String = vid
+				b.pressed.connect(func():
+					UI._click()
+					if not game.variant_unlocked(id):
+						_toast("Get a podium %s to open this one." % _unlock_hint(id), 3.0)
+						return
+					q_var = id
+					refresh.call())
+				buttons[vid] = b
+				g.add_child(b)
+	refresh.call()
+	v.add_child(UI.label("Finish on the podium with opponents on track to open the next conditions on this circuit.", 12, UI.MUTED))
+
+
+## Where the podium that opens a variant has to come: "in the dry", "the normal way", "at Day".
+func _unlock_hint(vid: String) -> String:
+	var par := Variants.parent(vid)
+	var a := Variants.parse(vid)
+	var b := Variants.parse(par)
+	if a.rev:
+		return "the normal way"
+	if a.weather != b.weather:
+		return "in the dry"
+	return {"day": "by day", "dusk": "in the evening", "night": "at night"}[b.time]
 
 
 func _choice_row(name: String, opts: Array, sel: int, cb: Callable) -> Control:

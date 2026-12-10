@@ -15,6 +15,7 @@ const Perf = preload("res://scripts/perf.gd")
 const RaceFx = preload("res://scripts/race_fx.gd")
 const Ghost = preload("res://scripts/ghost.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
+const Variants = preload("res://scripts/variants.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
@@ -67,6 +68,8 @@ var _q := 1
 var _wlog: FileAccess
 var _wlog_on := OS.get_environment("APEX_WLOG") != ""
 var _ui_test_on := OS.get_environment("APEX_UI_TEST") != ""
+var _street_lights: Array = []
+var _street_t := 0.0
 var _ui_step := 0
 var rewind            # rolls the race back a few seconds (not in time trials)
 var _phase_before := "racing"
@@ -98,7 +101,14 @@ func _ready() -> void:
 		cfg.reward = 4000
 		cfg.weather = cfg.get("weather", "dry")
 		cfg.tyres = OS.get_environment("APEX_TYRES") != ""
+		cfg.time = e.call("APEX_TIME", "")
+		cfg.erase("variant")
 		game.pending = cfg
+	if not cfg.has("variant"):
+		# an older hand-off with no time of day: the circuit's own, as chosen weather
+		game.pending = cfg
+		game._set_variant()
+		cfg = game.pending
 	overlay = CanvasLayer.new()
 	overlay.layer = 10
 	add_child(overlay)
@@ -144,11 +154,12 @@ func _show_loading() -> void:
 		what = "Practice"
 	v.add_child(UI.label(what, 14, UI.MUTED, UI.body(500)))
 	v.add_child(UI.heading(info.get("name", cfg.track), 32))
+	v.add_child(UI.label(Variants.conditions(cfg.variant), 15, UI.ACCENT, UI.body(600)))
 	var car_name: String = game.base(cfg.car).name if game.by_id.has(cfg.car) else ""
 	var bits := "%s, %.2f km, after the %s" % [info.get("city", ""), info.get("length", 0.0) / 1000.0, info.get("inspired", "")]
 	v.add_child(UI.label(bits, 14, UI.MUTED))
 	v.add_child(UI.spacer(0, 6))
-	v.add_child(UI.label("%s%s" % [car_name, "   In the rain" if str(cfg.get("weather", "dry")) == "wet" else ""], 15, UI.TEXT, UI.body(600)))
+	v.add_child(UI.label(car_name, 15, UI.TEXT, UI.body(600)))
 	# a thin red line along the bottom edge with a light running along it while the circuit is built
 	var bar := Control.new()
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -179,9 +190,12 @@ func _build() -> void:
 	add_child(builder)
 	_q = q
 	wet = str(cfg.get("weather", "dry")) == "wet"
-	builder.build(track, q)
+	builder.build(track, q, str(cfg.get("time", "")))
 	if wet:
 		builder.set_wet()
+	elif str(cfg.get("weather", "dry")) == "fog":
+		builder.set_fog()
+	_make_street_lights(q)
 	if autopilot:
 		print("TIMING track data %d ms, build %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
 	skids = preload("res://scripts/skidmarks.gd").new()
@@ -204,7 +218,7 @@ func _build() -> void:
 	if cfg.mode in ["tt", "practice"]:
 		ghost = Ghost.new()
 		add_child(ghost)
-		ghost.setup(cfg.track, game.cls(cfg.car).id)
+		ghost.setup(cfg.variant, game.cls(cfg.car).id)
 	cam = Cam.new()
 	add_child(cam)
 	cam.target = player
@@ -298,7 +312,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 				c.damage[k] = 0.0
 	add_child(c)
 	c.global_transform = xf
-	c.set_night(builder.night)
+	c.set_night(builder.night or builder.dusk or builder.fog)
 	c.frozen_input = true
 	c.substeps = 4 if is_player else 3
 	cars.append(c)
@@ -319,7 +333,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		c.steer_assist = game.setting("steer_assist")
 		c.auto_gears = game.setting("auto_gears")
 		c.impact.connect(_on_player_impact)
-		if builder.night or track.theme == "corniche":
+		if builder.night or builder.dusk or builder.fog:
 			var hl := SpotLight3D.new()
 			hl.spot_range = 70.0
 			hl.spot_angle = 32.0
@@ -417,6 +431,43 @@ func _prepare_mode() -> void:
 
 
 # ------------------------------------------------------------------ main loop
+## After dark the street lamps and floodlights throw real light: a few lights that follow the
+## camera round the lap, each parked under the nearest lamp head, so the cars pass through pools
+## of light. Lamps further off only glow.
+func _make_street_lights(q: int) -> void:
+	if not builder.night or builder.light_points.is_empty():
+		return
+	for i in [3, 5, 7][clampi(q, 0, 2)]:
+		var l := OmniLight3D.new()
+		l.omni_range = 22.0
+		l.omni_attenuation = 1.4
+		l.light_energy = 2.2
+		l.light_color = Color(1.0, 0.86, 0.66)
+		l.shadow_enabled = false
+		l.visible = false
+		add_child(l)
+		_street_lights.append(l)
+
+
+func _move_street_lights() -> void:
+	var at: Vector3 = cam.global_position if cam else player.global_position
+	var fwd: Vector3 = -cam.global_basis.z if cam else Vector3.FORWARD
+	var near := []
+	for p: Vector3 in builder.light_points:
+		var d: Vector3 = p - at
+		var dd: float = d.length_squared()
+		if dd > 140.0 * 140.0:
+			continue
+		# lamps ahead count as nearer than lamps behind
+		near.append([dd * (0.5 if d.dot(fwd) > 0.0 else 1.6), p])
+	near.sort_custom(func(a, b): return a[0] < b[0])
+	for i in _street_lights.size():
+		var l: OmniLight3D = _street_lights[i]
+		l.visible = i < near.size()
+		if l.visible:
+			l.global_position = near[i][1]
+
+
 func _physics_process(delta: float) -> void:
 	if phase == "loading":
 		return
@@ -436,7 +487,7 @@ func _physics_process(delta: float) -> void:
 			phase = "lights"
 			lights_t = 0.0
 			hud.recenter_tilt()
-			hud.show_message(game.tracks[cfg.track].name, _mode_line(), 2.6)
+			hud.show_message(game.tracks[cfg.track].name, Variants.conditions(cfg.variant) + "  ·  " + _mode_line(), 2.6)
 	elif phase == "lights":
 		lights_t += delta
 		var want := clampi(int(lights_t / 0.85), 0, 5)
@@ -956,6 +1007,11 @@ func _shots(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if not _street_lights.is_empty() and player:
+		_street_t -= delta
+		if _street_t <= 0.0:
+			_street_t = 0.2
+			_move_street_lights()
 	if phase == "loading":
 		return
 	_shots(delta)
@@ -1088,7 +1144,7 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	p.add_child(v)
 	var head := UI.hbox()
 	var hv := UI.vbox(2)
-	hv.add_child(UI.caps(game.tracks[cfg.track].name, 13))
+	hv.add_child(UI.caps(game.variant_name(cfg.variant), 13))
 	var title := "Results"
 	if cfg.mode == "tt":
 		title = ["No medal", "Bronze", "Silver", "Gold"][_medal(state[player].best)]
