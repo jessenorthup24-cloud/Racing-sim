@@ -6,6 +6,10 @@ const Perf = preload("res://scripts/perf.gd")
 const UI = preload("res://scripts/ui.gd")
 const SAVE_PATH := "user://save.json"
 const VERSION := "0.2.0"
+## Layout revision of the circuits. Build 10 moved apart road sections that overlapped on these
+## layouts, so lap records and ghosts set on the old shapes are dropped once.
+const LAYOUTS := 2
+const LAYOUT_CHANGED := ["riviera", "riviera_r", "oldcity", "oldcity_r", "corniche", "corniche_r"]
 
 signal money_changed(value: int)
 signal garage_changed
@@ -138,6 +142,9 @@ func load_game() -> void:
 ## Make every field the type and range the game expects, whatever an old or damaged file held.
 func _sanitize() -> void:
 	var def := default_save()
+	# a save written before LAYOUTS existed has none: those were all on the first layouts
+	var raw_layouts = save.get("layouts", 1)
+	var old_layouts: int = int(raw_layouts) if (raw_layouts is int or raw_layouts is float) else 1
 	for k in def:
 		if not save.has(k) or typeof(save[k]) != typeof(def[k]) and not (def[k] is int and save[k] is float):
 			save[k] = def[k]
@@ -219,6 +226,9 @@ func _sanitize() -> void:
 	for key in save.records.keys():
 		if not (save.records[key] is float or save.records[key] is int) or float(save.records[key]) <= 0.0:
 			save.records.erase(key)
+	if old_layouts < LAYOUTS:
+		_drop_old_layout_times()
+	save.layouts = LAYOUTS
 	if not (save.daily.get("done") is Array):
 		save.daily = def.daily
 	save.daily.date = str(save.daily.get("date", ""))
@@ -284,6 +294,20 @@ static func line_mode_from(v) -> String:
 	if v is bool:
 		return "full" if v else "off"
 	return "full"
+
+
+## Lap records and ghosts from before a circuit's layout changed no longer mean anything.
+func _drop_old_layout_times() -> void:
+	for key in save.records.keys():
+		if str(key).get_slice("|", 0) in LAYOUT_CHANGED:
+			save.records.erase(key)
+	var gd := "user://ghosts"
+	if DirAccess.dir_exists_absolute(gd):
+		for f in DirAccess.get_files_at(gd):
+			for tid in LAYOUT_CHANGED:
+				# "<track>_<class>.ghost": the class is one letter, so riviera_ never matches riviera_r_
+				if f.begins_with(tid + "_") and f.trim_prefix(tid + "_").length() <= 8:
+					DirAccess.remove_absolute(gd + "/" + f)
 
 
 ## Write the save safely: to a temporary file first, read it back, then swap it in and keep

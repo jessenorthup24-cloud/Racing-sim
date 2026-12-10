@@ -14,6 +14,7 @@ const GameS = preload("res://scripts/game.gd")
 const Perf = preload("res://scripts/perf.gd")
 const RaceFx = preload("res://scripts/race_fx.gd")
 const Ghost = preload("res://scripts/ghost.gd")
+const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
@@ -49,6 +50,7 @@ var _audio_t := 0.0
 var _wrong_t := 0.0
 var _stuck_t := 0.0
 var paused_ui: Control
+var _settings_seen := false   # the pause menu's settings were opened; apply them on resume
 var results_ui: Control
 var overlay: CanvasLayer
 var loading: Control
@@ -198,6 +200,7 @@ func _build() -> void:
 		rline = preload("res://scripts/racing_line.gd").new()
 		add_child(rline)
 		rline.build(track, player, lm, builder.night)
+		rline.set_meta("mode", lm)
 	if cfg.mode in ["tt", "practice"]:
 		ghost = Ghost.new()
 		add_child(ghost)
@@ -1222,6 +1225,30 @@ func _ui_test() -> void:
 		for b in paused_ui.find_children("*", "Button", true, false):
 			labels.append(b.text)
 		print("UI pause menu: ", labels)
+		# settings from the pause menu: switch ABS off, gears to manual and the camera, then back
+		var was_abs: bool = game.setting("abs")
+		var was_auto: bool = game.setting("auto_gears")
+		var was_cam: int = int(game.setting("camera"))
+		for b in paused_ui.find_children("*", "Button", true, false):
+			if b.text == "Settings":
+				b.pressed.emit()
+		await get_tree().process_frame
+		var rows := 0
+		for cb in paused_ui.find_children("*", "CheckButton", true, false):
+			rows += 1
+		game.set_setting("abs", not was_abs)
+		game.set_setting("auto_gears", not was_auto)
+		game.set_setting("camera", (was_cam + 1) % 4)
+		for b in paused_ui.find_children("*", "Button", true, false):
+			if b.text == "Back":
+				b.pressed.emit()
+		await get_tree().process_frame
+		print("UI pause settings rows=", rows, " abs ", player.abs_on == (not was_abs), " gears ", player.auto_gears == (not was_auto),
+			" manual pads ", hud.pads.has("up") == was_auto, " camera ", cam.mode == (was_cam + 1) % 4)
+		game.set_setting("abs", was_abs)
+		game.set_setting("auto_gears", was_auto)
+		game.set_setting("camera", was_cam)
+		_apply_live_settings()
 		for b in paused_ui.find_children("*", "Button", true, false):
 			if b.text.to_upper() == "RESUME":
 				b.pressed.emit()
@@ -1295,15 +1322,23 @@ func _pause() -> void:
 	paused_ui.theme = UI.theme()
 	paused_ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	overlay.add_child(paused_ui)
+	_pause_menu()
+	UI.fade_in(paused_ui, 0.15)
+
+
+func _pause_menu() -> void:
+	for c in paused_ui.get_children():
+		c.queue_free()
 	var v := UI.vbox(12)
 	v.set_anchors_preset(Control.PRESET_CENTER)
-	v.position = Vector2(-160, -170)
+	v.position = Vector2(-160, -200)
 	v.custom_minimum_size = Vector2(320, 0)
 	paused_ui.add_child(v)
 	v.add_child(UI.heading("Paused", 48))
 	v.add_child(UI.button("Resume", _resume, true))
 	if cfg.mode != "champ":
 		v.add_child(UI.button("Restart", func(): game.go_scene("res://scenes/race.tscn")))
+	v.add_child(UI.button("Settings", _pause_settings))
 	if hud.tilt:
 		v.add_child(UI.button("Recenter tilt", func():
 			hud.recenter_tilt()
@@ -1314,8 +1349,70 @@ func _pause() -> void:
 		v.add_child(UI.button("Retire from round", _confirm_retire))
 	else:
 		v.add_child(UI.button("Quit to menu", _quit_race))
-	UI.fade_in(paused_ui, 0.15)
 	_pad_focus_in.call_deferred(paused_ui)
+
+
+## The game's settings over the paused race; changes take effect as soon as you go back.
+func _pause_settings() -> void:
+	_settings_seen = true
+	for c in paused_ui.get_children():
+		c.queue_free()
+	var vs := get_viewport().get_visible_rect().size
+	var w := minf(640.0, vs.x - 40.0)
+	var p := UI.panel(Vector4(28, 22, 28, 22), UI.PANEL, 22)
+	p.position = Vector2((vs.x - w) * 0.5, 20)
+	p.size = Vector2(w, vs.y - 40)
+	paused_ui.add_child(p)
+	var outer := UI.vbox(12)
+	p.add_child(outer)
+	var top := UI.hbox(10)
+	top.add_child(UI.heading("Settings", 40))
+	top.add_child(UI.spacer(0, 0, true))
+	top.add_child(UI.button("Back", _settings_back, true, 120, 46))
+	outer.add_child(top)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(sc)
+	var v := UI.vbox(14)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	SettingsPanel.add_rows(v, game, true)
+	UI.fade_in(p, 0.12)
+	_pad_focus_in.call_deferred(paused_ui)
+
+
+func _settings_back() -> void:
+	_settings_seen = false
+	_apply_live_settings()
+	_pause_menu()
+
+
+## Settings changed from the pause menu, applied to the race already running.
+func _apply_live_settings() -> void:
+	if player:
+		player.abs_on = game.setting("abs")
+		player.tc_on = game.setting("tc")
+		player.stability_on = game.setting("stability")
+		player.steer_assist = game.setting("steer_assist")
+		player.auto_gears = game.setting("auto_gears")
+	for c in cars:
+		var a = c.get_meta("audio", null)
+		if a:
+			a.vol = (0.0 if c == player else -3.0) + linear_to_db(maxf(0.01, game.setting("engine")))
+	if cam and cam.mode != int(game.setting("camera")):
+		cam.mode = int(game.setting("camera"))
+		cam.snap()
+	var lm: String = game.line_mode()
+	if rline and (lm == "off" or lm != rline.get_meta("mode", "")):
+		rline.queue_free()
+		rline = null
+	if lm != "off" and rline == null and player:
+		rline = preload("res://scripts/racing_line.gd").new()
+		add_child(rline)
+		rline.build(track, player, lm, builder.night)
+		rline.set_meta("mode", lm)
+	hud.reload_settings()
 
 
 ## Leaving mid-race: the damage taken so far stays on the car.
@@ -1379,6 +1476,9 @@ func _pad_focus_in(c: Control) -> void:
 
 
 func _resume() -> void:
+	if _settings_seen:
+		_settings_seen = false
+		_apply_live_settings()
 	get_tree().paused = false
 	if paused_ui:
 		paused_ui.queue_free()

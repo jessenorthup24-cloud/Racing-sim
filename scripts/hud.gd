@@ -82,6 +82,24 @@ func setup(r, c) -> void:
 	_build_bottom()
 	_build_pads()
 	_build_center()
+	game.pad_mode_changed.connect(func(on): set_touch_visible(not on))
+
+
+## After the pause menu's settings: steering mode, tilt, gears and the touch pads as now set.
+func reload_settings() -> void:
+	var game := get_node("/root/Game")
+	tilt = game.setting("controls") == "tilt"
+	tilt_invert = bool(game.setting("tilt_invert"))
+	sens = game.setting("steer_sens")
+	manual = not game.setting("auto_gears")
+	for n in pads:
+		pads[n].queue_free()
+	pads.clear()
+	touches.clear()
+	if tilt_meter:
+		tilt_meter.queue_free()
+		tilt_meter = null
+	_build_pads()
 
 
 func _corner_panel() -> PanelContainer:
@@ -325,7 +343,6 @@ func _build_pads() -> void:
 	if tilt_meter:
 		tilt_meter.modulate.a = op
 	set_touch_visible(not game.pad_mode)
-	game.pad_mode_changed.connect(func(on): set_touch_visible(not on))
 
 
 func visible_all(on: bool) -> void:

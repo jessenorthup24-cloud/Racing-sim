@@ -162,6 +162,26 @@ func _run() -> void:
 	check("old save: settings sane", int(g.setting("quality")) <= 2 and int(g.setting("fps")) == 60 and g.setting("line") == "full" and g.setting("controls") == "buttons" and g.setting("abs") == true and int(g.setting("camera")) == 2)
 	check("old save: new fields present", g.save.has("xp") and g.save.goals_claimed is Array)
 	g.free()
+	# 6b. lap records and ghosts from before the street circuits were reshaped (build 10) go, once
+	_wipe()
+	DirAccess.make_dir_recursive_absolute("user://ghosts")
+	for gname in ["riviera_A.ghost", "oldcity_r_B.ghost", "lakeside_A.ghost"]:
+		var gf := FileAccess.open("user://ghosts/" + gname, FileAccess.WRITE)
+		gf.store_8(1)
+		gf.close()
+	f = FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify({"money": 5000, "owned": {"Car_067": {}}, "current": "Car_067", "starter": true, "records": {"riviera|A": 80.0, "oldcity_r|B": 90.0, "lakeside|A": 70.0}}))
+	f.close()
+	g = _game()
+	check("reshaped circuits: old records dropped", not g.save.records.has("riviera|A") and not g.save.records.has("oldcity_r|B") and g.save.records.has("lakeside|A"))
+	check("reshaped circuits: old ghosts dropped", not FileAccess.file_exists("user://ghosts/riviera_A.ghost") and not FileAccess.file_exists("user://ghosts/oldcity_r_B.ghost") and FileAccess.file_exists("user://ghosts/lakeside_A.ghost"))
+	g.save.records["riviera|A"] = 75.0
+	g.save_game()
+	g.free()
+	g = _game()
+	check("reshaped circuits: new records kept", g.save.records.has("riviera|A"))
+	g.free()
+	DirAccess.remove_absolute("user://ghosts/lakeside_A.ghost")
 	# 7. no cars at all -> starter offered again
 	_wipe()
 	f = FileAccess.open("user://save.json", FileAccess.WRITE)

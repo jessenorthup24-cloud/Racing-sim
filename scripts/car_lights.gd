@@ -1,0 +1,88 @@
+extends MeshInstance3D
+## A car's working lamps: headlights, tail lights that flare under braking, and reversing lights.
+## The lamp faces were found offline (tools/gen_lights.gd -> data/lights/<car id>.bin); this lays
+## a glowing skin over them on the model, so it rolls and pitches with the body.
+
+const HEAD := 0
+const TAIL := 1
+const REV := 2
+
+var mats: Array = [null, null, null]
+var has_lamp := [false, false, false]
+var night := false
+var _brake := -1.0
+var _rev := -1.0
+
+
+## The lamps for car `id`, or null when the car has no lamp data.
+static func make(id: String):
+	var path := "res://data/lights/%s.bin" % id
+	if not FileAccess.file_exists(path):
+		return null
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return null
+	var node = load("res://scripts/car_lights.gd").new()
+	var am := ArrayMesh.new()
+	var cols := [Color(1.0, 0.97, 0.88), Color(1.0, 0.06, 0.04), Color(0.95, 0.97, 1.0)]
+	for k in 3:
+		var nv := f.get_32()
+		if nv == 0:
+			continue
+		var fl := f.get_buffer(nv * 12).to_float32_array()
+		var v := PackedVector3Array()
+		v.resize(nv)
+		for i in nv:
+			v[i] = Vector3(fl[i * 3], fl[i * 3 + 1], fl[i * 3 + 2])
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var m := StandardMaterial3D.new()
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		m.roughness = 0.25
+		m.albedo_color = cols[k] * 0.6
+		m.emission_enabled = true
+		m.emission = cols[k]
+		m.emission_energy_multiplier = 0.0
+		am.surface_set_material(am.get_surface_count() - 1, m)
+		node.mats[k] = m
+		node.has_lamp[k] = true
+	f.close()
+	if am.get_surface_count() == 0:
+		node.free()
+		return null
+	node.mesh = am
+	node.name = "Lamps"
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.set_night(false)
+	node.update(0.0, false)
+	return node
+
+
+func set_night(on: bool) -> void:
+	night = on
+	_brake = -1.0
+	_rev = -1.0
+	if mats[HEAD]:
+		_apply(HEAD, 1.0, 3.2 if on else 1.4)
+
+
+## brake: 0..1 pedal, reversing: whether the car is going backwards in reverse gear.
+func update(brake: float, reversing: bool) -> void:
+	var b := clampf(brake, 0.0, 1.0)
+	if mats[TAIL] and absf(b - _brake) > 0.02:
+		_brake = b
+		var run := 1.4 if night else 0.7
+		_apply(TAIL, 0.75 + b * 0.25, run + b * (5.0 if night else 4.0))
+	var r := 1.0 if reversing else 0.0
+	if mats[REV] and r != _rev:
+		_rev = r
+		_apply(REV, 0.45 + r * 0.55, r * (3.5 if night else 2.5))
+
+
+func _apply(k: int, bright: float, energy: float) -> void:
+	var m: StandardMaterial3D = mats[k]
+	var base: Color = m.emission
+	m.albedo_color = Color(base.r * bright, base.g * bright, base.b * bright)
+	m.emission_energy_multiplier = energy

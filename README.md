@@ -28,7 +28,16 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   lost); a pit stop at the line (pit lane limit, ~4 s stop, cars pass through each other) fits
   new ones. AI pick their own stop lap.
 - **Controllers**: stick and triggers drive; menus navigate with focus rings, B goes back.
-  Touch controls have size, opacity and left-handed options.
+  Touch controls have size, opacity and left-handed options. Settings are also in the in-race
+  pause menu (`settings_panel.gd`, shared with the main menu); changes apply on going back, apart
+  from AI level and damage, which stay as the race started.
+- **Lamps** (`car_lights.gd`, `data/lights/<id>.bin` from `tools/gen_lights.gd`): every car has
+  headlights (brighter at night), tail lights that flare under braking, and reversing lights where
+  the model has them. Lamp faces come from the car's lights material, else from lamp-coloured
+  faces at the ends of its atlas, else a fitted pair on the nose or tail. `tools/lamp_shot.gd`
+  renders them at night for a visual check.
+- **Steering**: the front wheels show the steering input (Ackermann, less lock at speed), not
+  only the angle the physics settles on, so they turn visibly on every car.
 - **Saves** (`game.gd`): written to `save.tmp.json`, read back, then swapped in with the previous
   save kept as `save.bak.json`; loading falls back to the temp copy, then the backup, and keeps
   an unreadable file as `save.damaged.json`. Every field is type- and range-checked on load.
@@ -41,6 +50,12 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 - `scripts/` game code. `data/cars.json` (rated roster), `data/tracks/*.json` (circuits).
 - `assets/` cars (glTF, wheels named Wheel_FL/FR/RL/RR, car faces -Z), thumbs, props, sfx, fonts.
 - `tools/` pipeline: `gen_tracks.py`, `gen_cars.py`, `rate_cars.gd`, `thumbs.gd`, physics tests.
+  `gen_tracks.py` pushes apart road sections closer than two road widths plus verges (Monaco,
+  Baku and Jeddah needed it in build 10; lap records on those layouts were reset once, see
+  `LAYOUTS` in `game.gd`). `audit_tracks.gd` + `audit_tracks.py` build every layout and probe
+  the road surface for any wall, prop or scenery over it:
+  `godot --headless --path . -s tools/audit_tracks.gd && python3 tools/audit_tracks.py`
+  (exits 1 if anything is on the road; `TRACKS=riviera,...` limits it).
   `wheel_axes.py <repo>` fits each wheel mesh's true axle and hub (the pack poses many front
   wheels pre-steered) into `cars.json` `axles`; rerun it after `gen_cars.py`.
   `wheel_anim.gd` renders side-on frames of a spinning wheel (`CAR=<id>`).

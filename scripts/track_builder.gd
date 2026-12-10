@@ -83,6 +83,8 @@ var _road_body: StaticBody3D
 var _curb_body: StaticBody3D
 var _wall_body: StaticBody3D
 var _mm_groups := {}  # key -> [mesh, transforms, customs, shadows]
+var keep_groups := false  # tools/audit_tracks.gd: keep the instance lists after the build
+var kept_groups := {}
 const CHUNK := 64
 
 
@@ -389,6 +391,7 @@ func _curbs() -> void:
 func _walls() -> void:
 	var n: int = track.n
 	for side in [-1.0, 1.0]:
+		var verge := _room(side, 5.0)
 		var c0 := 0
 		while c0 < n:
 			var c1 := mini(c0 + CHUNK, n)
@@ -419,9 +422,10 @@ func _walls() -> void:
 				ftop.append(p + r * (w + 0.3) + Vector3(0, 3.6, 0))
 				back.append(p + r * (w + 0.55) + Vector3(0, -0.05, 0))
 				sw_in.append(p + r * (w + 0.5) + Vector3(0, 0.12, 0))
-				sw_out.append(p + r * (w + 5.0) + Vector3(0, 0.12, 0))
+				var vw: float = maxf(verge[i], 0.6)
+				sw_out.append(p + r * (w + vw) + Vector3(0, 0.12, 0))
 				var gw := ground_h(p + r * w)
-				var gs := ground_h(p + r * (w + 5.0))
+				var gs := ground_h(p + r * (w + vw))
 				foot.append(Vector3(bot[k].x, minf(bot[k].y, gw - 0.4), bot[k].z))
 				sw_foot.append(Vector3(sw_out[k].x, minf(sw_out[k].y, gs - 0.4), sw_out[k].z))
 				drop = maxf(drop, bot[k].y - gw)
@@ -574,6 +578,29 @@ func _find_mesh(n: Node) -> MeshInstance3D:
 	return null
 
 
+## Horizontal reach (metres from the trunk) of prop `name` at scale s, counting only the parts
+## below 5 m, where a car could run into them; a crown higher up may hang over the road.
+var _reach_cache := {}
+func _prop_radius(name: String, s: float) -> float:
+	if not _reach_cache.has(name):
+		var info := _prop(name)
+		var pts := PackedVector2Array()  # (distance from the base, height above it)
+		if not info.is_empty():
+			var mesh: Mesh = info.mesh
+			var xf: Transform3D = info.xf
+			var off: Vector3 = xf.basis * info.base
+			for si in mesh.get_surface_count():
+				for v in mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
+					var q: Vector3 = xf.basis * v - off
+					pts.append(Vector2(Vector2(q.x, q.z).length(), q.y))
+		_reach_cache[name] = pts
+	var r := 0.0
+	for p in _reach_cache[name]:
+		if p.y * s < 5.0:
+			r = maxf(r, p.x * s)
+	return r
+
+
 ## Queue an instance of prop `name` standing at `pos`, facing `facing` (the prop's +Z), scaled by s.
 func place(name: String, pos: Vector3, facing: Vector3, s: float, shadows: bool = true) -> void:
 	var info := _prop(name)
@@ -617,6 +644,8 @@ func _flush_multimeshes() -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (g.shadows and quality >= 2) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mmi.visibility_range_end = 1400.0
 		add_child(mmi)
+	if keep_groups:
+		kept_groups = _mm_groups.duplicate()
 	_mm_groups.clear()
 
 
@@ -809,6 +838,73 @@ func _clear(pos: Vector3, rad: float) -> bool:
 	return d > wall + 4.5 + rad
 
 
+## True when a circle of radius `rad` around pos stays off every stretch of road (any part of the
+## lap, not just the nearest one), with half a metre to spare.
+func _off_road(pos: Vector3, rad: float) -> bool:
+	var i: int = track.nearest(pos, 4)
+	for k in range(-30, 31, 3):
+		var j: int = track.idx(i + k)
+		var d := Vector2(track.pts[j].x - pos.x, track.pts[j].z - pos.z).length()
+		if d < track.half[j] + 0.5 + rad:
+			return false
+	return true
+
+
+## Lateral offsets for roadside strips (verge, retaining walls) on one side, cut back wherever the
+## full width would reach across another stretch of road or past the centre of a tight bend.
+var _room_cache := {}
+func _room(side: float, want: float) -> PackedFloat32Array:
+	var key := "%d|%.2f" % [int(side), want]
+	if _room_cache.has(key):
+		return _room_cache[key]
+	var n: int = track.n
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		var r: Vector3 = track.right[i] * side
+		var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+		var c: float = track.curv[i] * side  # > 0: this side is the inside of the bend
+		var lim := want
+		if c > 0.0:
+			lim = minf(lim, maxf(0.75 / c - w, 0.6))
+		var off := lim
+		while off > 0.6:
+			var p: Vector3 = track.pts[i] + r * (w + off)
+			if _strip_clear(p, i):
+				break
+			off -= 0.5
+		out[i] = maxf(off, 0.6)
+	# no single sample may stick out past its neighbours: take the local minimum, then ease it
+	var m := PackedFloat32Array()
+	m.resize(n)
+	for i in n:
+		var v := out[i]
+		for k in range(-4, 5):
+			v = minf(v, out[track.idx(i + k)])
+		m[i] = v
+	for i in n:
+		var a := 0.0
+		for k in range(-2, 3):
+			a += m[track.idx(i + k)]
+		out[i] = minf(a / 5.0, out[i])
+	_room_cache[key] = out
+	return out
+
+
+func _strip_clear(p: Vector3, own: int) -> bool:
+	var j: int = track.nearest(p, 4)
+	for k in range(-20, 21, 2):
+		var q: int = track.idx(j + k)
+		var gap := absi(q - own)
+		gap = mini(gap, track.n - gap)
+		if gap < 8:
+			continue
+		var d := Vector2(track.pts[q].x - p.x, track.pts[q].z - p.z).length()
+		if d < maxf(track.wall_l[q], track.wall_r[q]) + 0.6:
+			return false
+	return true
+
+
 # ------------------------------------------------------------------ tunnel
 func _tunnels() -> void:
 	for tn in track.tunnels:
@@ -950,11 +1046,17 @@ func _trees_and_lamps() -> void:
 				continue
 			var rdir: Vector3 = track.right[i] * side
 			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
-			var pos: Vector3 = track.pts[i] + rdir * (wall + rng.randf_range(3.0, 4.5))
-			if not _clear(pos, -2.0) or is_water(pos):
+			var tname: String = trees[rng.randi() % trees.size()]
+			var tsc := ts * rng.randf_range(0.85, 1.2)
+			var face := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1))
+			# set the trunk back far enough that the crown stays off the road
+			var reach := _prop_radius(tname, tsc)
+			var off := maxf(wall + rng.randf_range(3.0, 4.5), track.half[i] + 0.5 + reach)
+			var pos: Vector3 = track.pts[i] + rdir * off
+			if not _clear(pos, -2.0) or is_water(pos) or not _off_road(pos, reach):
 				continue
 			pos.y = track.pts[i].y + 0.1
-			place(trees[rng.randi() % trees.size()], pos, Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)), ts * rng.randf_range(0.85, 1.2))
+			place(tname, pos, face, tsc)
 	# street lamps on both sides
 	if theme.lamp:
 		for side in [-1.0, 1.0]:
@@ -968,6 +1070,9 @@ func _trees_and_lamps() -> void:
 				var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
 				var pos: Vector3 = track.pts[i] + rdir * (wall + 1.6)
 				pos.y = track.pts[i].y + 0.12
+				# the post must stand clear of every other stretch of road (the arm reaches back over its own)
+				if not _strip_clear(pos, i) or not _strip_clear(pos - rdir * 1.4, i):
+					continue
 				place("lightPostModern", pos, -rdir, 10.0, false)
 				lamp_glow.append(Transform3D(_sb(Basis(), Vector3(0.5, 0.18, 1.1)), pos - rdir * 1.4 + Vector3(0, 7.45, 0)))
 	if theme.get("flood", false):
@@ -979,7 +1084,7 @@ func _trees_and_lamps() -> void:
 			var rdir: Vector3 = track.right[i] * side
 			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
 			var pos: Vector3 = track.pts[i] + rdir * (wall + 2.6)
-			if _in_tunnel(i):
+			if _in_tunnel(i) or not _strip_clear(pos, i):
 				continue
 			var pole := Transform3D(_sb(Basis(), Vector3(0.35, 16.0, 0.35)), pos)
 			_queue("pole", box_mesh(), pole, Color(0.2, 0.2, 0.22, 0.0), false, mats.dark)
@@ -993,10 +1098,12 @@ func _trees_and_lamps() -> void:
 		var count := int(900 * park) if quality >= 1 else int(350 * park)
 		for k in count:
 			var pos := Vector3(rng.randf_range(b.position.x, b.end.x), 0, rng.randf_range(b.position.y, b.end.y))
-			if not _clear(pos, 1.5) or is_water(pos):
+			var tname: String = trees[rng.randi() % trees.size()]
+			var tsc := ts * rng.randf_range(0.8, 1.3)
+			if not _clear(pos, 1.5) or is_water(pos) or not _off_road(pos, _prop_radius(tname, tsc)):
 				continue
 			pos.y = ground_h(pos)
-			place(trees[rng.randi() % trees.size()], pos, Vector3(rng.randf_range(-1, 1), 0, 1), ts * rng.randf_range(0.8, 1.3))
+			place(tname, pos, Vector3(rng.randf_range(-1, 1), 0, 1), tsc)
 	# bushes and flower beds along the sidewalks in day themes
 	if not night:
 		var s := 5.0
@@ -1008,7 +1115,7 @@ func _trees_and_lamps() -> void:
 			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
 			var pos: Vector3 = track.pts[i] + rdir * (wall + 2.2)
 			pos.y = track.pts[i].y + 0.12
-			if _in_tunnel(i) or not _clear(pos, -2.5):
+			if _in_tunnel(i) or not _clear(pos, -2.5) or not _strip_clear(pos, i):
 				continue
 			place(["Bush_1", "Bush_2", "Flowers", "Plant_3"][rng.randi() % 4], pos, rdir, 1.6, false)
 

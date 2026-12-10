@@ -65,7 +65,7 @@ func record() -> void:
 		var a: PackedFloat32Array = rec[c]
 		var xf: Transform3D = c.global_transform
 		var q := xf.basis.get_rotation_quaternion()
-		var st: float = c.wheels[0].steer if c.wheels.size() > 0 else 0.0
+		var st: float = c.vis_steer
 		a.append_array([xf.origin.x, xf.origin.y, xf.origin.z, q.x, q.y, q.z, q.w, st, c.speed, c.rpm, c.throttle_eff, c.lat_g, c.long_g, c.brake_light])
 		rec[c] = a
 
@@ -177,9 +177,10 @@ func _apply(time: float) -> void:
 		var q := Quaternion(a[i0 + 3], a[i0 + 4], a[i0 + 5], a[i0 + 6]).slerp(Quaternion(a[i1 + 3], a[i1 + 4], a[i1 + 5], a[i1 + 6]), k)
 		c.global_transform = Transform3D(Basis(q), p)
 		var sp := lerpf(a[i0 + 8], a[i1 + 8], k)
+		c.vis_steer = lerpf(a[i0 + 7], a[i1 + 7], k)
 		for w in c.wheels:
 			if w.front:
-				w.steer = lerpf(a[i0 + 7], a[i1 + 7], k)
+				w.steer = c.vis_steer
 			w.omega = sp / maxf(w.radius, 0.1) * (1.0 if playing else 0.0) * SPEEDS[speed_i]
 			w.contact = true
 		c.speed = sp

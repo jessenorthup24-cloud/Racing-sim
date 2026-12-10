@@ -55,7 +55,53 @@ def smooth_closed(a, k, iters=1):
     return a
 
 from scipy.spatial import cKDTree
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import gaussian_filter, gaussian_filter1d
+
+
+def resample(C, step):
+    """Closed polyline C resampled to an exact arc-length step."""
+    Dc = np.vstack([C, C[:1]])
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(Dc, axis=0), axis=1))])
+    N = int(round(s[-1] / step)); ts = np.linspace(0, s[-1], N, endpoint=False)
+    return np.stack([np.interp(ts, s, Dc[:, 0]), np.interp(ts, s, Dc[:, 1])], 1)
+
+
+def separate(C, T):
+    """Pushes apart stretches of road that come back close to each other (the scaled layouts squeeze
+    parallel sections together until their roads, walls and verges overlap). Non-neighbouring
+    samples closer than both roads, their runoff, the barriers and a gap are moved apart with a
+    smooth falloff along the lap; the result is resampled back to the 2 m step. Layouts with no
+    such stretch come back untouched."""
+    need = T['width'] + 1.5 + 2 * (1.6 + 0.6) + 3.0
+    moved = False
+    for rnd in range(6):
+        n = len(C)
+        done = True
+        for it in range(300):
+            pairs = cKDTree(C).query_pairs(need, output_type='ndarray')
+            if len(pairs):
+                g = np.abs(pairs[:, 0] - pairs[:, 1]); g = np.minimum(g, n - g)
+                pairs = pairs[g > 2.2 * need / STEP]
+            if not len(pairs):
+                break
+            done = False
+            disp = np.zeros_like(C)
+            d = C[pairs[:, 0]] - C[pairs[:, 1]]
+            dl = np.linalg.norm(d, axis=1)[:, None]
+            push = d / np.maximum(dl, 1e-6) * (need + 0.5 - dl) * 0.5
+            np.add.at(disp, pairs[:, 0], push)
+            np.add.at(disp, pairs[:, 1], -push)
+            cnt = np.zeros(n); np.add.at(cnt, pairs.ravel(), 1)
+            disp /= np.maximum(cnt, 1)[:, None]
+            disp = gaussian_filter1d(disp, 14.0, axis=0, mode="wrap") * 5.0
+            C = C + disp * 0.5
+        if done:
+            break
+        moved = True
+        C = resample(C, STEP)
+    if moved:
+        print('  separated close sections, lap now', round(len(C) * STEP), 'm')
+    return C
 from matplotlib.path import Path as MPath
 geo = {f['properties']['id']: f for f in json.load(open(SRC))['features']}
 ALL = []
@@ -75,6 +121,7 @@ for T in ALL:
         P = np.vstack([P[:1], P[1:][::-1]])
     C, L = catmull(P, STEP)
     C = smooth_closed(C, 2, 2)  # take the edge off digitising noise, keep hairpins
+    C = separate(C, T)
     N = len(C)
     tang = np.roll(C, -1, 0) - np.roll(C, 1, 0); tang /= np.linalg.norm(tang, axis=1)[:, None]
     right = np.stack([tang[:, 1], -tang[:, 0]], 1)  # 2D (east, north): forward x right

@@ -5,6 +5,7 @@ extends RigidBody3D
 
 const Perf = preload("res://scripts/perf.gd")
 const CarPaint = preload("res://scripts/car_paint.gd")
+const CarLights = preload("res://scripts/car_lights.gd")
 const AIR := 1.225
 const G := 9.81
 
@@ -77,11 +78,13 @@ var _prev_vel := Vector3.ZERO
 var substeps := 4
 var steer_angle := 0.0
 var _steer_smooth := 0.0
+var vis_steer := 0.0   # front wheel angle shown on the model (centre of the axle, radians)
 var mass_static := 1200.0
 var half_track := 0.8
 var wheelbase := 2.6
 var misalign := 0.0
 var lights_mat: Array = []
+var lamps = null  # CarLights: headlights, tail and brake lights, reversing lights
 var brake_light := 0.0
 var night := false
 var ghost := 0.0          # seconds left passing through other cars (pit lane, after a reset)
@@ -167,6 +170,11 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	model = scene.instantiate()
 	add_child(model)
 	_fix_materials(model)
+	lamps = CarLights.make(car_id)
+	if lamps:
+		model.add_child(lamps)
+		for m in lights_mat:
+			m.emission_energy_multiplier = 0.25
 	var dims: Dictionary = spec.dims
 	var ws: Dictionary = spec.wheels
 	var fz_sum := 0.0
@@ -263,8 +271,12 @@ func _fix_materials(n: Node) -> void:
 
 func set_night(on: bool) -> void:
 	night = on
+	# with working lamps the model's own lamp paint only glows faintly (indicators, light bars);
+	# the lamps themselves light up on top of it
 	for m in lights_mat:
-		m.emission_energy_multiplier = 2.6 if on else 0.6
+		m.emission_energy_multiplier = 0.25 if lamps else (2.6 if on else 0.6)
+	if lamps:
+		lamps.set_night(on)
 
 
 # ---------------------------------------------------------------- physics
@@ -731,14 +743,42 @@ func _update_controls(dt: float) -> void:
 
 
 # ---------------------------------------------------------------- visuals
+## The front wheels on the model follow the steering input, not only the few degrees the steering
+## assist hands the tyres at speed: full input shows full lock when slow, easing to about half lock
+## at high speed. Counter-steer and the AI's own steering still show whenever they are larger.
+func _update_vis_steer(delta: float) -> void:
+	if freeze:
+		return  # a replay or rewind sets vis_steer from its recording
+	var lock := deg_to_rad(spec.get("steer_lock", 32.0))
+	var k := lerpf(1.0, 0.5, clampf((speed_abs - 4.0) / 36.0, 0.0, 1.0))
+	var from_input := clampf(in_steer, -1.0, 1.0) * lock * k
+	var want := from_input if absf(from_input) > absf(steer_angle) else steer_angle
+	vis_steer = move_toward(vis_steer, want, delta * deg_to_rad(420.0))
+
+
+## Visual angle of one front wheel, with Ackermann (the inside wheel turns further).
+func _wheel_vis_angle(w) -> float:
+	var a := vis_steer
+	if absf(a) < 0.001:
+		return a
+	var r := wheelbase / tan(absf(a))
+	var inner := atan(wheelbase / maxf(r - half_track, 0.5))
+	var outer := atan(wheelbase / (r + half_track))
+	var s := signf(a)
+	var right_wheel: bool = w == wheels[1]
+	# turning right (s > 0): the right wheel is the inner one
+	return s * (inner if right_wheel == (s > 0) else outer)
+
+
 func _process(delta: float) -> void:
+	_update_vis_steer(delta)
 	for w in wheels:
 		if w.pivot == null:
 			continue
 		var y = w.mount.y - (w.travel - w.comp) if w.contact else w.mount.y - w.travel
 		w.pivot.position = Vector3(w.pos.x, y, w.pos.z)
 		w.spin += w.omega * delta
-		w.pivot.rotation = Vector3(0, -w.steer if w.front else 0.0, 0)
+		w.pivot.rotation = Vector3(0, -_wheel_vis_angle(w) if w.front else 0.0, 0)
 		if w.mesh:
 			# spin about the axle, keeping the wheel's own orientation (left wheels are mirrored)
 			var bb: Basis = Basis(Vector3.RIGHT, -fposmod(w.spin, TAU)) * w.mesh_basis
@@ -758,7 +798,10 @@ func _process(delta: float) -> void:
 		model.transform = Transform3D(rb, _body_pivot - rb * _body_pivot)
 	if scrape_t > 0.0:
 		scrape_t -= delta
-	if not lights_mat.is_empty():
+	if lamps:
+		lamps.update(brake_light, gear < 0)
+	# cars with no separate brake lamps fall back to brightening their whole lights material
+	if not lights_mat.is_empty() and not (lamps and lamps.has_lamp[1]):
 		var e := (2.6 if night else 0.6) + brake_light * 2.0
 		lights_mat[0].emission_energy_multiplier = e
 	if _deform_cooldown > 0.0:
