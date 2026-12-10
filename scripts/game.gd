@@ -113,6 +113,10 @@ func load_game() -> void:
 			else:
 				save[k] = d[k]
 	_sanitize()
+	# saves from before driver levels: credit the races already run
+	if d != null and not d.has("xp"):
+		var st: Dictionary = save.stats
+		save.xp = int(st.races) * 200 + int(st.wins) * 180 + int(st.podiums) * 80 + int(float(st.distance) / 1000.0 * 30.0)
 	# phones with a flagship GPU start on High graphics (once: the player's choice sticks after)
 	var old_v := str(save.get("version", "0.0.0"))
 	if (not had_file or old_v.naturalnocasecmp_to("0.1.4") < 0) and high_end_gpu() and int(save.settings.quality) == 1:
