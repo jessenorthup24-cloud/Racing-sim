@@ -231,6 +231,46 @@ static func update_rain(r: GPUParticles3D, cam: Camera3D, car) -> void:
 	pm.gravity = Vector3(-v.x * 1.2, -6.0, -v.z * 1.2)
 
 
+## Rain on the car and the road: a looping bed of soft noise with scattered drops, made here
+## because the sound pack has no rain.
+static func make_rain_audio(parent: Node) -> AudioStreamPlayer:
+	var rate := 22050
+	var n := rate * 3
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var lp := 0.0
+	var lp2 := 0.0
+	var drop := 0.0
+	for i in n:
+		var w := rng.randf_range(-1.0, 1.0)
+		lp += (w - lp) * 0.45
+		lp2 += (w - lp2) * 0.06
+		if rng.randf() < 0.0012:
+			drop = rng.randf_range(0.3, 0.8)
+		drop *= 0.93
+		var v := lp * 0.55 + lp2 * 0.6 + w * drop * 0.5
+		# fade the ends into each other so the loop has no click
+		var edge := minf(float(i) / 600.0, float(n - i) / 600.0)
+		v *= clampf(0.85 + 0.15 * edge, 0.0, 1.0)
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 26000.0))
+	var st := AudioStreamWAV.new()
+	st.format = AudioStreamWAV.FORMAT_16_BITS
+	st.mix_rate = rate
+	st.stereo = false
+	st.data = data
+	st.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	st.loop_begin = 0
+	st.loop_end = n
+	var p := AudioStreamPlayer.new()
+	p.stream = st
+	p.volume_db = -15.0
+	parent.add_child(p)
+	p.play()
+	return p
+
+
 ## Slipstream: each car gets a 0..1 share from the closest car directly ahead of it.
 static func update_draft(cars: Array, dt: float) -> void:
 	for c in cars:

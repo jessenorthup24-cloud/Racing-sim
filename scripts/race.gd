@@ -53,6 +53,7 @@ var autopilot := false
 var _traj: FileAccess   # set by tools: the AI drives the player's car
 var rline: Node3D
 var grid_pos := 1
+var _order: Array = []
 var ghost: Node3D
 var wet := false
 var rain: GPUParticles3D
@@ -148,12 +149,15 @@ func _build() -> void:
 	cam.intro = 3.2 if not autopilot else 0.01
 	if wet:
 		rain = RaceFx.make_rain(self, q)
+		RaceFx.make_rain_audio(self)
 	hud = Hud.new()
 	add_child(hud)
 	hud.setup(self, player)
 	hud.pause_pressed.connect(_pause)
 	hud.camera_pressed.connect(_cycle_cam)
 	hud.reset_pressed.connect(_reset_player)
+	if (int(game.save.stats.races) < 2 and not autopilot) or OS.get_environment("APEX_HINTS") != "":
+		hud.show_hints()
 	_prepare_mode()
 	loading.queue_free()
 	phase = "intro"
@@ -220,6 +224,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		"finish": 0.0, "progress": 0.0, "dist": 0.0, "trace": PackedFloat32Array(), "best_trace": PackedFloat32Array(), "name": driver}
 	var a := CarAudio.new()
 	c.add_child(a)
+	a.wet = wet
 	a.setup(c, is_player, (0.0 if is_player else -3.0) + linear_to_db(maxf(0.01, game.setting("engine"))))
 	c.set_meta("audio", a)
 	if is_player:
@@ -456,6 +461,7 @@ func _go() -> void:
 	builder.set_start_lights(0)
 	hud.set_lights(5, true)
 	get_tree().create_timer(1.2).timeout.connect(func(): hud.set_lights(0))
+	get_tree().create_timer(5.0).timeout.connect(hud.hide_hints)
 	hud.show_message("Go", "", 1.0, UI.GOOD)
 	get_node("/root/Sfx").ui("racing", "countdown_go", -4.0)
 	go_time = 0.0
@@ -497,6 +503,7 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 	if c == player and ghost:
 		if ghost.lap_done(lt, cfg.car) and not autopilot:
 			hud.show_message("New ghost", GameS.fmt_time(lt), 1.6, UI.ACCENT)
+			get_node("/root/Sfx").ui("racing", "new_record", -8.0)
 		ghost.begin()
 	var is_best: bool = st.best <= 0.0 or lt < st.best
 	if is_best:
@@ -550,12 +557,14 @@ func _positions() -> void:
 		if sa.finished != sb.finished:
 			return sa.finished
 		return sa.progress > sb.progress)
+	_order = order
 	for i in order.size():
 		var st: Dictionary = state[order[i]]
 		var old: int = st.get("pos", i + 1)
 		st.pos = i + 1
 		if order[i] == player and old != i + 1 and phase == "racing" and race_time > 3.0:
 			get_node("/root/Sfx").ui("racing", "position_up" if i + 1 < old else "position_down", -12.0)
+			hud.position_changed(i + 1 < old)
 	# wrong way and stuck checks for the player
 	var ps: Dictionary = state[player]
 	var f: Vector3 = track.fwd[ps.idx]
@@ -609,8 +618,19 @@ func player_info() -> Dictionary:
 	if not bt.is_empty() and tr.size() > 3 and tr.size() <= bt.size():
 		delta = tr[tr.size() - 1] - bt[tr.size() - 1]
 		dv = true
+	# time to the cars either side in the running order, from the distance and our pace
+	var ahead := -1.0
+	var behind := -1.0
+	var pi := _order.find(player)
+	if pi >= 0 and phase == "racing" and not player_finished:
+		var pace: float = maxf(player.speed_abs, 12.0)
+		if pi > 0 and not state[_order[pi - 1]].finished:
+			ahead = (float(state[_order[pi - 1]].progress) - float(st.progress)) / pace
+		if pi < _order.size() - 1:
+			behind = (float(st.progress) - float(state[_order[pi + 1]].progress)) / pace
 	return {"pos": st.get("pos", 1), "count": cars.size(), "lap": maxi(1, st.get("lap", 1)), "laps": cfg.laps,
-		"lap_time": lap_time if not player_finished else st.get("last", 0.0), "best": st.get("best", 0.0), "delta": delta, "delta_valid": dv}
+		"lap_time": lap_time if not player_finished else st.get("last", 0.0), "best": st.get("best", 0.0), "delta": delta, "delta_valid": dv,
+		"ahead": ahead, "behind": behind}
 
 
 func _mode_line() -> String:
@@ -657,7 +677,10 @@ func _shots(delta: float) -> void:
 		_shot_pending = false
 		await RenderingServer.frame_post_draw
 		vp.get_texture().get_image().save_png("/tmp/shots/shot_%04d.png" % _shot_n)
-		print("SHOT ", _shot_n, " t ", snappedf(race_time, 0.1))
+		print("SHOT ", _shot_n, " t ", snappedf(race_time, 0.1), "  draws ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			" objects ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+			" prims ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+			" vram MB ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576)
 		_shot_n += 1
 		return
 	var t := race_time if phase in ["racing", "finished"] else -1.0
@@ -762,6 +785,10 @@ func _show_results() -> void:
 	var out: Dictionary = game.finish_race(res) if cfg.mode != "practice" else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
 	results_ui = _results_panel(rows, out)
 	overlay.add_child(results_ui)
+	if out.get("level_up", false) or "New class record" in out.get("notes", []):
+		get_tree().create_timer(0.6).timeout.connect(func(): get_node("/root/Sfx").ui("racing", "new_record", -6.0))
+	elif not out.get("goals", []).is_empty():
+		get_tree().create_timer(0.6).timeout.connect(func(): get_node("/root/Sfx").ui("racing", "checkpoint", -6.0))
 	if OS.get_environment("APEX_RESULTS") != "":
 		print("RESULTS ", out)
 		await get_tree().create_timer(1.0).timeout
@@ -1037,6 +1064,19 @@ func _resume() -> void:
 	if paused_ui:
 		paused_ui.queue_free()
 		paused_ui = null
+
+
+func _exit_tree() -> void:
+	# stop particle systems before their nodes leave the tree
+	if rain:
+		rain.emitting = false
+		rain.queue_free()
+		rain = null
+	for c in cars:
+		for m in ["spray", "sparks", "smoke"]:
+			if c.has_meta(m):
+				var p: GPUParticles3D = c.get_meta(m)
+				p.emitting = false
 
 
 func _notification(what: int) -> void:

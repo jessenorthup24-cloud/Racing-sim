@@ -46,7 +46,18 @@ func _ready() -> void:
 	if not game.save.starter or game.save.owned.is_empty():
 		_starter_modal()
 	else:
-		_go("home")
+		# back where the race was started from (career event list, quick race, goals),
+		# with the same class tab and quick race choices
+		var pd: Dictionary = game.pending
+		if game.return_page == "career" and pd.has("cls"):
+			career_cls = str(pd.cls)
+		elif game.return_page == "quick" and pd.has("track"):
+			q_track = str(pd.track).trim_suffix("_r")
+			q_rev = str(pd.track).ends_with("_r")
+			q_laps = clampi(int(pd.get("laps", 3)), 1, 5)
+			q_opp = int(pd.field.size()) if pd.get("field") is Array else 9
+		_go(game.return_page)
+		game.return_page = "home"
 	if int(game.refund.total) > 0 and not game.get_meta("refund_note", false):
 		game.set_meta("refund_note", true)
 		_toast("Formula cars have left the game. Refunded $%s for %s." % [GameS.fmt_money(int(game.refund.total)), ", ".join(game.refund.names)], 7.0)
@@ -92,6 +103,15 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_tap_%s.png" % [n, parts[1]])
 			n += 1
+			continue
+		if parts[0] == "event":
+			_event_modal(game.event(parts[1]))
+			for i in 15:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_event_%s.png" % [n, parts[1]])
+			n += 1
+			_close_modal()
 			continue
 		if parts.size() > 1:
 			match parts[0]:

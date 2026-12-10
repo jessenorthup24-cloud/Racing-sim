@@ -4,7 +4,7 @@ extends Node
 
 const Perf = preload("res://scripts/perf.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.1.5"
+const VERSION := "0.1.6"
 
 signal money_changed(value: int)
 signal garage_changed
@@ -74,6 +74,7 @@ const BAD_PATH := "user://save.damaged.json"
 ## Where the save came from on this launch: "main", "recovered" (an unfinished write) or
 ## "backup" (the main file was unreadable), or "new".
 var load_source := "new"
+var return_page := "home"   # the menu page to come back to after a race
 var retired := {}            # cars taken out of the game: id -> {name, price}
 var refund := {"total": 0, "names": []}   # paid back on this launch for retired cars
 var _save_due := -1.0
@@ -653,6 +654,7 @@ func class_ok(car_id: String, cls_id: String) -> bool:
 
 
 func start_event(e: Dictionary) -> void:
+	return_page = "career"
 	var car := current()
 	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
 	var round_i := 0
@@ -682,6 +684,7 @@ func start_event(e: Dictionary) -> void:
 
 
 func start_quick(track_id: String, laps: int, n_opp: int, diff_i: int, weather := "dry") -> void:
+	return_page = "quick"
 	var car := current()
 	var diff: Dictionary = DIFFS[diff_i]
 	var field := opponents(car, n_opp, diff.skill, Time.get_ticks_msec())
@@ -691,6 +694,7 @@ func start_quick(track_id: String, laps: int, n_opp: int, diff_i: int, weather :
 
 
 func start_daily(d: Dictionary) -> void:
+	return_page = "daily"
 	var car := current()
 	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
 	var field := []

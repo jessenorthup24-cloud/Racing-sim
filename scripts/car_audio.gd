@@ -19,6 +19,14 @@ var vol := 0.0
 var _last_gear := 1
 var _curb_t := 0.0
 var electric := false
+var wet := false
+var roll: Node       # tyre noise on the road (player)
+var offroad: Node
+var slip: Node       # slipstream rush (player)
+var absnd: Node
+var _scrape_g := 0.0
+const START := {"car": "car_start", "sports_car": "sports_car_start", "muscle_car": "muscle_car_start", "supercar": "supercar_start",
+	"rally_car": "rally_car_start", "race_car": "race_car_start", "truck": "truck_start", "van": "van_start"}
 
 
 static func stream(folder: String, name: String, loop := false) -> AudioStream:
@@ -75,8 +83,23 @@ func setup(c, is_player: bool, volume_db: float) -> void:
 		wind.stream = stream("cabin", "wind_fast_loop", true)
 		wind.volume_db = -80.0
 		wind.play()
+		roll = _loop("tyres", "asphalt_roll_loop")
+		offroad = _loop("tyres", "grass_roll_loop")
+		slip = _loop("racing", "slipstream_loop")
+		absnd = _loop("tyres", "abs_brake")
+		# the engine firing up on the grid
+		_shot("driving", "electric_car_start" if electric else START.get(engine, "car_start"), -6.0)
 	c.impact.connect(_on_impact)
 	c.shifted.connect(_on_shift)
+
+
+func _loop(folder: String, nm: String) -> Node:
+	var p := _player()
+	p.stream = stream(folder, nm, true)
+	p.volume_db = -80.0
+	if p.stream:
+		p.play()
+	return p
 
 
 func _player() -> Node:
@@ -154,6 +177,26 @@ func _process(delta: float) -> void:
 	if wind:
 		var w := clampf((absf(car.speed) - 8.0) / 70.0, 0.0, 1.0)
 		wind.volume_db = vol - 10.0 + maxf(linear_to_db(w), -80.0)
+	# grinding along a barrier
+	var want_s := 1.0 if car.scrape_t > 0.0 else 0.0
+	_scrape_g = move_toward(_scrape_g, want_s, delta * (12.0 if want_s > _scrape_g else 4.0))
+	if _scrape_g > 0.01:
+		if not scrape.playing:
+			scrape.play()
+		scrape.volume_db = vol - 3.0 + linear_to_db(_scrape_g)
+		scrape.pitch_scale = clampf(0.8 + car.speed_abs / 60.0, 0.8, 1.4)
+	elif scrape.playing:
+		scrape.stop()
+	if roll:
+		var spd: float = absf(car.speed)
+		var on_road = car.grounded > 0 and car.off_road <= 0.0
+		var rg := clampf(spd / 55.0, 0.0, 1.0) if on_road else 0.0
+		roll.volume_db = vol - (14.0 if not wet else 8.0) + maxf(linear_to_db(rg), -80.0)
+		roll.pitch_scale = (0.8 + spd / 90.0) * (1.25 if wet else 1.0)
+		var og := clampf(spd / 30.0, 0.0, 1.0) if car.off_road > 0.0 else 0.0
+		offroad.volume_db = vol - 8.0 + maxf(linear_to_db(og), -80.0)
+		slip.volume_db = vol - 16.0 + maxf(linear_to_db(clampf((car.draft - 0.2) * 1.5, 0.0, 1.0)), -80.0)
+		absnd.volume_db = vol - 12.0 if (car.abs_active and spd > 5.0) else -80.0
 	# kerbs
 	_curb_t -= delta
 	if car.on_curb and absf(car.speed) > 8.0 and _curb_t <= 0.0:
@@ -187,7 +230,7 @@ func _on_impact(_c, strength: float, pos: Vector3, other) -> void:
 
 func _shot(folder: String, nm: String, db: float, at: Vector3 = Vector3.INF) -> void:
 	var s := stream(folder, nm, false)
-	if s == null:
+	if s == null or not is_inside_tree():
 		return
 	var p: Node
 	if positional:

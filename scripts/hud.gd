@@ -49,7 +49,9 @@ var _tilt_f := 0.0
 var _tilt_cal := false
 var tilt_meter: Control
 var _sensor_t := 0.0
-var _btn_steer := 0.0   # how long the motion sensor has given nothing
+var _btn_steer := 0.0
+var gap_l: Label
+var hints: Control   # how long the motion sensor has given nothing
 var sens := 1.0
 var manual := false
 
@@ -105,6 +107,12 @@ func _build_top() -> void:
 	lap_l = UI.label("1/3", 32, UI.TEXT, UI.display(600))
 	lv.add_child(lap_l)
 	h.add_child(lv)
+	# gaps to the cars either side
+	gap_l = UI.label("", 13, UI.MUTED, UI.body(600))
+	gap_l.position = Vector2(24, 104)
+	gap_l.size = Vector2(240, 18)
+	gap_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(gap_l)
 	# timing, top centre
 	var tc := _corner_panel()
 	tc.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -318,6 +326,48 @@ func _build_center() -> void:
 	root.add_child(msg_sub)
 
 
+## Flash the position number green or red when a place is won or lost.
+func position_changed(gained: bool) -> void:
+	pos_l.add_theme_color_override("font_color", UI.GOOD if gained else UI.BAD)
+	pos_l.pivot_offset = pos_l.size * 0.5
+	pos_l.scale = Vector2.ONE * 1.25
+	var tw := pos_l.create_tween()
+	tw.tween_property(pos_l, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.8)
+	tw.tween_callback(func(): pos_l.add_theme_color_override("font_color", UI.TEXT))
+
+
+## First races: how the controls work, shown on the grid and gone soon after the start.
+func show_hints() -> void:
+	hints = UI.panel(Vector4(22, 16, 22, 16), Color(0.04, 0.045, 0.06, 0.82), 16)
+	hints.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hints.set_anchors_preset(Control.PRESET_CENTER)
+	hints.position = Vector2(-250, 10)
+	hints.custom_minimum_size = Vector2(500, 0)
+	var v := UI.vbox(6)
+	v.add_child(UI.caps("How to drive", 12, UI.ACCENT))
+	var lines := ["Tilt the phone like a wheel to steer" if tilt else "Hold ◀ ▶ to steer: a tap is a small correction",
+		"Right pedal: throttle  ·  left pedal: brake" + ("  ·  + and − change gear" if manual else ""),
+		"Swipe the middle of the screen to look around the car",
+		"Camera button changes the view  ·  the line on the road turns red where you should brake"]
+	for l in lines:
+		var lb := UI.label("•  " + l, 15, UI.TEXT, UI.body(500))
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
+		lb.custom_minimum_size = Vector2(456, 0)
+		v.add_child(lb)
+	hints.add_child(v)
+	root.add_child(hints)
+
+
+func hide_hints() -> void:
+	if hints and is_instance_valid(hints):
+		var h := hints
+		hints = null
+		var tw := h.create_tween()
+		tw.tween_property(h, "modulate:a", 0.0, 0.6)
+		tw.tween_callback(h.queue_free)
+
+
 func set_lights(n: int, green := false) -> void:
 	_lights_on = n
 	_lights_green = green
@@ -501,6 +551,12 @@ func _process(delta: float) -> void:
 	var info: Dictionary = race.player_info()
 	pos_l.text = str(info.pos)
 	pos_of.text = "/" + str(info.count)
+	var gt := []
+	if info.ahead >= 0.0 and info.ahead < 60.0:
+		gt.append("▲ %.1fs" % info.ahead)
+	if info.behind >= 0.0 and info.behind < 60.0:
+		gt.append("▼ %.1fs" % info.behind)
+	gap_l.text = "    ".join(gt)
 	pos_l.get_parent().get_parent().visible = info.count > 1
 	lap_l.text = "%d/%d" % [mini(info.lap, info.laps), info.laps]
 	time_l.text = GameS.fmt_time(info.lap_time) if info.lap_time > 0.0 else "0:00.000"
@@ -530,6 +586,8 @@ var _map_xf := Transform2D()
 
 
 func _draw_map() -> void:
+	if not is_inside_tree() or car == null or not car.is_inside_tree():
+		return
 	var t = race.track
 	if _map_pts.is_empty():
 		var b: Rect2 = t.bounds
@@ -545,7 +603,7 @@ func _draw_map() -> void:
 	var sp: Vector3 = t.pts[0]
 	map.draw_circle(_map_xf * Vector2(sp.x, sp.z), 3.5, UI.GOOD)
 	for c in race.cars:
-		if c == car:
+		if c == car or not c.is_inside_tree():
 			continue
 		var p: Vector3 = c.global_position
 		map.draw_circle(_map_xf * Vector2(p.x, p.z), 4.0, Color(0.85, 0.87, 0.92))
