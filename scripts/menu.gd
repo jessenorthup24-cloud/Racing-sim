@@ -262,6 +262,17 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			n += 1
 			_close_modal()
 			continue
+		if parts[0] == "scroll":
+			# scroll the page's list to the bottom (or a pixel offset) and take a picture
+			for sc in content.find_children("*", "ScrollContainer", true, false):
+				var sbar := (sc as ScrollContainer).get_v_scroll_bar()
+				(sc as ScrollContainer).scroll_vertical = int(parts[1]) if parts.size() > 1 else int(sbar.max_value)
+			for i in 10:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_scroll.png" % n)
+			n += 1
+			continue
 		if parts.size() > 1:
 			match parts[0]:
 				"career":

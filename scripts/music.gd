@@ -23,6 +23,7 @@ var _pos := 0
 var _mode := ""        # "menu", "race" or ""
 var _duck := 0.0
 var _title := ""
+var _id := ""
 var _rng := RandomNumberGenerator.new()
 
 
@@ -43,11 +44,35 @@ func _player() -> AudioStreamPlayer:
 	return p
 
 
-func _shuffle() -> void:
-	var last: String = _order[_pos - 1] if _pos > 0 and _pos <= _order.size() else ""
-	_order = []
+## The songs left on in Settings (build 47). Never empty: with everything off, all of them play.
+func enabled() -> Array:
+	var game := get_node_or_null("/root/Game")
+	var off = game.setting("songs_off") if game else []
+	var out := []
 	for t in TRACKS:
-		_order.append(t[0])
+		if not (off is Array and t[0] in off):
+			out.append(t[0])
+	if out.is_empty():
+		for t in TRACKS:
+			out.append(t[0])
+	return out
+
+
+## Settings changed which songs are on: deal a fresh order from them, and move off a song that
+## was just switched off.
+func songs_changed() -> void:
+	_shuffle()
+	if _mode != "" and _cur() != null and _cur().playing and not _id in enabled():
+		_next()
+
+
+func current_id() -> String:
+	return _id
+
+
+func _shuffle() -> void:
+	var last: String = _id
+	_order = enabled()
 	for i in range(_order.size() - 1, 0, -1):
 		var j := _rng.randi_range(0, i)
 		var tmp = _order[i]
@@ -135,6 +160,7 @@ func _next() -> void:
 		_shuffle()
 	var id: String = _order[_pos]
 	_pos += 1
+	_id = id
 	var s = load("res://assets/music/%s.ogg" % id)
 	if s == null:
 		return

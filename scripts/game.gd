@@ -3,6 +3,7 @@ extends Node
 ## championships, daily challenges, settings and the hand-off to and from races.
 
 const Perf = preload("res://scripts/perf.gd")
+const Music = preload("res://scripts/music.gd")
 const UI = preload("res://scripts/ui.gd")
 const Variants = preload("res://scripts/variants.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
@@ -179,7 +180,7 @@ func _ready() -> void:
 	_build_drag()
 	# the soundtrack player lives beside the other services; made here so it can arrive over the air
 	if get_tree().root.get_node_or_null("Music") == null:
-		music = load("res://scripts/music.gd").new()
+		music = Music.new()
 		music.name = "Music"
 		get_tree().root.add_child.call_deferred(music)
 	apply_settings()
@@ -219,7 +220,7 @@ func default_save() -> Dictionary:
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9, "music": 0.6,
 			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
-			"show_fps": false, "touch_layout": {},
+			"show_fps": false, "touch_layout": {}, "songs_off": [],
 		},
 	}
 
@@ -509,6 +510,18 @@ func _sanitize() -> void:
 		if e is Dictionary and str(n) in ["left", "right", "gas", "brake", "hand", "up", "down"]:
 			lay[str(n)] = {"x": clampf(float(e.get("x", 0.5)), 0.0, 1.0), "y": clampf(float(e.get("y", 0.5)), 0.0, 1.0), "s": clampf(float(e.get("s", 1.0)), 0.5, 1.8)}
 	st.touch_layout = lay
+	# songs switched off (build 47): known song ids only, and never all of them
+	var off := []
+	if st.get("songs_off") is Array:
+		var ids := []
+		for t in Music.TRACKS:
+			ids.append(t[0])
+		for sid in st.songs_off:
+			if str(sid) in ids and not str(sid) in off:
+				off.append(str(sid))
+		if off.size() >= ids.size():
+			off = []
+	st.songs_off = off
 	if typeof(st.get("line")) != TYPE_STRING:
 		st.line = line_mode_from(st.get("line"))
 	st.controls = st.controls if st.controls in ["buttons", "tilt"] else "buttons"

@@ -61,7 +61,62 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(choice_row("Units", ["MPH", "KM/H"], 0 if game.setting("units") == "mph" else 1, func(i): game.set_setting("units", "mph" if i == 0 else "kmh")))
 	v.add_child(slider_row("Engine volume", 0.0, 1.0, game.setting("engine"), func(x): game.set_setting("engine", x)))
 	v.add_child(slider_row("Music volume", 0.0, 1.0, game.setting("music"), func(x): game.set_setting("music", x)))
+	if not in_race:
+		v.add_child(songs_row(game))
 	v.add_child(toggle_row(game, "Vibration", "haptics", ""))
+
+
+## Favourite songs (build 47): tap a song to switch it on or off. The soundtrack only plays the
+## ones left on, and the last one can't be switched off.
+static func songs_row(game) -> Control:
+	const MusicS = preload("res://scripts/music.gd")
+	var box := UI.vbox(6)
+	var top := UI.hbox(10)
+	var l := UI.label("Songs", 16, UI.MUTED, UI.body(500))
+	l.custom_minimum_size = Vector2(124, 0)
+	top.add_child(l)
+	var hint := UI.label("Tap a song to switch it off or on. Only the songs that are on play.", 13, UI.MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(hint)
+	box.add_child(top)
+	var g := GridContainer.new()
+	g.columns = 3
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
+	var buttons := []
+	var paint := func():
+		var off: Array = game.setting("songs_off")
+		for i in buttons.size():
+			var on: bool = not MusicS.TRACKS[i][0] in off
+			buttons[i].text = MusicS.TRACKS[i][1] if on else MusicS.TRACKS[i][1] + "  (off)"
+			UI.paint(buttons[i], on, UI.CTA, 9, Vector4(10, 4, 10, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.1), UI.MUTED)
+	for i in MusicS.TRACKS.size():
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(0, 40)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 17)
+		buttons.append(b)
+		g.add_child(b)
+		var sid: String = MusicS.TRACKS[i][0]
+		b.pressed.connect(func():
+			UI._click()
+			var off: Array = (game.setting("songs_off") as Array).duplicate()
+			if sid in off:
+				off.erase(sid)
+			elif off.size() < MusicS.TRACKS.size() - 1:
+				off.append(sid)
+			else:
+				hint.text = "At least one song stays on."
+				return
+			game.save.settings.songs_off = off
+			game.save_soon()
+			if game.music and game.music.is_inside_tree():
+				game.music.songs_changed()
+			paint.call())
+	paint.call()
+	box.add_child(g)
+	return box
 
 
 static func choice_row(name: String, opts: Array, sel: int, cb: Callable) -> Control:

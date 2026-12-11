@@ -134,6 +134,24 @@ func _run() -> void:
 	check("bad slots cleaned", ts.size() == 3 and float(ts[0].tune.steer) == 25.0 and (ts[1] as Dictionary).is_empty() and (ts[2] as Dictionary).is_empty(), ts)
 	g.clear_tune_slot(cid, 0)
 	check("clear a slot", (g.tune_slots(cid)[0] as Dictionary).is_empty())
+	# favourite songs (build 47)
+	g.name = "Game"
+	await process_frame
+	var mu = root.get_node_or_null("Music")
+	check("music player made", mu != null)
+	check("all songs on by default", mu.enabled().size() == 6)
+	g.save.settings.songs_off = ["boulevard", "corniche"]
+	mu.songs_changed()
+	check("off songs left out of the shuffle", mu.enabled().size() == 4 and not "boulevard" in mu._order and not "corniche" in mu._order and mu._order.size() == 4, mu._order)
+	g.save.settings.songs_off = ["night_shift", "riviera_rush", "boulevard", "neon_drift", "corniche", "harbour_lights", "junk", "corniche"]
+	g._sanitize()
+	check("all off is cleaned back to all on", (g.setting("songs_off") as Array).is_empty() and mu.enabled().size() == 6, g.setting("songs_off"))
+	g.save.settings.songs_off = ["junk", "neon_drift", "neon_drift"]
+	g._sanitize()
+	check("unknown and repeated songs cleaned", g.setting("songs_off") == ["neon_drift"], g.setting("songs_off"))
+	g.save.settings.songs_off = "x"
+	g._sanitize()
+	check("bad songs setting cleaned", g.setting("songs_off") == [])
 	print("GOALS TESTS ", "OK" if fails == 0 else "%d FAILED" % fails)
 	g.queue_free()
 	for p in FILES:
