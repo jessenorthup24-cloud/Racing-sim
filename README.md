@@ -86,6 +86,15 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   the road's grain is read only near the camera and its rain layers only in the wet. In a race
   the 3D resolution drops (to 55% at most) when the GPU cannot keep the frame rate and comes back
   when it can. Settings > Show frame rate puts FPS, GPU time and the resolution on screen.
+- **Steadier frame rate** (build 23): High draws two shadow cascades instead of four, 2x MSAA,
+  fewer and nearer spectators in bigger draw groups, and lighter rain. The 3D is drawn at no more
+  than 720 / 900 / 1080 rows for Low / Medium / High, whatever the phone's screen. Rivals' driving
+  logic runs at 60 Hz (half of them each physics step); physics catch-up per frame is capped to
+  what the frame rate needs. The frame watch (`race.gd _dyn_res`) checks every 2 s: short of the
+  target and the graphics chip is the slow part, it shrinks the 3D (to 50%); the processor is
+  the slow part (or the 3D is already smallest), it steps the track's detail down
+  (`track_builder.set_detail`: spectators nearer, shorter shadows, then no glow), and back up
+  after 6 calm seconds. The FPS readout shows FPS, CPU ms, GPU ms, 3D size and any detail step.
 - **Tyre smoke** (build 16): a few toon puffs across the rear axle in four lumpy cloud shapes
   (a 2x2 sheet), shaded underneath, swelling and drifting back, more of them the harder the slide,
   faded right next to the camera and only for cars within 70 m.

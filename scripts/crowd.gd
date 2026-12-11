@@ -28,13 +28,13 @@ const FPS := 15.0
 const PALETTES := 12
 
 ## Per Quality (Low, Medium, High): metres between people in a busy stretch, and view distance.
-const SPACING := [6.0, 3.6, 2.4]
-const FAR := [80.0, 115.0, 150.0]
+const SPACING := [6.0, 3.6, 3.0]
+const FAR := [80.0, 115.0, 130.0]
 ## Up to this far (to the middle of a stretch) people are drawn in full; past it a version with a
 ## fifth of the triangles takes over.
-const NEAR := [16.0, 26.0, 35.0]
-const STRETCH := 40.0  # metres of sidewalk per draw group
-const TYPES_PER_STRETCH := 4
+const NEAR := [16.0, 26.0, 30.0]
+const STRETCH := 50.0  # metres of sidewalk per draw group (build 23: 40 made over 1,100 groups on High)
+const TYPES_PER_STRETCH := 3
 
 const SHADER := """
 shader_type spatial;

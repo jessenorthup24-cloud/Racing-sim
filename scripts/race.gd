@@ -377,6 +377,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 			hl.rotation_degrees = Vector3(-6, 0, 0)
 			c.add_child(hl)
 	else:
+		c.max_contacts_reported = 3
 		var ai := AI.new()
 		ai.name = driver
 		# the AI level setting also sets how hard they race: Easy drivers give way, Pro ones fight
@@ -668,8 +669,16 @@ func _physics_process(delta: float) -> void:
 			_pit_update(c, st, delta)
 		st.progress = (st.lap - 1) * track.length + s if st.lap >= 1 else s - track.length
 	_pack_pressure(delta)
+	# rivals think 60 times a second, half of them each physics step (the player's own autopilot
+	# every step); their cars still run the full physics
+	_ai_tick += 1
+	var k := 0
 	for c in ais:
-		ais[c].update(delta, cars, on)
+		if c == player:
+			ais[c].update(delta, cars, on)
+		elif (k + _ai_tick) % 2 == 0:
+			ais[c].update(delta * 2.0, cars, on)
+		k += 1
 	if on:
 		_positions()
 		if results_ui == null:
@@ -1195,14 +1204,23 @@ func _fps_log(delta: float) -> void:
 		_fps_n = 0
 
 
-## Resolution that follows the phone (build 16): when the graphics chip cannot keep up with the
-## frame rate, draw the 3D a little smaller (down to 55%); when there is room again, go back up
-## to what Quality asks. Only the GPU's own time decides, so a busy CPU does not blur the view.
+## The frame watch (build 16, widened in build 23): every two seconds it looks at the frame rate
+## and at where the time went. When the frame rate falls short of the setting:
+## - if the graphics chip is the slow part, the 3D is drawn a little smaller (down to 50%);
+## - if the processor is the slow part, or the 3D is already as small as it goes, the track draws
+##   less (spectators nearer, shorter shadows, then no glow; track_builder.set_detail).
+## With room to spare it goes back up, slowly, so it does not see-saw. The HUD readout shows
+## the frame rate, processor and graphics times and the 3D size.
 var _dyn_t := 0.0
 var _dyn_n := 0
 var _dyn_gpu := 0.0
+var _dyn_cpu := 0.0
 var _dyn_scale_changed := false
+var _dyn_calm := 0.0      # seconds left before the next change is allowed
+var _dyn_good := 0        # windows in a row with room to spare
 var gpu_ms := 0.0
+var cpu_ms := 0.0
+var _ai_tick := 0
 
 
 func _dyn_res(delta: float) -> void:
@@ -1213,27 +1231,55 @@ func _dyn_res(delta: float) -> void:
 	if _dyn_n == 0 and _dyn_t == 0.0:
 		RenderingServer.viewport_set_measure_render_time(rid, true)
 	_dyn_gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	# processor time this frame: scripts, the physics steps it ran, and preparing the drawing
+	var ticks := float(Engine.physics_ticks_per_second) * delta
+	_dyn_cpu += (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * ticks) * 1000.0 \
+		+ RenderingServer.viewport_get_measured_render_time_cpu(rid)
 	_dyn_n += 1
 	_dyn_t += delta
+	_dyn_calm -= delta
 	if _dyn_t < 2.0:
 		return
 	gpu_ms = _dyn_gpu / _dyn_n
+	cpu_ms = _dyn_cpu / _dyn_n
 	var fps := _dyn_n / _dyn_t
 	_dyn_t = 0.0001
 	_dyn_n = 0
 	_dyn_gpu = 0.0
-	if gpu_ms <= 0.0:
-		return
+	_dyn_cpu = 0.0
 	var target := float(Engine.max_fps if Engine.max_fps > 0 else 60)
 	var budget := 1000.0 / target
-	var top: float = [0.7, 0.85, 1.0][clampi(_q, 0, 2)]
+	var top: float = game.render_scale()
+	var lo := 0.5
 	var s := vp.scaling_3d_scale
-	if fps < target * 0.9 and gpu_ms > budget * 0.85 and s > 0.56:
-		vp.scaling_3d_scale = maxf(0.55, s - 0.1)
-		_dyn_scale_changed = true
-	elif fps > target * 0.97 and gpu_ms < budget * 0.6 and s < top - 0.01:
-		vp.scaling_3d_scale = minf(top, s + 0.05)
-		_dyn_scale_changed = true
+	var det: int = builder.detail if builder else 0
+	if fps < target * 0.92:
+		_dyn_good = 0
+		if _dyn_calm > 0.0:
+			return
+		var gpu_bound := gpu_ms > budget * 0.8 or (cpu_ms < budget * 0.75)
+		if gpu_bound and s > lo + 0.01:
+			vp.scaling_3d_scale = maxf(lo, s - 0.1)
+			_dyn_scale_changed = true
+			_dyn_calm = 3.0
+		elif det < 3 and builder:
+			builder.set_detail(det + 1)
+			_dyn_calm = 3.0
+		if autopilot:
+			print("FRAMEWATCH down fps %.1f cpu %.1f gpu %.1f scale %.2f detail %d" % [fps, cpu_ms, gpu_ms, vp.scaling_3d_scale, builder.detail if builder else 0])
+	elif fps > target * 0.97 and cpu_ms < budget * 0.7 and (gpu_ms <= 0.0 or gpu_ms < budget * 0.6):
+		_dyn_good += 1
+		# step back up after 3 calm windows (6 s); the drawing detail first, then the size
+		if _dyn_good >= 3 and _dyn_calm <= 0.0:
+			_dyn_good = 0
+			if det > 0 and builder:
+				builder.set_detail(det - 1)
+			elif s < top - 0.01:
+				vp.scaling_3d_scale = minf(top, s + 0.05)
+				_dyn_scale_changed = true
+			_dyn_calm = 4.0
+	else:
+		_dyn_good = 0
 
 
 func _process(delta: float) -> void:

@@ -178,7 +178,7 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	collision_layer = 2
 	collision_mask = 1 | 2
 	contact_monitor = true
-	max_contacts_reported = 6
+	max_contacts_reported = 6  # AI cars report 3 (race.gd)
 	continuous_cd = true
 	can_sleep = false
 	linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE

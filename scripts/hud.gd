@@ -773,8 +773,15 @@ func _process(delta: float) -> void:
 		if _fps_t <= 0.0:
 			_fps_t = 0.5
 			fps_l.text = "%d FPS" % roundi(Engine.get_frames_per_second())
+			if race.cpu_ms > 0.0:
+				fps_l.text += "  ·  CPU %.0f ms" % race.cpu_ms
 			if race.gpu_ms > 0.0:
-				fps_l.text += "  ·  GPU %.0f ms  ·  %d%%" % [race.gpu_ms, roundi(get_viewport().scaling_3d_scale * 100.0)]
+				fps_l.text += "  ·  GPU %.0f ms" % race.gpu_ms
+			if race.cpu_ms > 0.0 or race.gpu_ms > 0.0:
+				fps_l.text += "  ·  %d%%" % roundi(get_viewport().scaling_3d_scale * 100.0)
+				var det: int = race.builder.detail if race.builder else 0
+				if det > 0:
+					fps_l.text += "  ·  detail -%d" % det
 	if _msg_t > 0.0:
 		_msg_t -= delta
 		if _msg_t < 0.4:

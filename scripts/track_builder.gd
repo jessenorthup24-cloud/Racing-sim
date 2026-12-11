@@ -105,6 +105,8 @@ var _wall_body: StaticBody3D
 var _mm_groups := {}  # key -> [mesh, transforms, customs, shadows]
 var keep_groups := false  # tools/audit_tracks.gd: keep the instance lists after the build
 var kept_groups := {}
+var _prop_shadows: Array = []   # prop groups that cast shadows (High), for set_detail
+var detail := 0                   # 0 = as Quality set it; each step up draws less (set_detail)
 var kept_crowd := PackedVector3Array()  # tools/test_crowd.gd: where each spectator stands
 const CHUNK := 64
 var crowd_count := 0
@@ -242,13 +244,12 @@ func _environment() -> void:
 	sun.light_color = theme.sun_col
 	sun.light_energy = theme.sun_e
 	sun.shadow_enabled = quality >= 1
-	# high: four cascades out to 150 m on a 4k map; medium: two cascades, 90 m on a 2k map
+	# high: two sharp cascades out to 120 m on a 4k map (build 23: four cascades drew every
+	# shadow caster four times, too much for a phone); medium: two cascades, 90 m on a 2k map
 	if quality >= 2:
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		sun.directional_shadow_max_distance = 150.0
-		sun.directional_shadow_split_1 = 0.08
-		sun.directional_shadow_split_2 = 0.22
-		sun.directional_shadow_split_3 = 0.5
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_max_distance = 120.0
+		sun.directional_shadow_split_1 = 0.2
 		sun.directional_shadow_blend_splits = true
 	else:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -756,6 +757,8 @@ func _flush_multimeshes() -> void:
 		if g.mat:
 			mmi.material_override = g.mat
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (g.shadows and quality >= 2) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if g.shadows and quality >= 2:
+			_prop_shadows.append(mmi)
 		mmi.visibility_range_end = 1400.0
 		add_child(mmi)
 	if keep_groups:
@@ -1454,3 +1457,33 @@ func apply_look() -> void:
 	sky_mat.set_shader_parameter("clouds", cov)
 	sky_mat.set_shader_parameter("cloud_lit", lit)
 	sky_mat.set_shader_parameter("cloud_dark", dark)
+
+
+## Draw less while a race runs, when the phone can't keep up (race.gd's frame watch), and
+## more again when it can. 0 is what Quality asks for. 1: spectators drawn to two thirds the
+## distance. 2: shadows reach 60% as far and props stop casting them. 3: no glow, and shadows
+## only from close by.
+func set_detail(n: int) -> void:
+	n = clampi(n, 0, 3)
+	if n == detail:
+		return
+	detail = n
+	for c in get_children():
+		if c is MultiMeshInstance3D and str(c.name).begins_with("Crowd"):
+			if not c.has_meta("range"):
+				c.set_meta("range", Vector2(c.visibility_range_begin, c.visibility_range_end))
+			var r: Vector2 = c.get_meta("range")
+			var k := 0.66 if n >= 1 else 1.0
+			c.visibility_range_begin = r.x * k
+			c.visibility_range_end = r.y * k
+	for m in _prop_shadows:
+		if is_instance_valid(m):
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if n >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if sun:
+		if not sun.has_meta("dist"):
+			sun.set_meta("dist", sun.directional_shadow_max_distance)
+		sun.directional_shadow_max_distance = float(sun.get_meta("dist")) * [1.0, 1.0, 0.6, 0.4][n]
+	if env:
+		if not env.has_meta("glow"):
+			env.set_meta("glow", env.glow_enabled)
+		env.glow_enabled = bool(env.get_meta("glow")) and n < 3

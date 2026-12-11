@@ -199,7 +199,7 @@ static func update_car_fx(c) -> void:
 ## Rain that follows the camera: streaks fall through a box around the view, leaning back with speed.
 static func make_rain(parent: Node, quality: int) -> GPUParticles3D:
 	var r := GPUParticles3D.new()
-	r.amount = [500, 1100, 1800][clampi(quality, 0, 2)]
+	r.amount = [500, 1000, 1300][clampi(quality, 0, 2)]
 	r.lifetime = 0.9
 	r.local_coords = true
 	r.preprocess = 1.0

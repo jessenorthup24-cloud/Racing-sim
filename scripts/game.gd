@@ -544,14 +544,35 @@ func apply_settings() -> void:
 		music.refresh()
 	Toon.on = bool(save.settings.get("toon", true)) and OS.get_environment("APEX_TOONOFF") == ""
 	Engine.max_fps = int(save.settings.fps)
+	# no more physics catch-up per frame than the frame rate needs (plus one), so a slow frame
+	# slows the game for a moment instead of piling more work on the next one
+	Engine.max_physics_steps_per_frame = clampi(ceili(float(Engine.physics_ticks_per_second) / maxf(1.0, float(Engine.max_fps))) + 1, 2, 6)
 	var vp := get_viewport()
 	if vp:
-		var q: int = save.settings.quality
-		vp.scaling_3d_scale = [0.7, 0.85, 1.0][q]
-		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_4X][q]
-	var q2: int = clampi(int(save.settings.quality), 0, 2)
+		vp.scaling_3d_scale = render_scale()
+		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X][quality()]
+	var q2: int = quality()
 	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q2], true)
-	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM][q2])
+	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW][q2])
+
+
+func quality() -> int:
+	return clampi(int(save.settings.quality), 0, 2)
+
+
+## How sharp the 3D is drawn for the Quality setting (build 23): a share of the screen, but no
+## more rows than Low 720, Medium 900, High 1080. A phone screen with 1440 rows looks the same
+## at 1080 and the graphics chip draws 44% fewer pixels.
+func render_scale() -> float:
+	var q := quality()
+	var share: float = [0.7, 0.85, 1.0][q]
+	var vp := get_viewport()
+	if vp == null:
+		return share
+	var rows := float(DisplayServer.window_get_size().y)
+	if rows <= 0.0:
+		return share
+	return clampf(minf(share, float([720, 900, 1080][q]) / rows), 0.5, 1.0)
 
 
 static func high_end_gpu() -> bool:
