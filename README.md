@@ -139,6 +139,14 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   in the garage fits it. `APEX_MODE=champ APEX_EVENT=<id>` runs a championship round in a test
   race, `APEX_ENDAT=<s>` shows the results early and `APEX_STANDINGS=1` opens on the
   standings (for screenshots on a slow renderer).
+- **Polish pass 4: game modes** (build 30): the event's goal stays on the HUD under position
+  and lap (`Race.goal_status()`), green while it is met: top N in a comeback, top N with no
+  contact in a clean race (red once contact is made), beat the rival in a duel, a podium in a
+  series round, a win in a career race or daily sprint, the round in a championship, and the
+  next medal time in a hot lap. Lap ghosts now save the lap's time at every 10 m (`trace`),
+  so hot laps and practice show the live delta against the ghost from the first lap ("Ghost"
+  replaces "Best" until a lap is set), and against whichever is faster after that.
+  `APEX_GOAL=<n>` sets the goal of a test race.
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,

@@ -106,6 +106,7 @@ func _ready() -> void:
 		cfg.laps = int(e.call("APEX_LAPS", "2"))
 		cfg.mode = e.call("APEX_MODE", "quick")
 		cfg.event = e.call("APEX_EVENT", "")
+		cfg.goal = int(e.call("APEX_GOAL", "3"))
 		cfg.weather = e.call("APEX_WEATHER", "dry")
 		var nf := int(e.call("APEX_FIELD", "7"))
 		if OS.get_environment("APEX_KEEP_FIELD") == "":
@@ -995,6 +996,9 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 	if st.lap == 0:
 		st.lap = 1
 		st.half = false
+		# the live delta runs against the saved ghost lap from the first lap (polish pass 4)
+		if c == player and ghost and not ghost.play_trace.is_empty() and st.best_trace.is_empty():
+			st.best_trace = ghost.play_trace
 		return
 	if not st.half:
 		return
@@ -1003,7 +1007,7 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 	st.last = lt
 	st.lap_start = race_time
 	if c == player and ghost:
-		if ghost.lap_done(lt, cfg.car) and not autopilot:
+		if ghost.lap_done(lt, cfg.car, st.trace) and not autopilot:
 			hud.show_message("New ghost", GameS.fmt_time(lt), 1.6, UI.ACCENT)
 			get_node("/root/Sfx").ui("racing", "new_record", -8.0)
 		ghost.begin()
@@ -1012,6 +1016,9 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 		st.best = lt
 		if c == player:
 			st.best_trace = st.trace
+	# while the ghost is faster than anything this session, keep the delta against the ghost
+	if c == player and ghost and not ghost.play_trace.is_empty() and ghost.play_time > 0.0 and ghost.play_time <= st.best:
+		st.best_trace = ghost.play_trace
 	if c == player:
 		st.trace = PackedFloat32Array()
 		var laps: int = cfg.laps
@@ -1161,9 +1168,47 @@ func player_info() -> Dictionary:
 			ahead = (float(state[_order[pi - 1]].progress) - float(st.progress)) / pace
 		if pi < _order.size() - 1:
 			behind = (float(st.progress) - float(state[_order[pi + 1]].progress)) / pace
-	return {"pos": st.get("pos", 1), "count": cars.size(), "lap": maxi(1, st.get("lap", 1)), "laps": cfg.laps,
+	return {"ghost": ghost.play_time if ghost and key_is_lap_ghost() else 0.0, "pos": st.get("pos", 1), "count": cars.size(), "lap": maxi(1, st.get("lap", 1)), "laps": cfg.laps,
 		"lap_time": lap_time if not player_finished else st.get("last", 0.0), "best": st.get("best", 0.0), "delta": delta, "delta_valid": dv,
 		"ahead": ahead, "behind": behind}
+
+
+func key_is_lap_ghost() -> bool:
+	return ghost != null and drift_mode == null
+
+
+## The event's goal and how it stands right now, for the HUD (polish pass 4, build 30):
+## [text, colour], or an empty text when the mode has no goal to track.
+func goal_status() -> Array:
+	if player == null or not state.has(player) or not phase in ["racing", "finished"]:
+		return ["", UI.MUTED]
+	var pos: int = int(state[player].get("pos", 1))
+	match cfg.mode:
+		"overtake":
+			return ["Goal: top %d" % cfg.goal, UI.GOOD if pos <= int(cfg.goal) else UI.GOLD]
+		"clean":
+			if contacts > 0:
+				return ["Contact made: clean bonus lost", UI.BAD]
+			return ["Goal: top %d, no contact" % cfg.goal, UI.GOOD if pos <= int(cfg.goal) else UI.GOLD]
+		"duel":
+			if cfg.field.is_empty():
+				return ["", UI.MUTED]
+			return ["Goal: beat %s" % cfg.field[0].name, UI.GOOD if pos == 1 else UI.GOLD]
+		"tt":
+			if tt_targets.size() < 3:
+				return ["", UI.MUTED]
+			var m := _medal(float(state[player].get("best", 0.0)))
+			if m >= 3:
+				return ["Gold lap set", UI.GOLD]
+			return ["Next: %s %s" % [["Bronze", "Silver", "Gold"][m], GameS.fmt_time(tt_targets[m])], UI.TEXT if m == 0 else UI.GOOD]
+		"champ":
+			return ["Round %d of %d" % [int(cfg.round) + 1, game.event(cfg.event).get("tracks", []).size()], UI.MUTED]
+		"race":
+			if cfg.get("series", "") != "":
+				return ["Goal: podium opens the next round", UI.GOOD if pos <= 3 else UI.GOLD]
+			if cfg.get("event", "") != "" or cfg.get("daily", "") != "":
+				return ["Goal: win", UI.GOOD if pos == 1 else UI.GOLD]
+	return ["", UI.MUTED]
 
 
 func _mode_line() -> String:

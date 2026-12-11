@@ -64,6 +64,8 @@ var tilt_meter: Control
 var _sensor_t := 0.0
 var _btn_steer := 0.0
 var gap_l: Label
+var goal_l: Label
+var _goal_col := Color(0, 0, 0, 0)
 var top_left: Control      # position, lap and gaps
 var timing: Control        # lap time, best and delta
 var hints: Control   # how long the motion sensor has given nothing
@@ -159,6 +161,11 @@ func _build_top() -> void:
 	h.get_parent().remove_child(h)
 	tlv.add_child(h)
 	tlv.add_child(gap_l)
+	# the event's goal and whether it is met right now (overtake, clean, duel, hot lap, round)
+	goal_l = UI.label("", 13, UI.GOLD, UI.body(600))
+	goal_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	goal_l.visible = false
+	tlv.add_child(goal_l)
 	# tyre wear, only in long races: a label and a thin bar
 	tyre_box = UI.hbox(8)
 	tyre_l = UI.label("Tyres 100%", 13, UI.TEXT, UI.body(600))
@@ -823,10 +830,18 @@ func _process(delta: float) -> void:
 		gt.append("▼ %.1fs" % info.behind)
 	gap_l.text = "    ".join(gt)
 	gap_l.visible = gap_l.text != ""
+	if race.has_method("goal_status"):
+		var gs: Array = race.goal_status()
+		if goal_l.text != gs[0]:
+			goal_l.text = gs[0]
+		if _goal_col != gs[1]:
+			_goal_col = gs[1]
+			goal_l.add_theme_color_override("font_color", gs[1])
+		goal_l.visible = gs[0] != ""
 	pos_l.get_parent().get_parent().visible = info.count > 1
 	lap_l.text = ("%d/%d" % [mini(info.lap, info.laps), info.laps]) if info.laps < 99 else str(info.lap)
 	time_l.text = GameS.fmt_time(info.lap_time) if info.lap_time > 0.0 else "0:00.000"
-	best_l.text = "Best " + GameS.fmt_time(info.best)
+	best_l.text = ("Ghost " + GameS.fmt_time(info.ghost)) if info.best <= 0.0 and info.get("ghost", 0.0) > 0.0 else ("Best " + GameS.fmt_time(info.best))
 	if info.delta_valid:
 		delta_l.text = ("+%.2f" % info.delta) if info.delta > 0.0 else ("−%.2f" % -info.delta)
 		delta_l.add_theme_color_override("font_color", UI.BAD if info.delta > 0.0 else UI.GOOD)

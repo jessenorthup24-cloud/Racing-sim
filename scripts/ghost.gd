@@ -12,6 +12,7 @@ var play := PackedFloat32Array()
 var play_time := 0.0
 var play_car := ""
 var play_score := 0                 # drift ghosts: the score of the run shown
+var play_trace := PackedFloat32Array()   # lap ghosts: time into the lap at every 10 m (build 30)
 var key := ""                       # drift ghosts: one per event, user://ghosts/<key>.ghost
 var model: Node3D
 var _mat: StandardMaterial3D
@@ -54,6 +55,7 @@ func _load() -> void:
 		play_time = float(d.time)
 		play_car = str(d.get("car", ""))
 		play_score = int(d.get("score", 0))
+		play_trace = d.trace if d.get("trace") is PackedFloat32Array else PackedFloat32Array()
 		var game0 = get_node_or_null("/root/Game")
 		if game0 and game0.has_method("live_id"):
 			play_car = game0.live_id(play_car)
@@ -89,20 +91,21 @@ func record(t: float, xf: Transform3D) -> void:
 
 
 ## A lap just ended: keep it if it beats the ghost. Returns true when it did.
-func lap_done(lap_time: float, car_id: String) -> bool:
+func lap_done(lap_time: float, car_id: String, trace := PackedFloat32Array()) -> bool:
 	if rec.size() < 7 * 20 or lap_time <= 0.0:
 		return false
 	if play_time > 0.0 and lap_time >= play_time:
 		return false
 	play = rec
 	play_time = lap_time
+	play_trace = trace
 	var swap := play_car != car_id
 	play_car = car_id
 	DirAccess.make_dir_recursive_absolute(DIR)
 	var tmp := path() + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f:
-		f.store_var({"time": play_time, "car": play_car, "data": play})
+		f.store_var({"time": play_time, "car": play_car, "data": play, "trace": play_trace})
 		f.close()
 		DirAccess.rename_absolute(tmp, path())
 	if swap or model == null:
