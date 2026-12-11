@@ -4,6 +4,7 @@ extends Node3D
 
 const Shaders = preload("res://scripts/shaders.gd")
 const Toon = preload("res://scripts/toon.gd")
+const Crowd = preload("res://scripts/crowd.gd")
 
 const THEMES := {
 	"riviera": {
@@ -104,7 +105,10 @@ var _wall_body: StaticBody3D
 var _mm_groups := {}  # key -> [mesh, transforms, customs, shadows]
 var keep_groups := false  # tools/audit_tracks.gd: keep the instance lists after the build
 var kept_groups := {}
+var kept_crowd := PackedVector3Array()  # tools/test_crowd.gd: where each spectator stands
 const CHUNK := 64
+var crowd_count := 0
+var _spots := PackedVector3Array()  # where props stand, so spectators keep clear of them
 
 
 func build(t, q: int = 2, at_time := "") -> void:
@@ -143,6 +147,7 @@ func build(t, q: int = 2, at_time := "") -> void:
 	_buildings()
 	_trees_and_lamps()
 	_landmarks()
+	crowd_count = Crowd.populate(self)
 	_flush_multimeshes()
 
 
@@ -700,6 +705,7 @@ func place(name: String, pos: Vector3, facing: Vector3, s: float, shadows: bool 
 	var mxf: Transform3D = info.xf
 	var off: Vector3 = mxf.basis * info.base
 	var xf := Transform3D(b, pos) * Transform3D(mxf.basis, -off)
+	_spots.append(pos)
 	_queue(name, info.mesh, xf, Color(0, 0, 0, 0), shadows)
 
 
@@ -830,6 +836,8 @@ func _start_area() -> void:
 	var wr: float = track.wall_r[i0]
 	var y0 := p.y
 	var post_h := 7.2
+	_spots.append(p - r * (wl + 0.8))
+	_spots.append(p + r * (wr + 0.8))
 	_box(p - r * (wl + 0.8) + Vector3(0, post_h * 0.5 - 0.2, 0), Vector3(0.7, post_h, 0.7), f, mats.dark)
 	_box(p + r * (wr + 0.8) + Vector3(0, post_h * 0.5 - 0.2, 0), Vector3(0.7, post_h, 0.7), f, mats.dark)
 	var span := wl + wr + 1.6
@@ -902,6 +910,17 @@ func _start_area() -> void:
 			var pos: Vector3 = track.pts[ii] + rr * (w + 12.0)
 			if _clear(pos, 9.0) and not is_water(pos):
 				place("grandStandCovered", Vector3(pos.x, track.pts[ii].y, pos.z), -rr, 12.0)
+
+
+## Props on or near the sidewalks, bucketed in 4 m cells for the crowd to step round.
+func crowd_blockers() -> Dictionary:
+	var d := {}
+	for p in _spots:
+		var k := Vector2i(floori(p.x / 4.0), floori(p.z / 4.0))
+		if not d.has(k):
+			d[k] = []
+		d[k].append(p)
+	return d
 
 
 func set_start_lights(count: int, green := false) -> void:
@@ -1173,6 +1192,7 @@ func _trees_and_lamps() -> void:
 			if _in_tunnel(i) or not _strip_clear(pos, i):
 				continue
 			var pole := Transform3D(_sb(Basis(), Vector3(0.35, 16.0, 0.35)), pos)
+			_spots.append(pos)
 			_queue("pole", box_mesh(), pole, Color(0.2, 0.2, 0.22, 0.0), false, mats.dark)
 			lamp_glow.append(Transform3D(_sb(Basis(rdir.cross(Vector3.UP).normalized(), Vector3.UP, -rdir), Vector3(3.2, 1.2, 0.4)), pos + Vector3(0, 15.4, 0) - rdir * 0.3))
 	for xf in lamp_glow:

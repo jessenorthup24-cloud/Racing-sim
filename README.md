@@ -94,6 +94,16 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 - **Button layout** (build 16, `layout_editor.gd`): Settings > Button layout > Edit. Drag each
   on-screen button, set its size, Reset to the standard layout. Saved as
   `settings.touch_layout` (centre as a share of the screen, size factor).
+- **Spectators** (build 17, `crowd.gd`): people line the sidewalks behind the barriers on every
+  circuit, in groups, thicker on the start straight and round the sharpest bends, idling, clapping
+  or cheering, each on one of 12 colour sheets. 24 low-poly characters baked by
+  `tools/bake_crowd.gd` into `assets/crowd/<name>.res` (about 1,400 triangles) and `<name>_far.res`
+  (about 350, flat faces), the three moves into one texture of bone matrices
+  (`data/fx/crowd_bones.bin`, 15 frames a second) that the vertex shader plays, and the sheets
+  into `assets/crowd/palettes.png`. Drawn by MultiMesh per character type per 40 m of sidewalk,
+  no shadows; the full model up close, the light one further out, none past the view distance.
+  Quality sets how many (about 1,000 a lap on Low, 1,900 Medium, 2,900 High) and how far they show
+  (80 / 115 / 150 m).
 - **Tyres and pit stops**: Endurance events (and races of 5+ laps) wear tyres (up to 18% grip
   lost); a pit stop at the line (pit lane limit, ~4 s stop, cars pass through each other) fits
   new ones. AI pick their own stop lap.
@@ -165,7 +175,8 @@ captures the showroom swap part way through. `python3 tools/career_sim.py` model
 `tools/test_decals.gd` checks sticker data and that stickers land on the car models;
 `tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers;
 `tools/shot_fx.gd` renders the tyre smoke, sparks and impact flash. `tools/test_handbrake.gd`
-(with `--fixed-fps 60`) checks that the handbrake swings the tail out. `APEX_MENU_SHOTS=layout`
+(with `--fixed-fps 60`) checks that the handbrake swings the tail out. `tools/test_crowd.gd` builds
+every layout at each Quality and checks the spectators stand behind the barriers. `APEX_MENU_SHOTS=layout`
 captures the button layout editor; `APEX_TOONOFF=1` and `APEX_NODYN=1` turn off the toon look and
 the self-adjusting resolution for benchmarks. `APEX_SHOTS=start:end:step` in a
 test race (with a display and Vulkan) saves screenshots to /tmp/shots; `APEX_PAUSESHOT=1` saves the
