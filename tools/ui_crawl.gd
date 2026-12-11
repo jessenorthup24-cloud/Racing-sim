@@ -98,7 +98,7 @@ func _run() -> void:
 	for c in ["C", "B", "A", "S", "R"]:
 		states.append(["career", {"career_cls": c}])
 		states.append(["dealer", {"dealer_cls": c}])
-	for t in ["upgrades", "tuning", "paint", "info"]:
+	for t in ["upgrades", "tuning", "paint", "decals", "info"]:
 		states.append(["garage", {"garage_tab": t}])
 	for st in states:
 		var page: String = st[0]

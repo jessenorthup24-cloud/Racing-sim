@@ -27,7 +27,7 @@ const UPGRADES := {
 	"gearbox": {"name": "Gearbox", "desc": "Faster shifts and closer ratios", "levels": ["Stock", "Street", "Sport", "Sequential"], "cost": [0.0, 0.04, 0.09, 0.15]},
 }
 
-const TUNE_DEFAULT := {"final": 1.0, "bias": -1.0, "arb_f": -1.0, "arb_r": -1.0, "aero": 1.0, "diff": -1.0, "steer": -1.0}
+const TUNE_DEFAULT := {"final": 1.0, "bias": -1.0, "arb_f": -1.0, "arb_r": -1.0, "aero": 1.0, "diff": -1.0, "steer": -1.0, "ride": 0.0}
 
 
 static func build(base: Dictionary, upg: Dictionary = {}, tune: Dictionary = {}, damage: Dictionary = {}) -> Dictionary:
@@ -77,6 +77,15 @@ static func build(base: Dictionary, upg: Dictionary = {}, tune: Dictionary = {},
 	var st: float = tune.get("steer", -1.0)
 	if st > 0.0:
 		s.steer_lock = st
+	# ride height (build 13): metres up or down from stock. Lower sits the weight lower and, on a
+	# car with wings or a splitter, seals the floor for more downforce; it also leaves less
+	# suspension travel before the car bottoms out.
+	var rh := clampf(float(tune.get("ride", 0.0)), -0.05, 0.05)
+	s.ride = rh
+	s.cog_height = s.cog_height + rh * 0.9
+	if s.cl_a > 0.05:
+		s.cl_a = s.cl_a * (1.0 - rh * 2.5)
+	s.travel = maxf(0.05, float(base.get("travel", 0.12)) + rh * 0.6)
 	# damage: engine (front), aero, alignment
 	if not damage.is_empty():
 		s.power_kw *= 1.0 - 0.35 * clampf(damage.get("engine", 0.0), 0.0, 1.0)

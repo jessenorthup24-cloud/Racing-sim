@@ -51,6 +51,13 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 - **Paint** (`car_paint.gd`, `data/paint_keys.json` from `tools/paint_keys.py`): each car's body
   colour family is found from its model; a respray shader recolours those texels with 15 colours
   and gloss, metallic or matte finishes.
+- **Decals** (build 13, `car_decals.gd`, `assets/decals`, `data/decals.json`): 102 stickers
+  (words, flames, icons) in the garage Decals tab. Each is a Decal projected on the body only
+  (render layer 11), placed on both sides, left, right, top, front or rear, with position, size
+  and rotation; up to 8 per car (the mobile renderer's per-mesh limit). Saved per owned car.
+- **Ride height** (build 13): a tuning slider, -50 to +50 mm. Moves the suspension mounts (and the
+  body in the showroom); lower drops the centre of gravity and adds downforce on cars with aero,
+  but leaves less travel; higher does the reverse.
 - **Tyres and pit stops**: Endurance events (and races of 5+ laps) wear tyres (up to 18% grip
   lost); a pit stop at the line (pit lane limit, ~4 s stop, cars pass through each other) fits
   new ones. AI pick their own stop lap.
@@ -119,5 +126,7 @@ every control on every menu page, `tools/test_champ_ui.gd` (with `APEX_UI_TEST=1
 real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race controls.
 `tools/test_scroll.gd` swipes the dealer, quick race and career lists. `APEX_MENU_SHOTS=dealer,car:<id>`
 captures the showroom swap part way through. `python3 tools/career_sim.py` models a whole career (time and money per class).
+`tools/test_decals.gd` checks sticker data and that stickers land on the car models;
+`tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers.
 `godot --headless --path . -s tools/test_save.gd` runs the save/load tests (round trip,
 interrupted writes, damaged and old files) and restores any existing save afterwards.

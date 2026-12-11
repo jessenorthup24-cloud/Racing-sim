@@ -41,7 +41,8 @@ func _spawn() -> void:
 		car.queue_free()
 	var base: Dictionary = by[ids[car_i]]
 	car = CarScript.new()
-	car.setup(Perf.build(base), load("res://assets/cars/" + base.file))
+	var tn := {"ride": float(OS.get_environment("RIDE"))} if OS.get_environment("RIDE") != "" else {}
+	car.setup(Perf.build(base, {}, tn), load("res://assets/cars/" + base.file))
 	root.add_child(car)
 	car.global_position = Vector3(0, 0.3, 1900)
 	car.steer_assist = true

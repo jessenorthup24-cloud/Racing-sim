@@ -303,6 +303,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	c.setup(sp, scn)
 	if is_player:
 		preload("res://scripts/car_paint.gd").repaint(c.model, id, game.paint(id))
+		preload("res://scripts/car_decals.gd").apply(c.model, game.decals(id))
 	c.is_player = is_player
 	c.driver_name = driver
 	c.damage_enabled = game.setting("damage")

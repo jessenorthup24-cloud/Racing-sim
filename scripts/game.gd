@@ -5,6 +5,7 @@ extends Node
 const Perf = preload("res://scripts/perf.gd")
 const UI = preload("res://scripts/ui.gd")
 const Variants = preload("res://scripts/variants.gd")
+const CarDecals = preload("res://scripts/car_decals.gd")
 const SAVE_PATH := "user://save.json"
 const VERSION := "0.2.0"
 ## Layout revision of the circuits. Build 10 moved apart road sections that overlapped on these
@@ -244,6 +245,10 @@ func _sanitize() -> void:
 				if e.damage.has(key):
 					dm[key] = clampf(float(e.damage[key]), 0.0, 1.0)
 		owned[str(id)] = {"upgrades": up, "tune": tn, "damage": dm, "races": maxi(int(e.get("races", 0)), 0), "wins": maxi(int(e.get("wins", 0)), 0)}
+		if e.get("decals") is Array:
+			var dc := CarDecals.clean(e.decals)
+			if not dc.is_empty():
+				owned[str(id)].decals = dc
 		if e.get("paint") is Dictionary:
 			var hx := str(e.paint.get("c", "")).to_lower()
 			var fn := str(e.paint.get("f", "gloss"))
@@ -618,6 +623,22 @@ func set_paint(id: String, hex: String, finish: String) -> void:
 		return
 	save.owned[id].paint = {"c": hex, "f": finish}
 	save_soon()
+
+
+## Stickers on an owned car (see car_decals.gd).
+func decals(id: String) -> Array:
+	return entry(id).get("decals", []) if owned(id) else []
+
+
+func set_decals(id: String, arr: Array) -> void:
+	if not owned(id):
+		return
+	save.owned[id].decals = CarDecals.clean(arr)
+	save_soon()
+
+
+func ride(id: String) -> float:
+	return float(entry(id).get("tune", {}).get("ride", 0.0))
 
 
 func give_car(id: String) -> void:

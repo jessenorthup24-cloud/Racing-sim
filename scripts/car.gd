@@ -219,7 +219,7 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 		w.travel = maxf(spec.travel, sag * 1.7)
 		w.comp = sag
 		w.comp_prev = sag
-		w.mount = w.pos + Vector3.UP * (w.travel - sag)
+		w.mount = w.pos + Vector3.UP * (w.travel - sag - float(spec.get("ride", 0.0)))
 		w.inertia = 0.9 + 1.6 * w.radius * w.radius * (2.0 if spec.race else 1.6)
 		fz_sum += w.fz_static
 	# collision: a box over the body, clear of the ground

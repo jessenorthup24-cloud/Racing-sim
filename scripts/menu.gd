@@ -6,6 +6,7 @@ const UI = preload("res://scripts/ui.gd")
 const Perf = preload("res://scripts/perf.gd")
 const Shaders = preload("res://scripts/shaders.gd")
 const CarPaint = preload("res://scripts/car_paint.gd")
+const CarDecals = preload("res://scripts/car_decals.gd")
 const GameS = preload("res://scripts/game.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Variants = preload("res://scripts/variants.gd")
@@ -119,6 +120,13 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	if OS.get_environment("APEX_PAINT") != "":
 		var pp := OS.get_environment("APEX_PAINT").split(":")
 		game.set_paint(game.current(), pp[0], pp[1] if pp.size() > 1 else "gloss")
+		show_id = ""
+	if OS.get_environment("APEX_DECALS") != "":
+		var dj = JSON.parse_string(OS.get_environment("APEX_DECALS"))
+		game.set_decals(game.current(), dj if dj is Array else [])
+		show_id = ""
+	if OS.get_environment("APEX_RIDE") != "":
+		game.set_tune(game.current(), "ride", float(OS.get_environment("APEX_RIDE")))
 		show_id = ""
 	var n := 1
 	for p in pages:
@@ -305,6 +313,8 @@ func show_car(id: String) -> void:
 	_fix_mats(inst)
 	if game.owned(id):
 		CarPaint.repaint(inst, id, game.paint(id))
+		CarDecals.ride_visual(inst, game.ride(id))
+		CarDecals.apply(inst, game.decals(id))
 	show_inst = inst
 	_frame_cam(base.dims.length)
 	inst.position = turntable.to_local(turntable.global_position + side * 11.0)
@@ -1168,10 +1178,11 @@ func _page_garage() -> void:
 			_go("garage")))
 	v.add_child(strip)
 	var tabs := UI.hbox(6)
-	for t in [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["paint", "Paint"], ["info", "Info"]]:
+	for t in [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["paint", "Paint"], ["decals", "Decals"], ["info", "Info"]]:
 		var tb := Button.new()
 		tb.text = t[1]
-		tb.custom_minimum_size = Vector2(130, 42)
+		tb.custom_minimum_size = Vector2(92, 42)
+		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var on: bool = garage_tab == t[0]
 		UI.paint(tb, on, UI.CTA, 10, Vector4(18, 8, 18, 8), UI.CTA_TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
 		var key: String = t[0]
@@ -1201,6 +1212,8 @@ func _page_garage() -> void:
 			_tuning(v, id)
 		"paint":
 			_paint(v, id)
+		"decals":
+			_decals(v, id)
 		"info":
 			_info(v, id)
 
@@ -1355,6 +1368,210 @@ func _paint(v: VBoxContainer, id: String) -> void:
 	v.add_child(UI.label("Resprays are free and you can change back any time.", 14, UI.MUTED))
 
 
+# ------------------------------------------------------------------ decals (build 13)
+var decal_sel := -1        # which sticker on the car is being placed
+var decal_pick := false    # choosing a new sticker
+var decal_group := "words"
+const DECAL_GROUPS := [["words", "Words"], ["swoosh", "Flames"], ["icons", "Icons"]]
+
+
+func _decal_count(arr: Array) -> int:
+	var n := 0
+	for e in arr:
+		n += 2 if e.side == "both" else 1
+	return n
+
+
+func _decals(v: VBoxContainer, id: String) -> void:
+	var arr: Array = game.decals(id).duplicate(true)
+	if decal_pick:
+		_decal_picker(v, id, arr)
+		return
+	var used := _decal_count(arr)
+	var top := UI.hbox(10)
+	top.add_child(UI.label("Stickers", 16, UI.MUTED, UI.body(500)))
+	top.add_child(UI.label("%d of %d" % [used, CarDecals.MAX_NODES], 16, UI.TEXT, UI.body(600)))
+	top.add_child(UI.spacer(0, 0, true))
+	var add := UI.button("Add sticker", func():
+		decal_pick = true
+		_go("garage"), true, 170, 44)
+	add.disabled = used >= CarDecals.MAX_NODES
+	top.add_child(add)
+	v.add_child(top)
+	if arr.is_empty():
+		v.add_child(UI.label("Put up to %d stickers on your car: words, flames and icons, placed and sized where you like." % CarDecals.MAX_NODES, 15, UI.MUTED))
+		return
+	if decal_sel >= arr.size():
+		decal_sel = arr.size() - 1
+	if decal_sel < 0:
+		decal_sel = 0
+	var strip := HFlowContainer.new()
+	strip.add_theme_constant_override("h_separation", 8)
+	strip.add_theme_constant_override("v_separation", 8)
+	for i in arr.size():
+		var k := i
+		strip.add_child(_decal_button(str(arr[i].t), i == decal_sel, func():
+			decal_sel = k
+			_go("garage")))
+	v.add_child(strip)
+	_decal_editor(v, id, arr)
+
+
+func _decal_button(did: String, selected: bool, cb: Callable, w := 92.0, h := 70.0) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(w, h)
+	b.focus_mode = Control.FOCUS_ALL
+	UI.paint(b, selected, Color(1, 1, 1, 0.08), 12, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
+	var tr := TextureRect.new()
+	tr.texture = CarDecals.texture(did)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.offset_left = 6
+	tr.offset_top = 6
+	tr.offset_right = -6
+	tr.offset_bottom = -6
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(tr)
+	b.pressed.connect(func():
+		UI._click()
+		cb.call())
+	return b
+
+
+func _decal_picker(v: VBoxContainer, id: String, arr: Array) -> void:
+	var top := UI.hbox(10)
+	top.add_child(UI.label("Pick a sticker", 18, UI.TEXT, UI.body(600)))
+	top.add_child(UI.spacer(0, 0, true))
+	top.add_child(UI.button("Cancel", func():
+		decal_pick = false
+		_go("garage"), false, 120, 40))
+	v.add_child(top)
+	var gi := 0
+	var names := []
+	for i in DECAL_GROUPS.size():
+		names.append(DECAL_GROUPS[i][1])
+		if DECAL_GROUPS[i][0] == decal_group:
+			gi = i
+	v.add_child(_choice_row("Style", names, gi, func(k: int):
+		decal_group = DECAL_GROUPS[k][0]
+		_go("garage")))
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	for e in CarDecals.list():
+		if str(e.g) != decal_group:
+			continue
+		var did := str(e.id)
+		grid.add_child(_decal_button(did, false, func():
+			var ne := CarDecals.default_entry(did)
+			if _decal_count(arr) + 2 > CarDecals.MAX_NODES:
+				ne.side = "right"
+			arr.append(ne)
+			game.set_decals(id, arr)
+			decal_sel = arr.size() - 1
+			decal_pick = false
+			_restick(id)
+			_go("garage"), 94, 74))
+	v.add_child(grid)
+
+
+func _decal_editor(v: VBoxContainer, id: String, arr: Array) -> void:
+	var e: Dictionary = arr[decal_sel]
+	# side: a 3 x 2 block of choices
+	var sides := GridContainer.new()
+	sides.columns = 3
+	sides.add_theme_constant_override("h_separation", 6)
+	sides.add_theme_constant_override("v_separation", 6)
+	var side_btns := []
+	var others := _decal_count(arr) - (2 if e.side == "both" else 1)
+	for sd in CarDecals.SIDES:
+		var b := Button.new()
+		b.text = sd[1]
+		b.custom_minimum_size = Vector2(0, 40)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UI.paint(b, e.side == sd[0], UI.CTA, 9, Vector4(12, 4, 12, 4), UI.CTA_TEXT)
+		var key: String = sd[0]
+		b.disabled = key == "both" and others + 2 > CarDecals.MAX_NODES
+		b.pressed.connect(func():
+			UI._click()
+			arr[decal_sel].side = key
+			game.set_decals(id, arr)
+			_restick(id)
+			_go("garage"))
+		side_btns.append(b)
+		sides.add_child(b)
+	var sh := UI.hbox(12)
+	var sl := UI.label("Side", 16, UI.MUTED, UI.body(500))
+	sl.custom_minimum_size = Vector2(90, 0)
+	sh.add_child(sl)
+	sides.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sh.add_child(sides)
+	v.add_child(sh)
+	var top_side: bool = e.side == "top"
+	var rows := [
+		["x", "Rear to front" if e.side in ["both", "left", "right", "top"] else "Left to right", -1.0, 1.0, 0.02],
+		["y", "Left to right" if top_side else "Low to high", -1.0, 1.0, 0.02],
+		["s", "Size", CarDecals.SIZE_MIN, CarDecals.SIZE_MAX, 0.02],
+		["r", "Rotation", -180.0, 180.0, 1.0],
+	]
+	for r in rows:
+		var key: String = r[0]
+		var box := UI.vbox(2)
+		var head := UI.hbox()
+		head.add_child(UI.label(r[1], 16, UI.TEXT, UI.body(600)))
+		head.add_child(UI.spacer(0, 0, true))
+		var val := UI.label("", 16, UI.TEXT, UI.display(600))
+		head.add_child(val)
+		box.add_child(head)
+		var s := HSlider.new()
+		s.min_value = r[2]
+		s.max_value = r[3]
+		s.step = r[4]
+		s.value = float(e[key])
+		s.custom_minimum_size = Vector2(0, 32)
+		var show := func(x: float):
+			match key:
+				"s":
+					val.text = "%d cm" % int(round(x * 100.0))
+				"r":
+					val.text = "%d°" % int(round(x))
+				_:
+					val.text = "%+d" % int(round(x * 100.0))
+		show.call(float(e[key]))
+		s.value_changed.connect(func(x):
+			show.call(x)
+			arr[decal_sel][key] = x
+			game.set_decals(id, arr)
+			_restick(id))
+		box.add_child(s)
+		v.add_child(box)
+	var bh := UI.hbox(10)
+	bh.add_child(UI.button("Centre", func():
+		arr[decal_sel].x = 0.0
+		arr[decal_sel].y = 0.0
+		arr[decal_sel].r = 0.0
+		game.set_decals(id, arr)
+		_restick(id)
+		_go("garage"), false, 130, 44))
+	bh.add_child(UI.spacer(0, 0, true))
+	bh.add_child(UI.button("Remove sticker", func():
+		arr.remove_at(decal_sel)
+		decal_sel = mini(decal_sel, arr.size() - 1)
+		game.set_decals(id, arr)
+		_restick(id)
+		_go("garage"), false, 190, 44))
+	v.add_child(bh)
+	v.add_child(UI.label("Stickers are free, and they stay with the car.", 14, UI.MUTED))
+
+
+func _restick(id: String) -> void:
+	if show_inst == null or not is_instance_valid(show_inst) or show_id != id:
+		return
+	CarDecals.apply(show_inst, game.decals(id))
+
+
 func _respray(id: String) -> void:
 	if show_inst == null or not is_instance_valid(show_inst) or show_id != id:
 		return
@@ -1376,6 +1593,7 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		["arb_r", "Rear anti-roll bar", 0.0, 1.0, tune.get("arb_r", game.base(id).arb_r), "Stiffer rear: more rotation, less stable.", func(x): return "%d%%" % int(x * 100)],
 		["diff", "Differential lock", 0.0, 1.0, tune.get("diff", game.base(id).lsd if game.base(id).diff == "lsd" else 0.0), "More lock: better traction, more push in slow bends.", func(x): return "%d%%" % int(x * 100)],
 		["steer", "Steering lock", 18.0, 40.0, tune.get("steer", game.base(id).steer_lock), "Maximum wheel angle.", func(x): return "%d°" % int(x)],
+		["ride", "Ride height", -0.05, 0.05, tune.get("ride", 0.0), "Lower: less body roll and, with wings, more downforce, but it can bottom out over kerbs. Higher: more travel for kerbs and bumps.", func(x): return "Stock" if absf(x) < 0.001 else "%+d mm" % int(round(x * 1000.0))],
 	]
 	if game.base(id).cl_a > 0.05 or game.upgrade_level(id, "aero") > 0:
 		rows.insert(2, ["aero", "Downforce", 0.5, 1.5, tune.get("aero", 1.0), "More grip in fast bends, less top speed.", func(x): return "%d%%" % int(x * 100)])
@@ -1398,7 +1616,9 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		val.text = r[6].call(r[4]) if key != "final" else "x%.2f" % r[4]
 		s.value_changed.connect(func(x):
 			val.text = fmt.call(x) if key != "final" else "x%.2f" % x
-			game.set_tune(id, key, x))
+			game.set_tune(id, key, x)
+			if key == "ride" and show_inst != null and is_instance_valid(show_inst) and show_id == id:
+				CarDecals.ride_visual(show_inst, x))
 		box.add_child(s)
 		var hint := UI.label(r[5], 12, UI.MUTED)
 		box.add_child(hint)
@@ -1406,6 +1626,8 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 	v.add_child(UI.button("Reset tuning", func():
 		game.save.owned[id].tune = {}
 		game.save_game()
+		if show_inst != null and is_instance_valid(show_inst) and show_id == id:
+			CarDecals.ride_visual(show_inst, 0.0)
 		_go("garage"), false, 180, 44))
 
 
