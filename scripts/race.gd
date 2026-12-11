@@ -1651,6 +1651,23 @@ func _show_results() -> void:
 	var out: Dictionary = game.finish_race(res) if not cfg.mode in ["practice", "test"] else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
 	if OS.get_environment("APEX_TIERSHOT") != "":   # test hook: show the tier banner
 		out["tier_done"] = {"title": "Club tier complete", "sub": "Amateur (class C) events are next.", "story": GameS.STORY.D.close}
+	if OS.get_environment("APEX_TITLESHOT") != "" and cfg.mode == "champ":   # test hook: end the season now
+		var tp := int(OS.get_environment("APEX_TITLESHOT"))
+		out.champ["final"] = tp
+		out.champ["place"] = tp
+	if cfg.mode == "champ" and out.get("champ", {}).has("final"):
+		# the season's last round gets its own moment before the results (update 52)
+		var card := _title_card(out)
+		results_ui = card   # holds the finish so the results aren't built twice while the card is up
+		overlay.add_child(card)
+		_pad_focus_in.call_deferred(card)
+		get_tree().create_timer(0.5).timeout.connect(func(): get_node("/root/Sfx").ui("racing", "new_record", -4.0))
+		if OS.get_environment("APEX_RESULTS") != "":   # test hook: picture the card, then move on
+			await get_tree().create_timer(3.0).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/title.png")
+			card.queue_free()
+		await card.tree_exited
 	results_ui = _results_panel(rows, out)
 	overlay.add_child(results_ui)
 	_pad_focus_in.call_deferred(results_ui)
@@ -1861,6 +1878,130 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	v.add_child(bh)
 	UI.fade_in(bg, 0.3)
 	_rise.call_deferred(p)
+	return bg
+
+
+## End of a championship (update 52): a trophy in gold, silver or bronze, the title line,
+## points and the margin, your finish in every round, and gold confetti when you take it.
+func _title_card(out: Dictionary) -> Control:
+	var place: int = int(out.champ.final)
+	var table: Array = out.champ.get("table", [])
+	var bg := ColorRect.new()
+	bg.color = Color(0.02, 0.025, 0.04, 0.9)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.theme = UI.theme()
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	var col := UI.vbox(10)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.add_child(col)
+	var e: Dictionary = game.event(cfg.event)
+	var cap := UI.caps("%s  ·  Season over" % str(e.get("name", "Championship")), 15, UI.MUTED)
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(cap)
+	# the trophy, drawn: cup, handles, stem and base, in the place's metal
+	var metal: Color = [UI.GOLD, Color("c9d1d9"), Color("cd7f4a")][place - 1] if place <= 3 else Color(1, 1, 1, 0.22)
+	var cup := Control.new()
+	cup.custom_minimum_size = Vector2(0, 150)
+	cup.draw.connect(func():
+		var c := Vector2(cup.size.x * 0.5, 8)
+		var dark := metal.darkened(0.35)
+		var bowl := PackedVector2Array()
+		for i in 21:
+			var a := PI * float(i) / 20.0
+			bowl.append(c + Vector2(-cos(a) * 52.0, 6.0 + sin(a) * 62.0))
+		cup.draw_colored_polygon(bowl, metal)
+		cup.draw_rect(Rect2(c + Vector2(-52, 0), Vector2(104, 10)), metal.lightened(0.15))
+		for sx in [-1.0, 1.0]:
+			cup.draw_arc(c + Vector2(sx * 54.0, 30.0), 18.0, PI * 0.5 - sx * PI * 0.5 - PI * 0.5, PI * 0.5 - sx * PI * 0.5 + PI * 0.5, 16, dark, 7.0)
+		cup.draw_rect(Rect2(c + Vector2(-9, 66), Vector2(18, 30)), dark)
+		cup.draw_rect(Rect2(c + Vector2(-34, 96), Vector2(68, 12)), metal)
+		cup.draw_rect(Rect2(c + Vector2(-44, 108), Vector2(88, 22)), dark)
+		var num := str(place)
+		var f := UI.display(700)
+		var w := f.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, 44).x
+		cup.draw_string(f, c + Vector2(-w * 0.5, 56), num, HORIZONTAL_ALIGNMENT_LEFT, -1, 44, dark))
+	col.add_child(cup)
+	var title: String = ["CHAMPION", "RUNNER-UP", "THIRD OVERALL"][place - 1] if place <= 3 else "SEASON P%d" % place
+	var big := UI.label(title, 76, metal if place <= 3 else UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	col.add_child(big)
+	# points, wins and the margin to the driver either side
+	var mine := {}
+	var idx := place - 1
+	if idx < table.size():
+		mine = table[idx]
+	var pts: int = int(mine.get("points", 0))
+	var fin: Array = mine.get("fin", [])
+	var wins := fin.count(1)
+	var bits := ["%d points" % pts, "%d %s" % [wins, "win" if wins == 1 else "wins"]]
+	if place == 1 and table.size() > 1:
+		var gap: int = pts - int(table[1].points)
+		bits.append("by %d %s from %s" % [gap, "point" if gap == 1 else "points", table[1].name] if gap > 0 else "on countback from %s" % table[1].name)
+	elif place > 1 and table.size() > 0:
+		var gap: int = int(table[0].points) - pts
+		bits.append("%d behind %s" % [gap, table[0].name])
+	var line := UI.label("  ·  ".join(bits), 20, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	col.add_child(line)
+	# your finish in each round, as chips
+	var chips := UI.hbox(8)
+	chips.alignment = BoxContainer.ALIGNMENT_CENTER
+	for i in fin.size():
+		var fp: int = int(fin[i])
+		var chip := PanelContainer.new()
+		var cc: Color = UI.GOLD if fp == 1 else (Color(1, 1, 1, 0.12) if fp <= 3 else Color(1, 1, 1, 0.05))
+		chip.add_theme_stylebox_override("panel", UI.sb(Color(cc, 0.22) if fp == 1 else cc, cc if fp == 1 else Color(0, 0, 0, 0), 10, 1, Vector4(12, 4, 12, 4)))
+		chip.add_child(UI.label("R%d  %s" % [i + 1, "P%d" % fp if fp < 99 else "DNF"], 15, UI.GOLD if fp == 1 else UI.TEXT, UI.body(600)))
+		chips.add_child(chip)
+	col.add_child(chips)
+	var extra := []
+	for l in out.get("lines", []):
+		if str(l[0]).begins_with("Championship P") and int(l[1]) > 0:
+			extra.append("Season bonus $%s" % GameS.fmt_money(int(l[1])))
+	if place == 1:
+		var n: int = int(game.save.stats.get("titles", 1))
+		extra.append("Your first title" if n <= 1 else "Title number %d" % n)
+	if not extra.is_empty():
+		col.add_child(UI.label("  ·  ".join(extra), 16, UI.GOLD, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER))
+	col.add_child(UI.spacer(0, 6))
+	var bh := UI.hbox()
+	bh.alignment = BoxContainer.ALIGNMENT_CENTER
+	bh.add_child(UI.button("See results", func(): bg.queue_free(), true, 240))
+	col.add_child(bh)
+	# entrance: the trophy drops in, the title grows, the rest fades up
+	cup.modulate.a = 0.0
+	big.pivot_offset = Vector2(0, 40)
+	big.scale = Vector2(0.7, 0.7)
+	big.modulate.a = 0.0
+	var tw := bg.create_tween().set_parallel(true)
+	tw.tween_property(cup, "modulate:a", 1.0, 0.4).set_delay(0.15)
+	tw.tween_property(big, "modulate:a", 1.0, 0.3).set_delay(0.45)
+	tw.tween_property(big, "scale", Vector2.ONE, 0.5).set_delay(0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	big.resized.connect(func(): big.pivot_offset = big.size * 0.5)
+	for n in [line, chips, bh]:
+		UI.fade_in(n, 0.35, 0.8)
+	if place == 1:
+		# gold and white confetti drifting down the whole screen
+		var vp := get_viewport().get_visible_rect().size
+		for k in 2:
+			var cp := CPUParticles2D.new()
+			cp.position = Vector2(vp.x * 0.5, -20)
+			cp.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+			cp.emission_rect_extents = Vector2(vp.x * 0.55, 10)
+			cp.amount = 70
+			cp.lifetime = 5.0
+			cp.preprocess = 1.5 if k == 0 else 0.0
+			cp.direction = Vector2(0, 1)
+			cp.spread = 25.0
+			cp.gravity = Vector2(0, 60)
+			cp.initial_velocity_min = 40.0
+			cp.initial_velocity_max = 110.0
+			cp.angular_velocity_min = -220.0
+			cp.angular_velocity_max = 220.0
+			cp.scale_amount_min = 4.0
+			cp.scale_amount_max = 8.0
+			cp.color = UI.GOLD if k == 0 else Color(1, 1, 1, 0.9)
+			bg.add_child(cp)
+			bg.move_child(cp, 0)
 	return bg
 
 

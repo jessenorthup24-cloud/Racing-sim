@@ -86,7 +86,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Home's "Up next" card jumps straight back into a championship in progress.
 
 **Rough edges and gaps.**
-- None major. The standings table is functional rather than celebratory when you take the title.
+- Since update 52, the last round opens a season card first: trophy, CHAMPION or your place, points, wins, margin, each round's finish, and confetti for a title.
 
 ## 7. Daily challenges
 
@@ -303,3 +303,4 @@ Second round, one update each:
 9. **Progress and feel** (update 49, live): done counts on Career tabs, a handling note per car.
 10. **The rival on track** (update 50, live): M. Varga in career fields from class C.
 11. **High quality, lighter** (update 51, live): cheaper shadows and spectators, smarter frame watch order.
+12. **Championship title moment** (update 52, live): a season card with a trophy before the results.
