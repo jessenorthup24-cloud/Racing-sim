@@ -109,7 +109,14 @@ static func add_car_fx(c, night: bool, wet: bool, quality: int) -> void:
 			_beam_mat = ShaderMaterial.new()
 			_beam_mat.shader = Shader.new()
 			_beam_mat.shader.code = BEAM
-		for side in [-1.0, 1.0]:
+		# each beam starts at its headlamp (build 18: they used to start well above the lamps)
+		var tips := []
+		if c.lamps and c.lamps.head_pts.size() == 2:
+			tips = c.lamps.head_points(c)
+		else:
+			for side in [-1.0, 1.0]:
+				tips.append(Vector3(side * d.width * 0.3, 0.65, -d.front))
+		for tip in tips:
 			var cone := MeshInstance3D.new()
 			var cm := CylinderMesh.new()
 			cm.top_radius = 0.08
@@ -124,7 +131,9 @@ static func add_car_fx(c, night: bool, wet: bool, quality: int) -> void:
 			cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			# narrow end at the lamp, opening forward and slightly down
 			cone.rotation_degrees = Vector3(90.0 - 4.0, 0, 0)
-			cone.position = Vector3(side * d.width * 0.3, 0.6, -d.front - 7.6)
+			# the narrow end (the cylinder's top) sits just ahead of the lamp
+			var up_axis: Vector3 = cone.basis.y
+			cone.position = (tip as Vector3) + Vector3(0, 0, -0.05) - up_axis * (cm.height * 0.5)
 			c.add_child(cone)
 	# spray off the tyres in the wet
 	if wet:

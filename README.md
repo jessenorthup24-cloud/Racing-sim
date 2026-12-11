@@ -104,6 +104,14 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   no shadows; the full model up close, the light one further out, none past the view distance.
   Quality sets how many (about 1,000 a lap on Low, 1,900 Medium, 2,900 High) and how far they show
   (80 / 115 / 150 m).
+- **Damage and repairs** (build 18): how hard a hit counts depends on the speed lost in it and
+  its angle (`car.gd` `severity()`). Bumps under about 9 km/h of speed change do nothing, scrapes
+  and taps do a little, and only hard hits on the nose or tail and fast wrecks do a lot. Front
+  hits hurt the engine and aero, rear hits the aero, hard hits the suspension. Barrier scrapes and
+  hits leave scraped paint on that side of the car (`car_decals.gd` `scuffs()`, one decal per
+  side from `assets/fx/scuff.png`, stronger as it builds up), shown until the car is repaired;
+  solid hits also dent the body. A repair costs at most 12% of the car's price, and light
+  damage far less.
 - **Tyres and pit stops**: Endurance events (and races of 5+ laps) wear tyres (up to 18% grip
   lost); a pit stop at the line (pit lane limit, ~4 s stop, cars pass through each other) fits
   new ones. AI pick their own stop lap.
@@ -114,7 +122,8 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 - **Lamps** (`car_lights.gd`, `data/lights/<id>.bin` from `tools/gen_lights.gd`): every car has
   headlights (brighter at night), tail lights that flare under braking, and reversing lights where
   the model has them. Lamp faces come from the car's lights material, else from lamp-coloured
-  faces at the ends of its atlas, else a fitted pair on the nose or tail. `tools/lamp_shot.gd`
+  faces at the ends of its atlas, else a fitted pair on the nose or tail. The headlight beams on
+  the road start at the head lamps (build 18; they used to float about half a metre above them). `tools/lamp_shot.gd`
   renders them at night for a visual check.
 - **Steering**: the front wheels show the steering input (Ackermann, less lock at speed), not
   only the angle the physics settles on, so they turn visibly on every car.
@@ -173,7 +182,9 @@ real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race 
 `tools/test_scroll.gd` swipes the dealer, quick race and career lists. `APEX_MENU_SHOTS=dealer,car:<id>`
 captures the showroom swap part way through. `python3 tools/career_sim.py` models a whole career (time and money per class).
 `tools/test_decals.gd` checks sticker data and that stickers land on the car models;
-`tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers;
+`tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers
+(`SCUFF=1` shows scraped paint instead); `tools/test_damage.gd` checks the damage curve and the
+repair cap;
 `tools/shot_fx.gd` renders the tyre smoke, sparks and impact flash. `tools/test_handbrake.gd`
 (with `--fixed-fps 60`) checks that the handbrake swings the tail out. `tools/test_crowd.gd` builds
 every layout at each Quality and checks the spectators stand behind the barriers. `APEX_MENU_SHOTS=layout`

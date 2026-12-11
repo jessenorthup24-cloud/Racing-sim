@@ -335,6 +335,8 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 				c.damage[k] = 0.0
 	add_child(c)
 	c.global_transform = xf
+	if is_player and c.damage_enabled:
+		_old_scuffs(c)
 	c.set_night(builder.night or builder.dusk or builder.fog)
 	c.frozen_input = true
 	c.substeps = 4 if is_player else 3
@@ -364,6 +366,9 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 			hl.light_color = Color(1.0, 0.95, 0.85)
 			hl.shadow_enabled = false
 			hl.position = Vector3(0, 0.8, -sp.dims.front + 0.2)
+			if c.lamps and c.lamps.head_pts.size() == 2:
+				var hp: Array = c.lamps.head_points(c)
+				hl.position = ((hp[0] as Vector3) + (hp[1] as Vector3)) * 0.5 + Vector3(0, 0, 0.1)
 			hl.rotation_degrees = Vector3(-6, 0, 0)
 			c.add_child(hl)
 	else:
@@ -1001,6 +1006,27 @@ func _reset_player() -> void:
 	var i: int = track.idx(state[player].idx - 3)
 	player.reset_to(track.pose(i, track.line[i]))
 	_stuck_t = 0.0
+
+
+## A car that comes to the race still damaged shows it (build 18): scuffs on the nose for engine
+## damage and down a side or the tail for body damage, the same each race until it is repaired.
+func _old_scuffs(c) -> void:
+	var d: Dictionary = c.damage
+	var r := RandomNumberGenerator.new()
+	r.seed = hash(str(c.car_id) + "scuffs")
+	var z := {}
+	if float(d.get("engine", 0.0)) > 0.03:
+		z.front = {"lvl": minf(float(d.engine) * 1.4, 1.0), "x": r.randf_range(-0.4, 0.4), "y": -0.2}
+	var body := float(d.get("body", 0.0))
+	if body > 0.03:
+		var sides := ["left", "right", "rear"]
+		var n := 1 if body < 0.35 else 2
+		for k in n:
+			var sd: String = sides.pop_at(r.randi_range(0, sides.size() - 1))
+			z[sd] = {"lvl": minf(body * 1.2, 1.0), "x": r.randf_range(-0.6, 0.6), "y": r.randf_range(-0.5, 0.1)}
+	if not z.is_empty():
+		c.scuff = z
+		c.show_scuffs(true)
 
 
 func _on_player_impact(_c, strength: float, _pos: Vector3, _other) -> void:

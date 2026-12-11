@@ -6,6 +6,7 @@ extends RigidBody3D
 const Perf = preload("res://scripts/perf.gd")
 const CarPaint = preload("res://scripts/car_paint.gd")
 const CarLights = preload("res://scripts/car_lights.gd")
+const CarDecals = preload("res://scripts/car_decals.gd")
 const AIR := 1.225
 const G := 9.81
 
@@ -64,6 +65,10 @@ var tc_active := false
 # --- damage 0..1
 var damage := {"engine": 0.0, "aero": 0.0, "susp": 0.0, "body": 0.0}
 var damage_enabled := true
+## Scrapes that show on the body (build 18): side -> {"lvl", "x", "y"} (see CarDecals.scuffs).
+var scuff := {}
+var _scuff_shown := {}
+var _scrape_acc := 0.0
 var _last_hit_time := -10.0
 var _deform_cooldown := 0.0
 var _body_mesh: MeshInstance3D
@@ -852,6 +857,11 @@ func _check_contacts(st: PhysicsDirectBodyState3D) -> void:
 					scrape_t = 0.12
 					scrape_point = cp
 					scrape_v = speed_abs
+					# grinding along a barrier wears the paint on that side (looks only)
+					_scrape_acc += 0.0015 * clampf(speed_abs / 30.0, 0.3, 1.5)
+					if _scrape_acc > 0.03:
+						add_scuff(cp, _scrape_acc)
+						_scrape_acc = 0.0
 					break
 	for i in n:
 		var imp := st.get_contact_impulse(i)
@@ -867,27 +877,73 @@ func _check_contacts(st: PhysicsDirectBodyState3D) -> void:
 		var strength := clampf((dv - 0.6) / 9.0, 0.0, 1.0)
 		impact.emit(self, strength, p, other)
 		if damage_enabled and strength > 0.02:
-			_apply_damage(p, strength, imp)
+			_apply_damage(p, severity(dv, (global_transform.basis.inverse() * imp).normalized()), strength, imp)
 
 
-func _apply_damage(world_pos: Vector3, strength: float, imp: Vector3) -> void:
+## How much a hit hurts the car (build 18): nothing for bumps and nudges, little for glancing
+## scrapes, a lot only for big changes of speed, and most when it lands on the nose or tail
+## (head-on hits and wrecks). dv: change of speed in m/s; dir: the hit's direction in car space.
+static func severity(dv: float, dir: Vector3) -> float:
+	var s := clampf((dv - 2.5) / 18.0, 0.0, 1.0)
+	s = pow(s, 1.6)
+	return s * lerpf(0.5, 1.0, absf(dir.z))
+
+
+func _apply_damage(world_pos: Vector3, sev: float, strength: float, imp: Vector3) -> void:
 	var lp := to_local(world_pos)
 	var front := lp.z < 0.0
-	damage.body = clampf(damage.body + strength * 0.35, 0.0, 1.0)
-	if front:
-		damage.engine = clampf(damage.engine + strength * 0.22, 0.0, 1.0)
-		damage.aero = clampf(damage.aero + strength * 0.18, 0.0, 1.0)
-	else:
-		damage.aero = clampf(damage.aero + strength * 0.12, 0.0, 1.0)
-	if strength > 0.25:
-		damage.susp = clampf(damage.susp + strength * 0.2, 0.0, 1.0)
-	# performance loss now
-	spec.power_kw = spec.power_kw * (1.0 - 0.06 * strength * (1.0 if front else 0.3))
-	t_peak = Perf.torque_peak(spec)
-	misalign = (0.05 * damage.susp) * (1.0 if lp.x > 0.0 else -1.0)
-	if strength > 0.05 and _deform_cooldown <= 0.0:
+	if sev > 0.0:
+		damage.body = clampf(damage.body + sev * 0.55, 0.0, 1.0)
+		if front:
+			damage.engine = clampf(damage.engine + sev * 0.45, 0.0, 1.0)
+			damage.aero = clampf(damage.aero + sev * 0.3, 0.0, 1.0)
+		else:
+			damage.aero = clampf(damage.aero + sev * 0.2, 0.0, 1.0)
+		if sev > 0.15:
+			damage.susp = clampf(damage.susp + sev * 0.35, 0.0, 1.0)
+		# performance loss now
+		spec.power_kw = spec.power_kw * (1.0 - 0.08 * sev * (1.0 if front else 0.3))
+		t_peak = Perf.torque_peak(spec)
+		misalign = (0.05 * damage.susp) * (1.0 if lp.x > 0.0 else -1.0)
+	# the look follows the hit itself: scuffed paint for a touch, dents for a real knock
+	if strength > 0.03:
+		add_scuff(world_pos, 0.08 + strength * 0.5 + sev)
+	if strength > 0.12 and _deform_cooldown <= 0.0:
 		_deform_cooldown = 0.35
-		_deform(lp, strength, (global_transform.basis.inverse() * imp).normalized())
+		_deform(lp, minf(strength * 0.7 + sev, 1.0), (global_transform.basis.inverse() * imp).normalized())
+
+
+## Scuff the paint where the car was hit or scraped (world position), by `amount` (0..1).
+func add_scuff(world_pos: Vector3, amount: float) -> void:
+	if model == null or not model.is_inside_tree():
+		return
+	var spot := CarDecals.scuff_spot(model, model.global_transform.affine_inverse() * world_pos)
+	if spot.is_empty():
+		return
+	var side: String = spot.side
+	var z: Dictionary = scuff.get(side, {"lvl": 0.0, "x": spot.x, "y": spot.y})
+	var lvl := minf(float(z.lvl) + amount, 1.0)
+	if lvl > 0.0:
+		var k := amount / lvl
+		z.x = lerpf(float(z.x), float(spot.x), k)
+		z.y = lerpf(float(z.y), float(spot.y), k)
+	z.lvl = lvl
+	scuff[side] = z
+	show_scuffs()
+
+
+## Draw the scuffs as they are now (only when one has grown enough to see).
+func show_scuffs(force := false) -> void:
+	var need := force or scuff.size() != _scuff_shown.size()
+	for k in scuff:
+		if absf(float(scuff[k].lvl) - float(_scuff_shown.get(k, -1.0))) > 0.04:
+			need = true
+	if not need:
+		return
+	_scuff_shown.clear()
+	for k in scuff:
+		_scuff_shown[k] = float(scuff[k].lvl)
+	CarDecals.scuffs(model, scuff)
 
 
 ## The body mesh as it is now (dents are never made in place, so this is a safe snapshot).

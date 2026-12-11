@@ -733,7 +733,10 @@ func repair_cost(id: String) -> int:
 	var dmg := damage_level(id)
 	if dmg <= 0.001:
 		return 0
-	return int(maxf(250.0, round(dmg * price(id) * 0.12 / 50.0) * 50.0))
+	# build 18: never more than 12% of the car's price, and light damage costs far less than that
+	var full := float(price(id)) * 0.12
+	var c := full * pow(dmg, 1.3)
+	return int(clampf(round(c / 50.0) * 50.0, minf(100.0, full), full))
 
 
 func repair(id: String) -> bool:

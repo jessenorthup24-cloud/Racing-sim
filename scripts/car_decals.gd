@@ -154,6 +154,83 @@ static func move(model: Node3D, decals: Array, i: int) -> bool:
 	return found == (2 if e.side == "both" else 1)
 
 
+## Scrapes on a damaged car (build 18): one scuff decal on each damaged side of the body (front,
+## rear, left, right), bigger and stronger the worse that side is. `zones`: side -> {"lvl": 0..1,
+## "x": along the side -1..1, "y": up -1..1}. Stickers keep their places first: the mobile renderer
+## draws up to MAX_NODES decals on a mesh, so scuffs only take the room that is left.
+static var _scuff_tex: Texture2D
+static func scuffs(model: Node3D, zones: Dictionary) -> void:
+	if model == null:
+		return
+	var root := model.get_node_or_null("Scuffs")
+	if zones.is_empty():
+		if root:
+			model.remove_child(root)
+			root.queue_free()
+		return
+	if root == null:
+		var box := body_aabb(model)
+		if box.size.length() < 0.1:
+			return
+		_tag_layers(model)
+		root = Node3D.new()
+		root.name = "Scuffs"
+		root.set_meta("box", box)
+		model.add_child(root)
+	if _scuff_tex == null:
+		_scuff_tex = load("res://assets/fx/scuff.png")
+	var box: AABB = root.get_meta("box")
+	var stickers := model.get_node_or_null("Decals")
+	var room := MAX_NODES - (stickers.get_child_count() if stickers else 0)
+	var order := zones.keys()
+	order.sort_custom(func(a, b): return float(zones[a].lvl) > float(zones[b].lvl))
+	var keep := order.slice(0, maxi(room, 0))
+	for d in root.get_children():
+		if not (String(d.name) in keep):
+			root.remove_child(d)
+			d.queue_free()
+	for side in keep:
+		var z: Dictionary = zones[side]
+		var lvl := clampf(float(z.lvl), 0.0, 1.0)
+		var d := root.get_node_or_null(String(side)) as Decal
+		if d == null:
+			d = Decal.new()
+			d.name = String(side)
+			d.texture_albedo = _scuff_tex
+			d.cull_mask = LAYER
+			d.normal_fade = 0.55
+			d.upper_fade = 0.0
+			d.lower_fade = 0.0
+			d.albedo_mix = 1.0
+			root.add_child(d)
+		var w := 0.7 + 1.6 * lvl
+		if side in ["front", "rear"]:
+			w = box.size.x * (0.45 + 0.45 * lvl)
+		var e := {"t": "", "side": String(side), "x": float(z.get("x", 0.0)), "y": float(z.get("y", 0.0)), "s": w, "r": float(z.get("r", 0.0))}
+		_place(d, box, e, String(side), {})
+		# the nose and tail slope, so their scuffs take steeper faces too
+		d.normal_fade = 0.2 if side in ["front", "rear"] else 0.55
+		d.modulate = Color(1, 1, 1, minf(0.3 + 0.7 * lvl * (1.3 if side in ["front", "rear"] else 1.0), 1.0))
+
+
+## Which side of the body a point (in the model's space) is on, and where along it, for scuffs.
+static func scuff_spot(model: Node3D, lp: Vector3) -> Dictionary:
+	var root := model.get_node_or_null("Scuffs") if model else null
+	var box: AABB = root.get_meta("box") if root else body_aabb(model)
+	var c := box.get_center()
+	var hs := box.size * 0.5
+	if hs.x < 0.05 or hs.z < 0.05:
+		return {}
+	var rx := (lp.x - c.x) / hs.x
+	var rz := (lp.z - c.z) / hs.z
+	var up := clampf((lp.y - c.y) / (hs.y * 0.7), -0.8, 0.4)
+	if absf(rz) > 0.82 and absf(rz) > absf(rx) * 0.9:
+		if rz < 0.0:
+			return {"side": "front", "x": clampf((c.x - lp.x) / (hs.x * 0.8), -0.6, 0.6), "y": up}
+		return {"side": "rear", "x": clampf((lp.x - c.x) / (hs.x * 0.8), -0.6, 0.6), "y": up}
+	return {"side": "right" if rx > 0.0 else "left", "x": clampf((c.z - lp.z) / (hs.z * 0.85), -0.8, 0.8), "y": up}
+
+
 static func _decal(box: AABB, e: Dictionary, side: String, tex: Texture2D, shp: Dictionary) -> Decal:
 	var d := Decal.new()
 	d.texture_albedo = tex

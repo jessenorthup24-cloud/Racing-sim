@@ -1,6 +1,7 @@
 extends SceneTree
 ## Renders a car with stickers from a few angles to /tmp/decals_*.png (needs a display and the
 ## Vulkan driver: decals do not draw in the Compatibility renderer).
+## SCUFF=1 shows the damage scuffs instead (build 18).
 ## CAR=<id> RIDE=<metres> godot --path . -s tools/shot_decals.gd
 
 const CarPaint = preload("res://scripts/car_paint.gd")
@@ -43,7 +44,11 @@ func _initialize() -> void:
 	CarPaint.apply(model)
 	var ride := float(OS.get_environment("RIDE")) if OS.get_environment("RIDE") != "" else 0.0
 	CarDecals.ride_visual(model, ride)
-	CarDecals.apply(model, [
+	if OS.get_environment("SCUFF") != "":
+		# build 18 scrapes: every side, from light to heavy
+		CarDecals.scuffs(model, {"front": {"lvl": 0.8, "x": 0.2, "y": -0.2}, "right": {"lvl": 1.0, "x": 0.3, "y": -0.3},
+			"left": {"lvl": 0.35, "x": -0.4, "y": -0.2}, "rear": {"lvl": 0.5, "x": -0.2, "y": 0.0}})
+	else: CarDecals.apply(model, [
 		{"t": "swoosh_00", "side": "both", "x": 0.0, "y": -0.2, "s": 1.3, "r": 0.0, "m": true},
 		{"t": "words_00", "side": "roof", "x": 0.0, "y": 0.0, "s": 0.8, "r": 0.0},
 		{"t": "iconsa_03", "side": "hood", "x": 0.0, "y": 0.0, "s": 0.7, "r": 0.0},

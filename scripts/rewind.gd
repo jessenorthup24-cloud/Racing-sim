@@ -70,7 +70,7 @@ func _snap() -> Dictionary:
 		for p in CAR_PROPS:
 			props.append(c.get(p))
 		var d := {"xf": c.global_transform, "lv": c.linear_velocity, "av": c.angular_velocity, "w": w, "p": props,
-			"dmg": c.damage.duplicate(), "hits": c.get_meta("hits", 0), "mesh": c.body_mesh_ref(),
+			"dmg": c.damage.duplicate(), "hits": c.get_meta("hits", 0), "mesh": c.body_mesh_ref(), "scuff": c.scuff.duplicate(true),
 			"race": race.state[c].duplicate()}
 		var ai = race.ais.get(c)
 		if ai:
@@ -176,6 +176,9 @@ func _apply(s: Dictionary) -> void:
 		c.damage = d.dmg.duplicate()
 		c.set_meta("hits", d.hits)
 		c.restore_body(d.mesh)
+		if d.has("scuff"):
+			c.scuff = d.scuff.duplicate(true)
+			c.show_scuffs(true)
 		race.state[c] = d.race.duplicate()
 		var ai = race.ais.get(c)
 		if ai and d.has("ai"):
