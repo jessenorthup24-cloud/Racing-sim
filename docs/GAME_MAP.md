@@ -257,7 +257,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - A frame watch every 2 seconds lowers the 3D resolution (down to 50%) or track detail when frames drop, and raises it again slowly.
 
 **Rough edges and gaps.**
-- High can't hold 30 fps on the S24 Ultra per your last note. Medium is the recommended setting.
+- High can't hold 30 fps on the S24 Ultra per your last note. Update 51 made High about 15 to 20% lighter (2k shadow map with a tighter near cascade, a few fewer spectators) and changed the frame watch to trim shadows and spectators before dropping sharpness below 85%. Waiting on a frame rate readout from the phone.
 
 ## 21. Updates (OTA card)
 
@@ -302,3 +302,4 @@ Second round, one update each:
 8. **Career story** (update 48, live): one chapter per class.
 9. **Progress and feel** (update 49, live): done counts on Career tabs, a handling note per car.
 10. **The rival on track** (update 50, live): M. Varga in career fields from class C.
+11. **High quality, lighter** (update 51, live): cheaper shadows and spectators, smarter frame watch order.

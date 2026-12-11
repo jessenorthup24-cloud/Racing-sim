@@ -712,7 +712,9 @@ func apply_settings() -> void:
 		vp.scaling_3d_scale = render_scale()
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X][quality()]
 	var q2: int = quality()
-	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q2], true)
+	# High drew a 4096 shadow map (update 51: 2048, with tighter cascades in track_builder): the
+	# shadow pass doesn't shrink with the 3D size, so on a phone it set High's floor
+	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 2048][q2], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW][q2])
 
 

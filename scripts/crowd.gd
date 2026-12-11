@@ -28,11 +28,11 @@ const FPS := 15.0
 const PALETTES := 12
 
 ## Per Quality (Low, Medium, High): metres between people in a busy stretch, and view distance.
-const SPACING := [6.0, 3.6, 3.0]
+const SPACING := [6.0, 3.6, 3.4]   # High was 3.0 (update 51: 3.4, a little fewer people for the frame rate)
 const FAR := [80.0, 115.0, 130.0]
 ## Up to this far (to the middle of a stretch) people are drawn in full; past it a version with a
 ## fifth of the triangles takes over.
-const NEAR := [16.0, 26.0, 30.0]
+const NEAR := [16.0, 26.0, 26.0]   # High drew full spectators to 30 m (update 51: 26, as Medium)
 const STRETCH := 50.0  # metres of sidewalk per draw group (build 23: 40 made over 1,100 groups on High)
 const TYPES_PER_STRETCH := 3
 

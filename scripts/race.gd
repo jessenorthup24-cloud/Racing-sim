@@ -1435,7 +1435,19 @@ func _dyn_res(delta: float) -> void:
 		if _dyn_calm > 0.0:
 			return
 		var gpu_bound := gpu_ms > budget * 0.8 or (cpu_ms < budget * 0.75)
-		if gpu_bound and s > lo + 0.01:
+		# update 51: the 3D size first drops only to 85% of its top; then the track draws less
+		# (spectators, prop shadows, shadow reach), which costs the same at any size, and only
+		# then does the size go on down. High kept its sharpness and still fell short before,
+		# because the shadow pass didn't get any cheaper as the picture shrank.
+		var mid := maxf(lo, top * 0.85)
+		if gpu_bound and s > mid + 0.01:
+			vp.scaling_3d_scale = maxf(mid, s - 0.1)
+			_dyn_scale_changed = true
+			_dyn_calm = 3.0
+		elif det < 2 and builder:
+			builder.set_detail(det + 1)
+			_dyn_calm = 3.0
+		elif gpu_bound and s > lo + 0.01:
 			vp.scaling_3d_scale = maxf(lo, s - 0.1)
 			_dyn_scale_changed = true
 			_dyn_calm = 3.0
@@ -1449,7 +1461,14 @@ func _dyn_res(delta: float) -> void:
 		# step back up after 3 calm windows (6 s); the drawing detail first, then the size
 		if _dyn_good >= 3 and _dyn_calm <= 0.0:
 			_dyn_good = 0
-			if det > 0 and builder:
+			var mid_u := maxf(lo, top * 0.85)
+			# back up in the reverse order: glow, the lower sizes, the track detail, the top size
+			if det >= 3 and builder:
+				builder.set_detail(det - 1)
+			elif s < mid_u - 0.01:
+				vp.scaling_3d_scale = minf(mid_u, s + 0.05)
+				_dyn_scale_changed = true
+			elif det > 0 and builder:
 				builder.set_detail(det - 1)
 			elif s < top - 0.01:
 				vp.scaling_3d_scale = minf(top, s + 0.05)

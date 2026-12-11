@@ -259,10 +259,12 @@ func _environment() -> void:
 	sun.shadow_enabled = quality >= 1
 	# high: two sharp cascades out to 120 m on a 4k map (build 23: four cascades drew every
 	# shadow caster four times, too much for a phone); medium: two cascades, 90 m on a 2k map
+	# update 51: High shares Medium's 2k map, with the near cascade pulled in to 17 m so shadows
+	# around the cars stay as sharp as before, and the far one out to 110 m
 	if quality >= 2:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		sun.directional_shadow_max_distance = 120.0
-		sun.directional_shadow_split_1 = 0.2
+		sun.directional_shadow_max_distance = 110.0
+		sun.directional_shadow_split_1 = 0.155
 		sun.directional_shadow_blend_splits = true
 	else:
 		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
