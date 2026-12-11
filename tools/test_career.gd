@@ -178,9 +178,21 @@ func _run() -> void:
 	check("club sprint runs at the circuit's own time, dry", (func():
 		g.start_event(g.event("D_sprint"))
 		return g.pending.time == V.NATIVE[str(g.pending.track).trim_suffix("_r")] and g.pending.weather == "dry" and g.pending.variant == g.pending.track).call())
+	check("a D car cannot start a class R event", (func():
+		g.pending = {}
+		g.start_event(g.event("R_night"))
+		return g.pending.is_empty() and not g.class_ok(g.current(), "R") and not g.class_ok(g.current(), "S")).call())
+	var d_car: String = g.current()
+	var r_car: String = g.cars.filter(func(x): return int(x.pi) >= 800)[0].id
+	g.give_car(r_car)
+	g.set_current(r_car)
+	check("class limits are both ends", g.class_ok(r_car, "R") and not g.class_ok(r_car, "S") and not g.class_ok(r_car, "D") and g.cars_in_class("R") == [r_car])
 	check("legends night race is night in the rain", (func():
 		g.start_event(g.event("R_night"))
 		return g.pending.time == "night" and g.pending.weather == "wet" and g.pending.variant.ends_with("@night-wet")).call(), g.pending.get("variant"))
+	check("class R rivals are all class R", g.pending.field.all(func(f): return int(g.base(f.id).pi) >= 800), g.pending.field.map(func(f): return int(g.base(f.id).pi)))
+	g.set_current(d_car)
+	g.sell(r_car)
 	var conds_ok := true
 	for ev in g.events():
 		if ev.conds.size() != ev.tracks.size() or not V.valid(g.event_variant(ev, ev.tracks.size() - 1)) or (ev.type == "tt" and g.event_weather(ev) != "dry"):
@@ -213,10 +225,19 @@ func _run() -> void:
 		if ev.type == "race" and not ev.get("tyres", false) and not g.variant_unlocked(g.event_variant(ev)):
 			shut_ev = ev
 			break
+	var keep_car: String = g.current()
+	var ec: Dictionary = preload("res://scripts/perf.gd").CLASSES[preload("res://scripts/perf.gd").class_index(shut_ev.cls)]
+	var fit_car: String = g.cars.filter(func(x): return int(x.pi) >= int(ec.min) and int(x.pi) <= int(ec.max))[0].id
+	if not g.owned(fit_car):
+		g.give_car(fit_car)
+	g.set_current(fit_car)
 	g.start_event(shut_ev)
 	var av: String = g.pending.variant
 	out = _finish(2)
 	check("a career podium opens its variant in quick race", g.variant_unlocked(av) and out.notes.any(func(n): return str(n).begins_with("Unlocked on")), [av, out.notes])
+	g.set_current(keep_car)
+	if fit_car != keep_car:
+		g.sell(fit_car)
 	g.save.variants.append("nowhere@day-dry")
 	g.save.variants.append("corniche")
 	g._sanitize()

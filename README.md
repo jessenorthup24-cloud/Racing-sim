@@ -9,7 +9,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   `data/merged.json`, and owned ones become their twin with paint and upgrades), each with its own
   physical spec: mass, power and torque curve, gearbox, drivetrain (FWD/RWD/AWD), differential,
   weight distribution, CoG height, tyre grip and stiffness, brakes and bias, spring rates, anti-roll
-  bars and aero. Rated with a PI number into classes D, C, B, A, S, R.
+  bars and aero. Rated with a PI number into classes D, C, B, A, S, R. A class's career events take only cars rated in that class (its PI range, both ends), and the rivals are drawn from it too (build 22).
 - **6 street circuits** traced from real layouts (Monaco, Marina Bay, Baku, Las Vegas, Jeddah,
   Albert Park; data: bacinger/f1-circuits, MIT), each also run in reverse = 12 layouts, built at
   runtime with walls, catch fencing, city blocks, trees, lamps, grandstands, a start gantry with

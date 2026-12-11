@@ -1184,6 +1184,12 @@ func _fps_log(delta: float) -> void:
 			RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+		var vr := get_viewport().get_viewport_rid()
+		var parts := []
+		for ty in [["vis", RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE], ["shadow", RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW]]:
+			parts.append("%s obj %d draws %d prims %d" % [ty[0], RenderingServer.viewport_get_render_info(vr, ty[1], RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME),
+				RenderingServer.viewport_get_render_info(vr, ty[1], RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME), RenderingServer.viewport_get_render_info(vr, ty[1], RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)])
+		print("FPSPASS " + "  |  ".join(parts))
 		_fps_t = 0.0
 		_fps_acc = 0.0
 		_fps_n = 0

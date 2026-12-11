@@ -836,6 +836,13 @@ func _page_home() -> void:
 	v.add_child(UI.label("%d races      %d wins      %d podiums      $%s earned" % [st.races, st.wins, st.podiums, GameS.fmt_money(int(st.earned))], 13, UI.MUTED))
 
 
+## "eligible", "too fast for this class" or "too slow for this class".
+func _fit_word(id: String, cls_id: String) -> String:
+	if game.class_ok(id, cls_id):
+		return "eligible"
+	return "too fast for this class" if game.pi(id) > int(Perf.CLASSES[Perf.class_index(cls_id)].max) else "too slow for this class"
+
+
 func _type_name(t: String) -> String:
 	var names := {"hatch": "Hatchback", "hatch_tiny": "City car", "sedan": "Saloon", "sedan_classic": "Classic saloon", "suv": "SUV", "truck": "Pickup",
 		"truck_classic": "Classic pickup", "ev_truck": "Electric pickup", "ev": "Electric", "jdm_classic": "Classic coupe", "jdm": "Sports coupe",
@@ -886,7 +893,7 @@ func _page_career() -> void:
 	var info := UI.hbox(10)
 	info.add_child(UI.label("Your car:", 14, UI.MUTED))
 	info.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
-	info.add_child(UI.label("eligible" if ok else "too fast for this class", 14, UI.GOOD if ok else UI.BAD, UI.body(600)))
+	info.add_child(UI.label(_fit_word(cur, career_cls), 14, UI.GOOD if ok else UI.BAD, UI.body(600)))
 	v.add_child(info)
 	var grid := GridContainer.new()
 	grid.columns = 2
@@ -949,7 +956,8 @@ func _event_card(e: Dictionary) -> Control:
 
 func _event_modal(e: Dictionary) -> void:
 	var v := _modal(560)
-	v.add_child(UI.caps("%s class, up to PI %d" % [e.cls, Perf.CLASSES[Perf.class_index(e.cls)].max], 13))
+	var ec: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
+	v.add_child(UI.caps("%s class only, PI %d to %d" % [e.cls, int(ec.min), int(ec.max)], 13))
 	v.add_child(UI.heading(e.name, 40))
 	var l := UI.label(game.event_desc(e), 16, UI.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -983,8 +991,24 @@ func _event_modal(e: Dictionary) -> void:
 	row.add_child(UI.money(int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if first else 1.0)), 24, UI.GOLD))
 	row.add_child(UI.label("on %s" % GameS.DIFFS[int(game.setting("difficulty"))].name, 14, UI.MUTED))
 	v.add_child(row)
+	var fits: Array = game.cars_in_class(e.cls)
 	if not ok:
-		v.add_child(UI.label("Your %s is PI %d, over this class's limit. Pick a slower car in the garage." % [game.base(cur).name, game.pi(cur)], 15, UI.BAD))
+		var why := "over" if game.pi(cur) > int(ec.max) else "under"
+		var lb := UI.label("Your %s is %s %d, %s this class. Only %s class cars can enter." % [game.base(cur).name, game.cls(cur).id, game.pi(cur), why, e.cls], 15, UI.BAD)
+		lb.autowrap_mode = TextServer.AUTOWRAP_WORD
+		v.add_child(lb)
+		if not fits.is_empty():
+			v.add_child(UI.label("Switch to one of yours that fits:", 14, UI.MUTED))
+			var strip := UI.hbox(8)
+			for fid in fits.slice(0, 4):
+				var id: String = fid
+				var fb := UI.button("%s  %s %d" % [game.base(id).name.trim_prefix(game.base(id).make + " "), game.cls(id).id, game.pi(id)], func():
+					game.set_current(id)
+					_close_modal()
+					_go("career")
+					_event_modal(e), false, 0, 44)
+				strip.add_child(fb)
+			v.add_child(strip)
 	elif dmg > 0.3:
 		v.add_child(UI.label("Your car is %d%% damaged. Repair it in the garage for full performance." % int(dmg * 100), 15, UI.BAD))
 	var bh := UI.hbox(10)
@@ -994,9 +1018,12 @@ func _event_modal(e: Dictionary) -> void:
 		var label: String = "Continue championship" if e.type == "champ" and game.save.champ.has(e.id) else "Start"
 		bh.add_child(UI.button(label, func(): game.start_event(e), true, 220))
 	else:
-		bh.add_child(UI.button("Garage", func():
+		var cls_id: String = e.cls
+		bh.add_child(UI.button("Find one in the dealer", func():
 			_close_modal()
-			_go("garage"), true, 180))
+			dealer_cls = cls_id
+			dealer_sel = ""
+			_go("dealer"), fits.is_empty(), 0))
 	v.add_child(bh)
 
 

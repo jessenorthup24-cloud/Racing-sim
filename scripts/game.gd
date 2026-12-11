@@ -798,13 +798,14 @@ func opponents(player_id: String, n: int, skill: float, seed_v: int, cls_id: Str
 	for car in cars:
 		if car.id == player_id:
 			continue
-		if car.pi >= c.min - 40 and car.pi <= c.max and absi(int(car.pi) - p_pi) < 110:
+		# rivals are in the event's class, like the player has to be
+		if car.pi >= c.min and car.pi <= c.max and absi(int(car.pi) - p_pi) < 110:
 			pool.append(car)
 	var same := pool.filter(func(x): return family(x.type) == fam)
 	if same.size() >= n:
 		pool = same
 	elif pool.size() < n:
-		pool = cars.filter(func(x): return x.id != player_id and x.pi >= c.min - 80 and x.pi <= c.max + 40)
+		pool = cars.filter(func(x): return x.id != player_id and x.pi >= c.min and x.pi <= c.max)
 	pool.shuffle()
 	var names := DRIVERS.duplicate()
 	for i in names.size():
@@ -919,13 +920,29 @@ func career_state(eid: String) -> Dictionary:
 	return save.career.get(eid, {})
 
 
+## A class's events take only cars rated in that class: PI from its minimum to its maximum.
 func class_ok(car_id: String, cls_id: String) -> bool:
-	return pi(car_id) <= Perf.CLASSES[Perf.class_index(cls_id)].max
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(cls_id)]
+	var p := pi(car_id)
+	return p >= int(c.min) and p <= int(c.max)
+
+
+## Owned cars that fit a class, best PI first (for switching straight from an event).
+func cars_in_class(cls_id: String) -> Array:
+	var out := []
+	for id in save.owned:
+		if class_ok(id, cls_id):
+			out.append(id)
+	out.sort_custom(func(a, b): return pi(a) > pi(b))
+	return out
 
 
 func start_event(e: Dictionary) -> void:
-	return_page = "career"
 	var car := current()
+	if not class_ok(car, e.cls):
+		push_warning("start_event: %s (PI %d) is not class %s" % [car, pi(car), e.cls])
+		return
+	return_page = "career"
 	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
 	var round_i := 0
 	if e.type == "champ":
