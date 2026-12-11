@@ -86,6 +86,15 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   the road's grain is read only near the camera and its rain layers only in the wet. In a race
   the 3D resolution drops (to 55% at most) when the GPU cannot keep the frame rate and comes back
   when it can. Settings > Show frame rate puts FPS, GPU time and the resolution on screen.
+- **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
+  sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
+  series of six rounds each, one per type; each round takes a car of that type within one class,
+  stepping up through the classes the type covers, against rivals of the same type upgraded into
+  that class. A podium opens the next round, and a podium in all six pays a one-time bonus. The
+  dealer takes the whole screen with the car in the middle, filters by type and class, sorts by
+  price, PI or name, and the cars sit on a strip along the bottom that swipes sideways. Inspect
+  (Home, Garage, Dealer) hides the menus: drag to turn round the car, pinch, the wheel or the
+  triggers to zoom.
 - **Steadier frame rate** (build 23): High draws two shadow cascades instead of four, 2x MSAA,
   fewer and nearer spectators in bigger draw groups, and lighter rain. The 3D is drawn at no more
   than 720 / 900 / 1080 rows for Low / Medium / High, whatever the phone's screen. Rivals' driving
@@ -217,7 +226,7 @@ or `APEX_RESULTS=1` (with a display) to render the real results screen to /tmp/r
 `tools/test_career.gd` checks every event type's payout and bookkeeping, `tools/ui_crawl.gd` presses
 every control on every menu page, `tools/test_champ_ui.gd` (with `APEX_UI_TEST=1`) retires from a
 real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race controls.
-`tools/test_scroll.gd` swipes the dealer, quick race and career lists. `APEX_MENU_SHOTS=dealer,car:<id>`
+`tools/test_scroll.gd` swipes the dealer strip sideways and the quick race and career lists up, and checks the dealer filters and Inspect. `tools/test_series.gd` checks the series rules. `APEX_MENU_SHOTS=dealer,car:<id>`
 captures the showroom swap part way through. `python3 tools/career_sim.py` models a whole career (time and money per class).
 `tools/test_decals.gd` checks sticker data and that stickers land on the car models;
 `tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers

@@ -50,6 +50,38 @@ const CAREER_CONDS := {
 		[["night", "wet"], ["dusk", "fog"], ["night", "dry"], ["day", "wet"]],
 	],
 }
+## Body types (build 22): every car belongs to one, shown in the dealer and used by the Series.
+## [id, name, the car data types in it]
+const BODIES := [
+	["hatch", "Hatchback", ["hatch", "hatch_tiny"]],
+	["sedan", "Sedan", ["sedan", "sedan_classic", "ev"]],
+	["suv", "SUV", ["suv"]],
+	["pickup", "Pickup truck", ["truck", "truck_classic", "ev_truck", "trophy_truck"]],
+	["coupe", "Coupe", ["sports", "sports_classic", "jdm", "jdm_classic", "track_toy"]],
+	["muscle", "Muscle", ["muscle", "muscle_classic", "hotrod"]],
+	["gt", "GT", ["gt", "gt_classic", "gt3", "gt1"]],
+	["super", "Supercar", ["super", "super_classic"]],
+	["exotic", "Exotic", ["hyper"]],
+	["touring", "Touring car", ["touring", "stock"]],
+	["proto", "Prototype", ["proto"]],
+]
+## Series (build 22): six races for one body type, each race for one class. The classes step up
+## through the ones that body type covers (with upgrades), so every race has a real field.
+const SERIES := [
+	{"id": "hatch", "body": "hatch", "name": "Hatchback Series", "classes": ["D", "D", "C", "C", "B", "B"]},
+	{"id": "sedan", "body": "sedan", "name": "Sedan Series", "classes": ["D", "D", "C", "C", "B", "B"]},
+	{"id": "pickup", "body": "pickup", "name": "Pickup Truck Series", "classes": ["D", "D", "C", "C", "B", "B"]},
+	{"id": "suv", "body": "suv", "name": "SUV Series", "classes": ["D", "D", "C", "C", "B", "B"]},
+	{"id": "muscle", "body": "muscle", "name": "Muscle Series", "classes": ["D", "C", "C", "B", "B", "A"]},
+	{"id": "coupe", "body": "coupe", "name": "Coupe Series", "classes": ["D", "C", "B", "A", "A", "S"]},
+	{"id": "touring", "body": "touring", "name": "Touring Car Series", "classes": ["B", "B", "A", "A", "S", "S"]},
+	{"id": "super", "body": "super", "name": "Supercar Series", "classes": ["B", "B", "A", "A", "S", "S"]},
+	{"id": "gt", "body": "gt", "name": "GT Series", "classes": ["C", "B", "S", "S", "R", "R"]},
+	{"id": "exotic", "body": "exotic", "name": "Exotic Series", "classes": ["A", "A", "S", "S", "R", "R"]},
+	{"id": "proto", "body": "proto", "name": "Prototype Series", "classes": ["R", "R", "R", "R", "R", "R"]},
+]
+## Conditions for the six rounds of a series: [time, weather], "" for the circuit's own time.
+const SERIES_CONDS := [["", "dry"], ["dusk", "dry"], ["", "dry"], ["night", "dry"], ["day", "wet"], ["night", "dry"]]
 const RIVALS := {"D": "T. Brennan", "C": "K. Tanaka", "B": "G. Marchetti", "A": "S. Lindqvist", "S": "L. Fontaine", "R": "M. Varga"}
 
 var cars: Array = []
@@ -60,6 +92,9 @@ var pending := {}
 var last_result := {}
 var _pi_cache := {}
 var _events: Array = []
+var _series_events: Array = []
+var _pi_max := {}
+var _body_of := {}
 
 
 ## The car id to use for an id that may name a look-alike that was folded into its twin.
@@ -84,8 +119,12 @@ func _ready() -> void:
 			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s%s.json" % [t, suffix]))
 			tracks[t + suffix] = {"id": t + suffix, "name": d.name, "city": d.city, "inspired": d.inspired, "theme": d.theme,
 				"length": d.length, "laps": d.laps, "reverse": d.get("reverse", false), "night": d.theme in ["marina", "neon"]}
+	for b in BODIES:
+		for t in b[2]:
+			_body_of[t] = b[0]
 	load_game()
 	_build_events()
+	_build_series()
 	# the soundtrack player lives beside the other services; made here so it can arrive over the air
 	if get_tree().root.get_node_or_null("Music") == null:
 		music = load("res://scripts/music.gd").new()
@@ -98,7 +137,7 @@ func _ready() -> void:
 func default_save() -> Dictionary:
 	return {
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
-		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []},
+		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [],
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {},
 		"settings": {
@@ -842,6 +881,195 @@ func opponents(player_id: String, n: int, skill: float, seed_v: int, cls_id: Str
 	return out
 
 
+# ------------------------------------------------------------------ body types and series
+## A car's body type id ("coupe", "pickup", ...).
+func body(id: String) -> String:
+	return _body_of.get(str(base(id).get("type", "")), "coupe")
+
+
+func body_name(b: String) -> String:
+	for row in BODIES:
+		if row[0] == b:
+			return row[1]
+	return b
+
+
+## The highest PI a car reaches with every upgrade fitted (worked out once, then kept).
+func pi_max(id: String) -> int:
+	if not _pi_max.has(id):
+		var full := {}
+		for k in Perf.UPGRADES:
+			full[k] = 3
+		_pi_max[id] = Perf.pi(Perf.build(base(id), full, {}))
+	return _pi_max[id]
+
+
+## True when the car can be made to fit this class: it starts at or under the limit and
+## upgrades can take it into the class.
+func can_reach(id: String, cls_id: String) -> bool:
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(cls_id)]
+	return int(base(id).pi) <= c.max and pi_max(id) >= c.min
+
+
+func _build_series() -> void:
+	_series_events.clear()
+	for si in SERIES.size():
+		var sr: Dictionary = SERIES[si]
+		for k in 6:
+			var c: String = sr.classes[k]
+			var ti := (si + k) % TRACK_IDS.size()
+			var track_id: String = TRACK_IDS[ti] + ("_r" if (si + k) % 3 == 2 else "")
+			var row: Array = SERIES_CONDS[k]
+			var tm: String = row[0] if row[0] != "" else Variants.NATIVE[TRACK_IDS[ti]]
+			_series_events.append({"id": "series_%s_%d" % [sr.id, k + 1], "cls": c, "type": "race", "series": sr.id, "body": sr.body,
+				"round_i": k, "name": "%s, round %d" % [sr.name, k + 1], "tracks": [track_id], "laps": 2 if c in ["D", "C"] else 3,
+				"field": 8, "reward": int(CLASS_PAY[c] * 1.15), "conds": [[tm, row[1]]]})
+
+
+func series_def(sid: String) -> Dictionary:
+	for sr in SERIES:
+		if sr.id == sid:
+			return sr
+	return {}
+
+
+func series_events(sid: String) -> Array:
+	return _series_events.filter(func(e): return e.series == sid)
+
+
+## A round is open once the round before it has a podium.
+func series_open(e: Dictionary) -> bool:
+	if int(e.round_i) == 0:
+		return true
+	return int(career_state("series_%s_%d" % [e.series, int(e.round_i)]).get("best", 99)) <= 3
+
+
+## Rounds of a series finished on the podium.
+func series_progress(sid: String) -> int:
+	var n := 0
+	for e in series_events(sid):
+		if int(career_state(e.id).get("best", 99)) <= 3:
+			n += 1
+	return n
+
+
+func series_bonus(sid: String) -> int:
+	var sr := series_def(sid)
+	return int(CLASS_PAY[sr.classes[5]] * 2.5) if not sr.is_empty() else 0
+
+
+func series_eligible(car_id: String, e: Dictionary) -> bool:
+	return car_id != "" and body(car_id) == e.body and class_ok(car_id, e.cls)
+
+
+## The player's cars that may enter this round, best fit (highest PI under the limit) first.
+func series_cars_owned(e: Dictionary) -> Array:
+	var out: Array = save.owned.keys().filter(func(id): return series_eligible(id, e))
+	out.sort_custom(func(a, b): return pi(a) > pi(b))
+	return out
+
+
+## Upgrade levels that bring a car up toward target PI without going over (opponents in the
+## Series run upgraded cars of the same body so every class has a full field).
+## Parts for a rival's car that bring its PI close to `target` without passing `hi`, and at
+## least to `lo` when the parts allow it (one level at a time, categories in a shuffled order).
+func fit_upgrades(id: String, target: int, rng: RandomNumberGenerator, lo := 0, hi := 999) -> Dictionary:
+	var b: Dictionary = base(id)
+	var up := {}
+	if int(b.pi) >= target:
+		return up
+	var cats: Array = ["tires", "engine", "weight", "suspension", "brakes", "gearbox", "aero"]
+	for i in range(cats.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var t = cats[i]
+		cats[i] = cats[j]
+		cats[j] = t
+	var cap := mini(target, hi)
+	for lv in range(1, 4):
+		for cat in cats:
+			if int(up.get(cat, 0)) != lv - 1:
+				continue
+			up[cat] = lv
+			if Perf.pi(Perf.build(b, up, {})) > cap:
+				if lv == 1:
+					up.erase(cat)
+				else:
+					up[cat] = lv - 1
+	# still under the class: any further step that stays inside it
+	var p := Perf.pi(Perf.build(b, up, {}))
+	var guard := 0
+	while p < lo and guard < 21:
+		guard += 1
+		var moved := false
+		for cat in cats:
+			var cur := int(up.get(cat, 0))
+			if cur >= 3:
+				continue
+			up[cat] = cur + 1
+			var np := Perf.pi(Perf.build(b, up, {}))
+			if np <= hi:
+				p = np
+				moved = true
+				break
+			if cur == 0:
+				up.erase(cat)
+			else:
+				up[cat] = cur
+		if not moved:
+			break
+	return up
+
+
+func series_field(e: Dictionary, car_id: String, skill: float, seed_v: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
+	var pool: Array = cars.filter(func(x): return x.id != car_id and body(x.id) == e.body and can_reach(x.id, e.cls))
+	if pool.is_empty():
+		return opponents(car_id, e.field, skill, seed_v, e.cls)
+	pool.shuffle()
+	var p_pi := clampi(pi(car_id), c.min, c.max)
+	var names := DRIVERS.duplicate()
+	for i in names.size():
+		var j := rng.randi() % names.size()
+		var t = names[i]
+		names[i] = names[j]
+		names[j] = t
+	var out := []
+	var k := 0
+	var tries := 0
+	while out.size() < int(e.field) and tries < pool.size() * 3:
+		var car: Dictionary = pool[k % pool.size()]
+		k += 1
+		tries += 1
+		var target := clampi(p_pi + rng.randi_range(-35, 25), int(c.min), int(c.max))
+		var up := fit_upgrades(car.id, target, rng, int(c.min), int(c.max))
+		var rp := Perf.pi(Perf.build(base(car.id), up, {}))
+		# rivals are in the class too, like the player
+		if rp < int(c.min) or rp > int(c.max):
+			continue
+		var sk := clampf(skill + rng.randf_range(-0.045, 0.03), 0.75, 1.0)
+		out.append({"id": car.id, "skill": sk, "aggression": rng.randf_range(0.4, 0.95), "name": names[out.size() % names.size()], "up": up, "pi": rp})
+	if out.is_empty():
+		return opponents(car_id, e.field, skill, seed_v, e.cls)
+	return out
+
+
+func start_series(e: Dictionary) -> void:
+	var car := current()
+	if not series_eligible(car, e) or not series_open(e):
+		push_warning("start_series: %s is not a class %s %s, or the round is shut" % [car, e.cls, e.body])
+		return
+	return_page = "series"
+	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
+	var field := series_field(e, car, diff.skill, hash(e.id) + Time.get_ticks_msec())
+	pending = {"mode": "race", "event": e.id, "series": e.series, "track": e.tracks[0], "laps": e.laps, "car": car, "field": field,
+		"grid": "mid", "reward": e.reward, "cls": e.cls, "goal": 0, "round": 0,
+		"weather": event_weather(e), "time": event_time(e), "tyres": false}
+	_set_variant()
+	_go_race()
+
+
 # ------------------------------------------------------------------ career
 func events() -> Array:
 	return _events
@@ -849,6 +1077,9 @@ func events() -> Array:
 
 func event(id: String) -> Dictionary:
 	for e in _events:
+		if e.id == id:
+			return e
+	for e in _series_events:
 		if e.id == id:
 			return e
 	return {}
@@ -1203,6 +1434,18 @@ func finish_race(r: Dictionary) -> Dictionary:
 		if pos >= 1:
 			best = mini(best, pos)
 		save.career[p.event] = {"done": st.get("done", false) or success, "best": best, "medal": maxi(int(st.get("medal", 0)), int(r.get("medal", 0)))}
+		# series: a podium opens the next round; all six on the podium pays the series bonus
+		if p.has("series"):
+			var ev := event(p.event)
+			var was_best: int = st.get("best", 99)
+			if pos >= 1 and pos <= 3 and was_best > 3 and not ev.is_empty() and int(ev.round_i) < 5:
+				notes.append("Round %d is open" % (int(ev.round_i) + 2))
+			var sid: String = p.series
+			if series_progress(sid) >= 6 and not sid in save.series_done:
+				save.series_done.append(sid)
+				var sb := int(series_bonus(sid) * mult)
+				earned += sb
+				notes.append("%s complete: bonus $%s" % [series_def(sid).get("name", "Series"), fmt_money(sb)])
 	# championship bookkeeping
 	var champ_info := {}
 	if p.mode == "champ":

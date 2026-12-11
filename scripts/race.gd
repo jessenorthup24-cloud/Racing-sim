@@ -101,7 +101,8 @@ func _ready() -> void:
 		cfg.mode = e.call("APEX_MODE", "quick")
 		cfg.weather = e.call("APEX_WEATHER", "dry")
 		var nf := int(e.call("APEX_FIELD", "7"))
-		cfg.field = game.opponents(cfg.car, nf, 0.92, 5)
+		if OS.get_environment("APEX_KEEP_FIELD") == "":
+			cfg.field = game.opponents(cfg.car, nf, 0.92, 5)
 		if not game.owned(cfg.car):
 			game.save.owned[cfg.car] = {"upgrades": {}, "tune": {}, "damage": {}}
 		cfg.reward = 4000
@@ -293,7 +294,7 @@ func _spawn() -> void:
 	# faster AI to the front; the player slots in by the grid rule
 	var order := []
 	for f in field:
-		order.append([float(game.base(f.id).pi) * f.skill, f])
+		order.append([float(f.get("pi", game.base(f.id).pi)) * f.skill, f])
 	order.sort_custom(func(a, b): return a[0] > b[0])
 	var slot_player := 0
 	match cfg.grid:
@@ -313,12 +314,12 @@ func _spawn() -> void:
 		else:
 			var f: Dictionary = order[ai_i][1]
 			ai_i += 1
-			c = _make_car(f.id, false, f.name, f.skill, f.aggression, track.grid_pose(k))
+			c = _make_car(f.id, false, f.name, f.skill, f.aggression, track.grid_pose(k), f.get("up", {}))
 		slot += 1
 
 
-func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: float, xf: Transform3D):
-	var sp: Dictionary = game.spec(id) if is_player else Perf.build(game.base(id))
+func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: float, xf: Transform3D, up: Dictionary = {}):
+	var sp: Dictionary = game.spec(id) if is_player else Perf.build(game.base(id), up)
 	if wet:
 		sp.tire_mu = float(sp.tire_mu) * WET_GRIP
 	var c := CarScript.new()

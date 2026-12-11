@@ -29,6 +29,19 @@ var garage_tab := "upgrades"
 var _refresh := false
 var _page_sc: ScrollContainer
 var dealer_sel := ""
+var series_sel := ""       # the series open on the Series page ("" lists them all)
+var dealer_body := "all"   # dealer filter by body type ("all" or a GameS.BODIES id)
+var dealer_sort := 0       # 0 price low-high, 1 price high-low, 2 PI, 3 name
+var _dealer_from := "home" # the page the dealer was opened from (its Back button)
+var left_shade: TextureRect
+var _full := false         # the dealer's full-screen layout is up
+var _cam_center := 0.0     # 0: car to the right of the panels; 1: car in the middle
+var _inspect := false      # Inspect: the menus hidden, drag to turn round the car, pinch to zoom
+var _orb_yaw := 0.0
+var _orb_pitch := 0.24
+var _orb_dist := 12.0
+var _touches := {}
+var _insp_layer: CanvasLayer
 var q_track := "riviera"
 var q_var := "riviera"   # the chosen track variant on q_track
 var q_laps := 3
@@ -80,6 +93,8 @@ func _ready() -> void:
 		var pd: Dictionary = game.pending
 		if game.return_page == "career" and pd.has("cls"):
 			career_cls = str(pd.cls)
+		elif game.return_page == "series" and pd.has("series"):
+			series_sel = str(pd.series)
 		elif game.return_page == "quick" and pd.has("track"):
 			q_track = str(pd.track).trim_suffix("_r")
 			q_var = str(pd.get("variant", pd.track))
@@ -318,10 +333,20 @@ func _frame_cam(length: float, instant := false) -> void:
 
 func _place_cam() -> void:
 	var d := 6.4 + _cam_len * 1.75
+	if _inspect:
+		# orbit round the car's middle
+		var tgt := Vector3(0, 0.55, 0)
+		cam.position = tgt + Vector3(sin(_orb_yaw) * cos(_orb_pitch), sin(_orb_pitch), cos(_orb_yaw) * cos(_orb_pitch)) * _orb_dist
+		cam.look_at(tgt, Vector3.UP)
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0
+		return
 	cam.position = Vector3(-d * 0.62, d * 0.25, d * 0.78)
 	cam.look_at(Vector3(0, 0.5, 0), Vector3.UP)
-	# push the car toward the right of the screen, the panels live on the left
-	cam.h_offset = -(_cam_len * 0.62 + 1.6)
+	# push the car toward the right of the screen, the panels live on the left; the dealer
+	# puts it in the middle, a little up from the car strip along the bottom
+	cam.h_offset = -(_cam_len * 0.62 + 1.6) * (1.0 - _cam_center)
+	cam.v_offset = -0.035 * d * _cam_center
 
 
 func show_car(id: String) -> void:
@@ -374,6 +399,9 @@ func _fix_mats(n: Node) -> void:
 
 
 func _process(delta: float) -> void:
+	if _inspect:
+		_inspect_pad(delta)
+		return
 	# slow turntable; a swipe across the showroom spins it and it eases back to the slow turn
 	var rs := 0.0
 	for j in Input.get_connected_joypads():
@@ -388,6 +416,9 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _inspect:
+		_inspect_input(event)
+		return
 	# controller: B goes back, the shoulder buttons step through the pages
 	if _titled:
 		if (event is InputEventJoypadButton or event is InputEventKey) and event.pressed and _title_start.is_valid():
@@ -398,13 +429,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		if modal:
 			_close_modal()
 			_pad_focus.call_deferred()
+		elif page == "dealer":
+			UI._click()
+			_go(_dealer_from)
 		elif page != "home":
 			UI._click()
 			_go("home")
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventJoypadButton and event.pressed and modal == null:
-		var order := ["home", "career", "quick", "garage", "dealer", "daily", "settings"]
+		var order := ["home", "career", "series", "quick", "garage", "dealer", "daily", "settings"]
 		var k := order.find(page)
 		if event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
 			UI._click()
@@ -415,7 +449,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if modal:
 		return
 	if event is InputEventScreenTouch:
-		_dragging = event.pressed and event.position.x > get_viewport().get_visible_rect().size.x * 0.45
+		var vs := get_viewport().get_visible_rect().size
+		if page == "dealer":
+			_dragging = event.pressed and event.position.y > 190 and event.position.y < vs.y - 300
+		else:
+			_dragging = event.pressed and event.position.x > vs.x * 0.45
 	elif event is InputEventScreenDrag and _dragging:
 		_spin += event.relative.x * 0.006
 		_spin_vel = clampf(event.velocity.x * 0.004, -6.0, 6.0)
@@ -446,12 +484,13 @@ func _build_ui() -> void:
 	shade.custom_minimum_size = Vector2(900, 0)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(shade)
+	left_shade = shade
 	# nav rail: plain words, a red marker slides to the page you are on
 	var rail := UI.vbox(2)
 	rail.position = Vector2(22, 96)
 	ui.add_child(rail)
 	nav_rail = rail
-	for item in [["home", "Home"], ["career", "Career"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
+	for item in [["home", "Home"], ["career", "Career"], ["series", "Series"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
 		var b := Button.new()
 		b.text = item[1]
 		b.custom_minimum_size = Vector2(150, 48)
@@ -716,6 +755,11 @@ func _clear() -> void:
 
 
 func _go(p: String) -> void:
+	if _inspect:
+		_end_inspect()
+	if p == "dealer" and page != "dealer":
+		_dealer_from = page if page != "" else "home"
+	_set_full(p == "dealer")
 	_refresh = p == page and content.get_child_count() > 0
 	var keep := 0
 	if _refresh and is_instance_valid(_page_sc):
@@ -732,6 +776,8 @@ func _go(p: String) -> void:
 			_page_home()
 		"career":
 			_page_career()
+		"series":
+			_page_series()
 		"quick":
 			_page_quick()
 		"garage":
@@ -834,6 +880,7 @@ func _page_home() -> void:
 	v.add_child(dp)
 	var st: Dictionary = game.save.stats
 	v.add_child(UI.label("%d races      %d wins      %d podiums      $%s earned" % [st.races, st.wins, st.podiums, GameS.fmt_money(int(st.earned))], 13, UI.MUTED))
+	_inspect_btn()
 
 
 ## "eligible", "too fast for this class" or "too slow for this class".
@@ -904,6 +951,194 @@ func _page_career() -> void:
 		if e.cls != career_cls:
 			continue
 		grid.add_child(_event_card(e))
+
+
+# ------------------------------------------------------------------ series (build 22)
+func _class_chip(cls_id: String, filled: bool, size := 13) -> Control:
+	var col: Color = Perf.CLASSES[Perf.class_index(cls_id)].color
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", UI.sb(col if filled else Color(col, 0.12), Color(col, 0.7), 7, 1, Vector4(8, 1, 8, 1)))
+	pc.add_child(UI.label(cls_id, size, UI.BG if filled else col, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER))
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return pc
+
+
+func _page_series() -> void:
+	show_car(game.current())
+	if series_sel != "" and game.series_def(series_sel).is_empty():
+		series_sel = ""
+	if series_sel != "":
+		_series_detail(series_sel)
+		return
+	var v := _page_panel(760)
+	v.add_child(UI.heading("Series", 40))
+	var l := UI.label("Six races for one kind of car, each for its own class. A podium opens the next round, and all six on the podium pays a bonus.", 15, UI.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(l)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	v.add_child(grid)
+	for sr in GameS.SERIES:
+		grid.add_child(_series_card(sr))
+
+
+func _series_card(sr: Dictionary) -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.045), Color(0, 0, 0, 0), 16, 0, Vector4(18, 14, 18, 14)))
+	p.custom_minimum_size = Vector2(342, 128)
+	var v := UI.vbox(6)
+	p.add_child(v)
+	var top := UI.hbox(8)
+	top.add_child(UI.caps(game.body_name(sr.body), 12))
+	top.add_child(UI.spacer(0, 0, true))
+	var prog: int = game.series_progress(sr.id)
+	if sr.id in game.save.series_done:
+		top.add_child(UI.caps("Complete", 11, UI.GOOD))
+	elif prog > 0:
+		top.add_child(UI.caps("%d of 6" % prog, 11, UI.GOLD))
+	v.add_child(top)
+	var nl := UI.label(sr.name, 22, UI.TEXT, UI.display(700))
+	nl.clip_text = true
+	v.add_child(nl)
+	var ch := UI.hbox(5)
+	var evs: Array = game.series_events(sr.id)
+	for e in evs:
+		ch.add_child(_class_chip(e.cls, int(game.career_state(e.id).get("best", 99)) <= 3, 12))
+	ch.add_child(UI.spacer(0, 0, true))
+	ch.add_child(UI.money(game.series_bonus(sr.id), 17, UI.GOLD))
+	v.add_child(ch)
+	var btn := Button.new()
+	btn.flat = true
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), Color(0, 0, 0, 0), 16))
+	btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 16))
+	var sid: String = sr.id
+	btn.pressed.connect(func():
+		UI._click()
+		series_sel = sid
+		_go("series"))
+	p.add_child(btn)
+	return p
+
+
+func _series_detail(sid: String) -> void:
+	var sr: Dictionary = game.series_def(sid)
+	var v := _page_panel(760)
+	var hh := UI.hbox(10)
+	hh.add_child(UI.button("All series", func():
+		series_sel = ""
+		_go("series"), false, 140, 42))
+	hh.add_child(UI.spacer(0, 0, true))
+	hh.add_child(UI.label("Bonus for all six on the podium", 13, UI.MUTED))
+	hh.add_child(UI.money(game.series_bonus(sid), 20, UI.GOLD))
+	v.add_child(hh)
+	v.add_child(UI.heading(sr.name, 38))
+	var bn: String = game.body_name(sr.body).to_lower()
+	var l := UI.label("Every round needs a %s within that round's class. Upgrade one to step it up a class, or buy another in the dealer." % bn, 15, UI.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(l)
+	for e in game.series_events(sid):
+		v.add_child(_series_row(e))
+
+
+func _series_row(e: Dictionary) -> Control:
+	var open: bool = game.series_open(e)
+	var st: Dictionary = game.career_state(e.id)
+	var best: int = int(st.get("best", 99))
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.045 if open else 0.02), Color(0, 0, 0, 0), 14, 0, Vector4(16, 12, 16, 12)))
+	var h := UI.hbox(14)
+	p.add_child(h)
+	h.add_child(UI.label("R%d" % (int(e.round_i) + 1), 20, UI.TEXT if open else UI.FAINT, UI.display(700)))
+	h.add_child(_class_chip(e.cls, best <= 3, 15))
+	var tv := UI.vbox(0)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var tr: Dictionary = game.tracks[e.tracks[0]]
+	tv.add_child(UI.label(tr.name, 18, UI.TEXT if open else UI.MUTED, UI.body(600)))
+	tv.add_child(UI.label("%d laps  ·  %s" % [e.laps, Variants.conditions(game.event_variant(e))], 13, UI.MUTED))
+	h.add_child(tv)
+	if best <= 3:
+		h.add_child(UI.label("Best P%d" % best, 14, [UI.GOLD, UI.SILVER, UI.BRONZE][best - 1], UI.body(600)))
+	elif best < 99:
+		h.add_child(UI.label("Best P%d" % best, 14, UI.MUTED))
+	elif not open:
+		h.add_child(UI.caps("Podium in R%d to open" % int(e.round_i), 11, UI.FAINT))
+	h.add_child(UI.money(e.reward, 18, UI.GOLD if open else UI.FAINT))
+	var btn := Button.new()
+	btn.flat = true
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), Color(0, 0, 0, 0), 14))
+	btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 14))
+	btn.disabled = not open
+	btn.pressed.connect(func():
+		UI._click()
+		_series_modal(e))
+	p.add_child(btn)
+	return p
+
+
+func _series_modal(e: Dictionary) -> void:
+	var v := _modal(600)
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
+	var bn: String = game.body_name(e.body)
+	v.add_child(UI.caps("Round %d  ·  %s  ·  %s class, up to PI %d" % [int(e.round_i) + 1, bn, e.cls, c.max], 13))
+	var tr: Dictionary = game.tracks[e.tracks[0]]
+	v.add_child(UI.heading(tr.name, 38))
+	v.add_child(UI.label("%.1f km  ·  %d laps  ·  %s  ·  %d drivers in %ss" % [tr.length / 1000.0, e.laps, Variants.conditions(game.event_variant(e)), e.field, bn.to_lower()], 15, UI.MUTED))
+	var row := UI.hbox(10)
+	row.add_child(UI.label("Reward up to", 14, UI.MUTED))
+	var first: bool = not game.career_state(e.id).get("done", false)
+	row.add_child(UI.money(int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if first else 1.0)), 24, UI.GOLD))
+	v.add_child(row)
+	var cur: String = game.current()
+	var ok: bool = game.series_eligible(cur, e)
+	var mine: Array = game.series_cars_owned(e)
+	v.add_child(UI.spacer(0, 4))
+	if ok:
+		var ih := UI.hbox(10)
+		ih.add_child(UI.label("Racing the %s" % game.base(cur).name, 15, UI.TEXT, UI.body(600)))
+		ih.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
+		v.add_child(ih)
+	elif game.body(cur) != e.body:
+		v.add_child(UI.label("Your %s is a %s. This round needs a %s." % [game.base(cur).name, game.body_name(game.body(cur)).to_lower(), bn.to_lower()], 15, UI.BAD))
+	else:
+		v.add_child(UI.label("Your %s is PI %d, over the %s class limit." % [game.base(cur).name, game.pi(cur), e.cls], 15, UI.BAD))
+	# the player's other cars that fit, to switch to with a tap
+	var others: Array = mine.filter(func(id): return id != cur)
+	if not others.is_empty():
+		v.add_child(UI.caps("Your cars that fit", 12))
+		var strip := ScrollContainer.new()
+		strip.custom_minimum_size = Vector2(0, 92)
+		strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var sh := UI.hbox(8)
+		strip.add_child(sh)
+		for oid in others:
+			sh.add_child(_thumb_button(oid, false, func():
+				game.set_current(oid)
+				show_car(oid)
+				_close_modal()
+				_series_modal(e)))
+		v.add_child(strip)
+	var dmg: float = game.damage_level(cur)
+	if ok and dmg > 0.3:
+		v.add_child(UI.label("Your car is %d%% damaged. Repair it in the garage for full performance." % int(dmg * 100), 15, UI.BAD))
+	var bh := UI.hbox(10)
+	bh.alignment = BoxContainer.ALIGNMENT_END
+	bh.add_child(UI.button("Close", _close_modal, false, 120))
+	if not ok or mine.size() <= 1:
+		bh.add_child(UI.button("Find one in the dealer", func():
+			_close_modal()
+			dealer_body = e.body
+			dealer_cls = e.cls
+			dealer_sel = ""
+			_go("dealer"), not ok and others.is_empty(), 0))
+	if ok:
+		bh.add_child(UI.button("Start", func(): game.start_series(e), true, 180))
+	v.add_child(bh)
 
 
 func _event_card(e: Dictionary) -> Control:
@@ -1237,6 +1472,7 @@ func _page_garage() -> void:
 	var id: String = game.current()
 	show_car(id)
 	var v := _page_panel(560)
+	_inspect_btn()
 	var b: Dictionary = game.base(id)
 	v.add_child(UI.caps("Your garage, %d car%s" % [game.save.owned.size(), "" if game.save.owned.size() == 1 else "s"], 13))
 	var nh := UI.hbox(12)
@@ -1826,60 +2062,178 @@ func _info(v: VBoxContainer, id: String) -> void:
 
 
 # ------------------------------------------------------------------ dealer
+## The dealer has the whole screen (build 24): the car in the middle, filters along the top,
+## the cars on a strip along the bottom that swipes sideways.
+func _set_full(on: bool) -> void:
+	if on == _full or content == null:
+		return
+	_full = on
+	for n in [nav_rail, nav_marker, left_shade, header_logo]:
+		if n:
+			n.visible = not on
+	content.offset_left = 24 if on else 188
+	content.offset_top = 20 if on else 88
+	content.offset_bottom = -16 if on else -20
+	var tw := create_tween()
+	tw.tween_method(func(x: float):
+		_cam_center = x
+		_place_cam(), _cam_center, 1.0 if on else 0.0, 0.45).set_trans(UI.TRANS).set_ease(Tween.EASE_IN_OUT)
+
+
+func _dealer_list() -> Array:
+	var list: Array = game.cars.filter(func(c):
+		if dealer_cls != "All" and Perf.pi_class(int(c.pi)).id != dealer_cls:
+			return false
+		return dealer_body == "all" or game.body(c.id) == dealer_body)
+	match dealer_sort:
+		0: list.sort_custom(func(x, y): return int(x.price) < int(y.price))
+		1: list.sort_custom(func(x, y): return int(x.price) > int(y.price))
+		2: list.sort_custom(func(x, y): return int(x.pi) > int(y.pi))
+		3: list.sort_custom(func(x, y): return String(x.name) < String(y.name))
+	return list
+
+
+const DEALER_SORTS := ["Price: low to high", "Price: high to low", "Fastest first", "Name"]
+
+
 func _page_dealer() -> void:
-	var v := _page_panel(720)
-	v.add_child(UI.heading("Dealer", 40))
-	v.add_child(UI.caps("%d cars, from city hatchbacks to prototypes" % game.cars.size(), 13))
-	v.add_child(_class_tabs(dealer_cls, func(c):
+	var top := UI.vbox(10)
+	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top.offset_right = -330   # the money and level sit top right
+	content.add_child(top)
+	_enter(top)
+	# back, title, count
+	var r1 := UI.hbox(16)
+	var back := UI.button("Back", func(): _go(_dealer_from if _dealer_from != "dealer" else "home"), false, 110, 46)
+	r1.add_child(back)
+	r1.add_child(UI.heading("Dealer", 40))
+	var list := _dealer_list()
+	var cnt := UI.caps("%d of %d cars" % [list.size(), game.cars.size()], 13)
+	cnt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	r1.add_child(cnt)
+	top.add_child(r1)
+	# body type chips, counted in the class picked
+	var bsc := ScrollContainer.new()
+	bsc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	bsc.custom_minimum_size = Vector2(0, 46)
+	var bh := UI.hbox(6)
+	bsc.add_child(bh)
+	var in_cls: Array = game.cars.filter(func(c): return dealer_cls == "All" or Perf.pi_class(int(c.pi)).id == dealer_cls)
+	var opts := [["all", "All types", in_cls.size()]]
+	for bd in GameS.BODIES:
+		var n := 0
+		for c in in_cls:
+			if game.body(c.id) == bd[0]:
+				n += 1
+		opts.append([bd[0], bd[1], n])
+	for o in opts:
+		var cb := Button.new()
+		cb.text = "%s  %d" % [o[1], o[2]]
+		cb.custom_minimum_size = Vector2(0, 42)
+		UI.paint(cb, dealer_body == o[0], UI.TEXT, 10, Vector4(14, 6, 14, 6), UI.BG, Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.12), UI.TEXT)
+		cb.visible = o[2] > 0 or dealer_body == o[0]   # types with none in this class step aside
+		var bid: String = o[0]
+		cb.pressed.connect(func():
+			UI._click()
+			dealer_body = bid
+			dealer_sel = ""
+			_go("dealer"))
+		bh.add_child(cb)
+	top.add_child(bsc)
+	# class tabs and sort
+	var r3 := UI.hbox(12)
+	r3.add_child(_class_tabs(dealer_cls, func(c):
 		dealer_cls = c
 		dealer_sel = ""
-		_go("dealer")))
-	var list = game.cars.filter(func(c): return Perf.pi_class(int(c.pi)).id == dealer_cls)
-	if dealer_sel == "" and not list.is_empty():
+		_go("dealer"), true))
+	r3.add_child(UI.button("Sort: " + DEALER_SORTS[dealer_sort], func():
+		dealer_sort = (dealer_sort + 1) % DEALER_SORTS.size()
+		_go("dealer"), false, 230, 44))
+	top.add_child(r3)
+
+	# bottom: the car picked, then the strip
+	var bot := UI.vbox(10)
+	bot.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bot.alignment = BoxContainer.ALIGNMENT_END
+	bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(bot)
+	_enter(bot)
+	if list.is_empty():
+		dealer_sel = ""
+		var none := UI.panel(Vector4(18, 14, 18, 14), UI.PANEL, 16)
+		var what := "No cars of that type" if dealer_body != "all" else "No cars"
+		none.add_child(UI.label(what + (" in class %s." % dealer_cls if dealer_cls != "All" else "."), 17, UI.MUTED))
+		bot.add_child(none)
+		show_car(game.current())
+		return
+	var ids: Array = list.map(func(c): return c.id)
+	if dealer_sel == "" or not ids.has(dealer_sel):
 		dealer_sel = list[0].id
-	if dealer_sel != "":
-		show_car(dealer_sel)
-		var sel: Dictionary = game.base(dealer_sel)
-		var dp := UI.panel(Vector4(16, 12, 16, 12), Color(1, 1, 1, 0.04), 14)
-		var dh := UI.hbox(14)
-		var dv := UI.vbox(2)
-		dv.add_child(UI.label(sel.name, 22, UI.TEXT, UI.display(700)))
-		var spx := Perf.build(sel)
-		var stx := Perf.stats(spx)
-		dv.add_child(UI.label("%d hp      %d kg      %s      %s      %d mph" % [int(sel.power_kw * 1.341), int(sel.mass), sel.drive, _type_name(sel.type), int(stx.top_kmh / 1.609)], 14, UI.MUTED))
-		dh.add_child(dv)
-		dh.add_child(UI.spacer(0, 0, true))
-		if game.owned(dealer_sel):
-			dh.add_child(UI.caps("Owned", 13, UI.GOOD))
+	show_car(dealer_sel)
+	var sel: Dictionary = game.base(dealer_sel)
+	var ip := UI.panel(Vector4(20, 12, 16, 12), UI.PANEL, 16)
+	var ih := UI.hbox(14)
+	var iv := UI.vbox(2)
+	var nr := UI.hbox(12)
+	nr.add_child(UI.label(sel.name, 26, UI.TEXT, UI.display(700)))
+	var sid: String = dealer_sel
+	var pi_now: int = game.pi(sid) if game.owned(sid) else int(sel.pi)
+	nr.add_child(UI.class_badge(Perf.pi_class(pi_now), pi_now, 16))
+	iv.add_child(nr)
+	var stx := Perf.stats(Perf.build(sel))
+	iv.add_child(UI.label("%s      %d hp      %d kg      %s      %d mph" % [game.body_name(game.body(sid)), int(sel.power_kw * 1.341), int(sel.mass), sel.drive, int(stx.top_kmh / 1.609)], 14, UI.MUTED))
+	ih.add_child(iv)
+	ih.add_child(UI.spacer(0, 0, true))
+	ih.add_child(UI.button("Inspect", _start_inspect, false, 130, 50))
+	if game.owned(sid):
+		if game.current() == sid:
+			var yc := UI.caps("Your car", 13, UI.GOOD)
+			yc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			ih.add_child(yc)
 		else:
-			var sid := dealer_sel
-			var buy := UI.button("Buy  $" + GameS.fmt_money(game.price(sid)), func():
-				var mv := _modal(480)
-				mv.add_child(UI.heading("Buy " + sel.name + "?", 32))
-				mv.add_child(UI.label("$%s. You'll have $%s left." % [GameS.fmt_money(game.price(sid)), GameS.fmt_money(game.money() - game.price(sid))], 16, UI.MUTED))
-				var bh := UI.hbox(10)
-				bh.alignment = BoxContainer.ALIGNMENT_END
-				bh.add_child(UI.button("Cancel", _close_modal, false, 130))
-				bh.add_child(UI.button("Buy", func():
-					if game.buy(sid):
-						_close_modal()
-						get_node("/root/Sfx").ui("car", "keys_jingle_01", -4.0)
-						_toast("%s is in your garage" % sel.name)
-						_go("dealer")
-					else:
-						_toast("Not enough credits"), true, 140))
-				mv.add_child(bh), true, 0, 50)
-			buy.disabled = game.money() < game.price(sid)
-			dh.add_child(buy)
-		dp.add_child(dh)
-		v.add_child(dp)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	v.add_child(grid)
+			ih.add_child(UI.button("Drive it", func():
+				game.set_current(sid)
+				_toast("You're driving the " + sel.name)
+				_go("dealer"), true, 150, 50))
+	else:
+		var buy := UI.button("Buy  $" + GameS.fmt_money(game.price(sid)), func():
+			var mv := _modal(480)
+			mv.add_child(UI.heading("Buy " + sel.name + "?", 32))
+			mv.add_child(UI.label("$%s. You'll have $%s left." % [GameS.fmt_money(game.price(sid)), GameS.fmt_money(game.money() - game.price(sid))], 16, UI.MUTED))
+			var mb := UI.hbox(10)
+			mb.alignment = BoxContainer.ALIGNMENT_END
+			mb.add_child(UI.button("Cancel", _close_modal, false, 130))
+			mb.add_child(UI.button("Buy", func():
+				if game.buy(sid):
+					_close_modal()
+					get_node("/root/Sfx").ui("car", "keys_jingle_01", -4.0)
+					_toast("%s is in your garage" % sel.name)
+					_go("dealer")
+				else:
+					_toast("Not enough credits"), true, 140))
+			mv.add_child(mb), true, 0, 50)
+		buy.disabled = game.money() < game.price(sid)
+		ih.add_child(buy)
+	ip.add_child(ih)
+	bot.add_child(ip)
+	var sc := ScrollContainer.new()
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.custom_minimum_size = Vector2(0, 136)
+	sc.follow_focus = true
+	var strip := UI.hbox(8)
+	sc.add_child(strip)
+	bot.add_child(sc)
+	var pick: Control = null
 	for c in list:
-		grid.add_child(_dealer_card(c))
+		var card := _dealer_card(c)
+		strip.add_child(card)
+		if c.id == dealer_sel:
+			pick = card
+	if pick:
+		(func():
+			await get_tree().process_frame
+			if is_instance_valid(sc) and is_instance_valid(pick):
+				sc.scroll_horizontal = int(maxf(0.0, pick.position.x - (sc.size.x - pick.size.x) * 0.5))).call()
 
 
 func _dealer_card(c: Dictionary) -> Control:
@@ -1907,11 +2261,153 @@ func _dealer_card(c: Dictionary) -> Control:
 	pi_l.position = Vector2(118, 100)
 	b.add_child(pi_l)
 	var id: String = c.id
+	b.set_meta("car", id)
 	b.pressed.connect(func():
 		UI._click()
 		dealer_sel = id
 		_go("dealer"))
 	return b
+
+
+# ------------------------------------------------------------------ inspect (build 24)
+## Inspect: the menus step aside and the camera orbits the car on show. Drag to turn round it,
+## pinch (or the mouse wheel, or the triggers) to zoom, Done or B to go back.
+func _inspect_btn() -> void:
+	var b := UI.button("Inspect", _start_inspect, false, 140, 50)
+	b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	b.offset_left = -140
+	b.offset_top = -50
+	b.offset_right = 0
+	b.offset_bottom = 0
+	content.add_child(b)
+	UI.fade_in(b, 0.3, 0.2)
+
+
+func _start_inspect() -> void:
+	if _inspect or show_inst == null:
+		return
+	UI._click()
+	if modal:
+		_close_modal()
+	_inspect = true
+	_touches.clear()
+	_spin_vel = 0.0
+	var d := 6.4 + _cam_len * 1.75
+	_orb_yaw = atan2(-0.62, 0.78) - turntable.rotation.y
+	_orb_pitch = 0.246
+	_orb_dist = d * 1.027
+	# turn the car, not the camera: undo the turntable angle so the view starts where it was
+	turntable.rotation.y = 0.0
+	_place_cam()
+	ui.visible = false
+	_insp_layer = CanvasLayer.new()
+	_insp_layer.layer = 5
+	add_child(_insp_layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.theme = UI.theme()
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_insp_layer.add_child(root)
+	var done := UI.button("Done", _end_inspect, true, 130, 50)
+	done.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	done.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	done.offset_left = -154
+	done.offset_right = -24
+	done.offset_top = 22
+	done.offset_bottom = 72
+	root.add_child(done)
+	var nm := UI.label(game.base(show_id).name, 22, UI.TEXT, UI.display(700))
+	nm.position = Vector2(28, 30)
+	root.add_child(nm)
+	var hint := UI.label("Drag to turn  ·  pinch to zoom", 15, UI.MUTED, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
+	hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hint.offset_left = -300
+	hint.offset_right = 300
+	hint.offset_top = -52
+	hint.offset_bottom = -22
+	root.add_child(hint)
+	UI.fade_in(root, 0.3)
+	done.grab_focus.call_deferred()
+
+
+func _end_inspect() -> void:
+	if not _inspect:
+		return
+	UI._click()
+	_inspect = false
+	_touches.clear()
+	if is_instance_valid(_insp_layer):
+		_insp_layer.queue_free()
+	_insp_layer = null
+	# carry the angle the player left it at back onto the turntable
+	_spin = atan2(-0.62, 0.78) - _orb_yaw
+	turntable.rotation.y = _spin
+	ui.visible = true
+	_place_cam()
+	_pad_focus.call_deferred()
+
+
+func _orbit(dx: float, dy: float) -> void:
+	_orb_yaw -= dx
+	_orb_pitch = clampf(_orb_pitch + dy, 0.03, 1.2)
+	_place_cam()
+
+
+func _zoom(f: float) -> void:
+	var lo := _cam_len * 0.5 + 1.0
+	var hi := (6.4 + _cam_len * 1.75) * 1.25
+	_orb_dist = clampf(_orb_dist * f, lo, hi)
+	_place_cam()
+
+
+func _inspect_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_end_inspect()
+		get_viewport().set_input_as_handled()
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+		else:
+			_touches.erase(event.index)
+	elif event is InputEventScreenDrag:
+		if _touches.size() >= 2 and _touches.has(event.index):
+			var other := Vector2.ZERO
+			for k in _touches:
+				if k != event.index:
+					other = _touches[k]
+					break
+			var before: float = (_touches[event.index] as Vector2).distance_to(other)
+			var after: float = event.position.distance_to(other)
+			if before > 8.0 and after > 8.0:
+				_zoom(before / after)
+		else:
+			# move from where this finger was last seen (relative can be empty on some devices)
+			var rel: Vector2 = event.position - _touches[event.index] if _touches.has(event.index) else event.relative
+			_orbit(rel.x * 0.008, rel.y * 0.005)
+		_touches[event.index] = event.position
+	elif event is InputEventMouseButton and event.pressed:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_zoom(0.9)
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_zoom(1.1)
+	elif event is InputEventMagnifyGesture:
+		_zoom(1.0 / maxf(event.factor, 0.01))
+
+
+func _inspect_pad(delta: float) -> void:
+	for j in Input.get_connected_joypads():
+		var ax := Input.get_joy_axis(j, JOY_AXIS_RIGHT_X)
+		var ay := Input.get_joy_axis(j, JOY_AXIS_RIGHT_Y)
+		if absf(ax) < 0.2:
+			ax = Input.get_joy_axis(j, JOY_AXIS_LEFT_X) if absf(Input.get_joy_axis(j, JOY_AXIS_LEFT_X)) > 0.2 else 0.0
+		if absf(ay) < 0.2:
+			ay = 0.0
+		if ax != 0.0 or ay != 0.0:
+			_orbit(ax * delta * 2.2, ay * delta * 1.2)
+		var z := Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(j, JOY_AXIS_TRIGGER_LEFT)
+		if absf(z) > 0.1:
+			_zoom(1.0 - z * delta * 1.2)
 
 
 # ------------------------------------------------------------------ daily
