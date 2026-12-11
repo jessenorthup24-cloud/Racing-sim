@@ -106,6 +106,7 @@ var mass_static := 1200.0
 var half_track := 0.8
 var wheelbase := 2.6
 var _rear_roll_trim := 1.0
+var _nan_dbg := OS.get_environment("APEX_NANDBG") != ""
 var misalign := 0.0
 var lights_mat: Array = []
 var lamps = null  # CarLights: headlights, tail and brake lights, reversing lights
@@ -320,6 +321,9 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	var com_g := xf * center_of_mass
 	var lv := st.linear_velocity
 	var av := st.angular_velocity
+	if OS.is_stdout_verbose() or _nan_dbg:
+		if not (lv.is_finite() and av.is_finite() and xf.origin.is_finite()):
+			print("NAN %s lv %s av %s pos %s steer %s" % [display_name, lv, av, xf.origin, steer_angle])
 	speed = lv.dot(fwd)
 	speed_abs = lv.length()
 	var space := st.get_space_state()

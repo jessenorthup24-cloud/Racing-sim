@@ -25,6 +25,8 @@ var offroad: Node
 var slip: Node       # slipstream rush (player)
 var absnd: Node
 var _scrape_g := 0.0
+var _shots: Array = []
+var _shot_i := 0
 const START := {"car": "car_start", "sports_car": "sports_car_start", "muscle_car": "muscle_car_start", "supercar": "supercar_start",
 	"rally_car": "rally_car_start", "race_car": "race_car_start", "truck": "truck_start", "van": "van_start"}
 
@@ -78,6 +80,10 @@ func setup(c, is_player: bool, volume_db: float) -> void:
 	scrape = _player()
 	scrape.stream = stream("crashes", "guardrail_scrape_loop", true)
 	scrape.volume_db = -80.0
+	# started once and paused when quiet: no stop and start for every brush with a wall
+	if scrape.stream:
+		scrape.play()
+		scrape.stream_paused = true
 	if not positional:
 		wind = _player()
 		wind.stream = stream("cabin", "wind_fast_loop", true)
@@ -122,15 +128,39 @@ func set_active(on: bool) -> void:
 	if on == active:
 		return
 	active = on
+	# pause rather than stop: the race wakes the three nearest cars every 0.4 s, and stopping and
+	# restarting playbacks that often could crash the audio mixer mid-race (polish pass 2, build 28)
 	for l in loops:
-		if on:
-			l[0].play()
-		else:
-			l[0].stop()
-	if on:
-		tyre.play()
-	else:
-		tyre.stop()
+		if l[0].stream:
+			l[0].stream_paused = not on
+	if tyre.stream:
+		tyre.stream_paused = not on
+	if not on and scrape.stream:
+		scrape.stream_paused = true
+		_scrape_g = 0.0
+	# a sleeping car's players stop processing too: a positional player otherwise recomputes its
+	# panning every physics tick even while paused, and that churn is what could crash the mixer
+	var pm := Node.PROCESS_MODE_INHERIT if on else Node.PROCESS_MODE_DISABLED
+	for l in loops:
+		l[0].process_mode = pm
+	tyre.process_mode = pm
+	scrape.process_mode = pm
+
+
+## Put the players back in the state that matches active, after something else paused them.
+func reapply() -> void:
+	var was := active
+	active = not was
+	set_active(was)
+
+
+## Set a volume only when it moved by a quarter dB or went silent: each change rebuilds the
+## playback's mix settings in the audio server, so a car no longer does that for every sound
+## on every frame (polish pass 2, build 28)
+func _setv(p, db: float) -> void:
+	var cur: float = p.volume_db
+	if absf(cur - db) > 0.25 or ((db <= -79.9) != (cur <= -79.9)):
+		p.volume_db = db
 
 
 func _process(delta: float) -> void:
@@ -143,7 +173,7 @@ func _process(delta: float) -> void:
 		for j in 3:
 			gains[j] = lerpf(gains[j], w[j] * (0.55 + 0.45 * car.throttle_eff), k)
 			loops[j][0].pitch_scale = 0.8 + sp * 0.5
-			loops[j][0].volume_db = vol + maxf(linear_to_db(gains[j]), -80.0)
+			_setv(loops[j][0], vol + maxf(linear_to_db(gains[j]), -80.0))
 	else:
 		var e: Dictionary = ENGINES[engine]
 		var red: float = car.spec.redline
@@ -169,34 +199,34 @@ func _process(delta: float) -> void:
 			gains[j] = lerpf(gains[j], want[j], k)
 			var p = loops[j][0]
 			p.pitch_scale = clampf(r / loops[j][1], 0.3, 3.0)
-			p.volume_db = vol + maxf(linear_to_db(gains[j]), -80.0)
+			_setv(p, vol + maxf(linear_to_db(gains[j]), -80.0))
 	# tyres
 	var sk: float = car.skid if car.grounded > 0 else 0.0
-	tyre.volume_db = (vol - 4.0) + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0)
+	_setv(tyre, (vol - 4.0) + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0))
 	tyre.pitch_scale = 0.9 + sk * 0.2
 	if wind:
 		var w := clampf((absf(car.speed) - 8.0) / 70.0, 0.0, 1.0)
-		wind.volume_db = vol - 10.0 + maxf(linear_to_db(w), -80.0)
+		_setv(wind, vol - 10.0 + maxf(linear_to_db(w), -80.0))
 	# grinding along a barrier
 	var want_s := 1.0 if car.scrape_t > 0.0 else 0.0
 	_scrape_g = move_toward(_scrape_g, want_s, delta * (12.0 if want_s > _scrape_g else 4.0))
 	if _scrape_g > 0.01:
-		if not scrape.playing:
-			scrape.play()
-		scrape.volume_db = vol - 3.0 + linear_to_db(_scrape_g)
+		if scrape.stream_paused:
+			scrape.stream_paused = false
+		_setv(scrape, vol - 3.0 + linear_to_db(_scrape_g))
 		scrape.pitch_scale = clampf(0.8 + car.speed_abs / 60.0, 0.8, 1.4)
-	elif scrape.playing:
-		scrape.stop()
+	elif not scrape.stream_paused:
+		scrape.stream_paused = true
 	if roll:
 		var spd: float = absf(car.speed)
 		var on_road = car.grounded > 0 and car.off_road <= 0.0
 		var rg := clampf(spd / 55.0, 0.0, 1.0) if on_road else 0.0
-		roll.volume_db = vol - (14.0 if not wet else 8.0) + maxf(linear_to_db(rg), -80.0)
+		_setv(roll, vol - (14.0 if not wet else 8.0) + maxf(linear_to_db(rg), -80.0))
 		roll.pitch_scale = (0.8 + spd / 90.0) * (1.25 if wet else 1.0)
 		var og := clampf(spd / 30.0, 0.0, 1.0) if car.off_road > 0.0 else 0.0
-		offroad.volume_db = vol - 8.0 + maxf(linear_to_db(og), -80.0)
-		slip.volume_db = vol - 16.0 + maxf(linear_to_db(clampf((car.draft - 0.2) * 1.5, 0.0, 1.0)), -80.0)
-		absnd.volume_db = vol - 12.0 if (car.abs_active and spd > 5.0) else -80.0
+		_setv(offroad, vol - 8.0 + maxf(linear_to_db(og), -80.0))
+		_setv(slip, vol - 16.0 + maxf(linear_to_db(clampf((car.draft - 0.2) * 1.5, 0.0, 1.0)), -80.0))
+		_setv(absnd, vol - 12.0 if (car.abs_active and spd > 5.0) else -80.0)
 	# kerbs
 	_curb_t -= delta
 	if car.on_curb and absf(car.speed) > 8.0 and _curb_t <= 0.0:
@@ -232,19 +262,24 @@ func _shot(folder: String, nm: String, db: float, at: Vector3 = Vector3.INF) -> 
 	var s := stream(folder, nm, false)
 	if s == null or not is_inside_tree():
 		return
-	var p: Node
-	if positional:
-		var p3 := AudioStreamPlayer3D.new()
-		p3.unit_size = 14.0
-		p3.max_distance = 200.0
-		p = p3
-		add_child(p)
-		if at != Vector3.INF:
-			p3.global_position = at
-	else:
-		p = AudioStreamPlayer.new()
-		add_child(p)
+	# a few players per car, reused in turn, rather than a new node for every bump and gear change
+	# that is freed when it ends: creating and freeing players that fast could crash the audio
+	# mixer mid-race (polish pass 2, build 28)
+	if _shots.size() < 3:
+		var np: Node
+		if positional:
+			var n3 := AudioStreamPlayer3D.new()
+			n3.unit_size = 14.0
+			n3.max_distance = 200.0
+			np = n3
+		else:
+			np = AudioStreamPlayer.new()
+		add_child(np)
+		_shots.append(np)
+	var p: Node = _shots[_shot_i % _shots.size()]
+	_shot_i += 1
+	if positional and at != Vector3.INF:
+		(p as AudioStreamPlayer3D).global_position = at
 	p.stream = s
 	p.volume_db = vol + db
 	p.play()
-	p.finished.connect(p.queue_free)

@@ -6,6 +6,8 @@ const Perf = preload("res://scripts/perf.gd")
 
 const G := 9.81
 const AIR := 1.225
+var AI_PEAK := float(OS.get_environment("APEX_AIPEAK")) if OS.get_environment("APEX_AIPEAK") != "" else 0.25
+var AI_BRK := float(OS.get_environment("APEX_AIBRK")) if OS.get_environment("APEX_AIBRK") != "" else 0.45
 
 var car
 var track
@@ -29,6 +31,12 @@ var blocked := 0.0
 var rng := RandomNumberGenerator.new()
 var active := false
 var boost := 1.0
+var respawns := 0
+var _trace := OS.get_environment("APEX_AITRACE") != ""
+var _trace_a := int(OS.get_environment("APEX_AITRACE").get_slice(",", 0)) if OS.get_environment("APEX_AITRACE") != "" else 0
+var _trace_b := int(OS.get_environment("APEX_AITRACE").get_slice(",", 1)) if OS.get_environment("APEX_AITRACE") != "" else 0
+var spins := 0
+var _spun := false
 
 
 func setup(c, t, sk: float, agg: float, seed_v: int) -> void:
@@ -245,7 +253,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	var spd := maxf(absf(v), 4.0)
 	var a_lat: float = car.spec.tire_mu * Perf.ARCADE_GRIP * G * (1.0 + 0.5 * AIR * car.spec.cl_a * spd * spd / (car.mass * G))
 	var peak := deg_to_rad(9.0 if not car.spec.race else 6.5)
-	var lim := clampf(atan(wb * a_lat / (spd * spd)) + peak * 0.25, deg_to_rad(2.5), lock)
+	var lim := clampf(atan(wb * a_lat / (spd * spd)) + peak * AI_PEAK, deg_to_rad(2.5), lock)
 	# asking for more lock than the tyres have: the car is running wide, so lift and scrub speed
 	if absf(delta) > lim and v > 8.0:
 		sat_t = minf(sat_t + dt * clampf((absf(delta) - lim) / lim, 0.3, 1.0) * 2.0, 1.0)
@@ -256,8 +264,20 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	# catch slides: steer into the yaw
 	var vel_local: Vector3 = car.global_transform.basis.inverse() * car.linear_velocity
 	var slip_ang := atan2(vel_local.x, maxf(-vel_local.z, 1.0))
-	if absf(slip_ang) > 0.06 and v > 5.0:
-		steer += clampf(slip_ang * 1.4, -0.5, 0.5)
+	# only for a real slide (polish pass 2, build 28): a car cornering hard on grip runs a few
+	# degrees of body slip, and catching that as a slide took most of the lock away in every fast
+	# bend, so the cars ran wide into the wall. Now it takes the nose turning faster than the
+	# steering asks, or the car well sideways.
+	if v > 5.0 and absf(slip_ang) > 0.05:
+		var yaw: float = (car.global_transform.basis.inverse() * car.angular_velocity).y
+		var want := absf(v * tan(car.steer_angle) / maxf(wb, 1.0))
+		var yaw_x := clampf((absf(yaw) - want * 1.15 - 0.05) / maxf(want * 0.3, 0.1), 0.0, 1.0)
+		var big := clampf((absf(slip_ang) - 0.11) / 0.07, 0.0, 1.0)
+		var os_amt := maxf(big, yaw_x * clampf((absf(slip_ang) - 0.05) / 0.04, 0.0, 1.0))
+		steer += clampf(slip_ang * 1.4, -0.5, 0.5) * os_amt
+	if not _spun and absf(slip_ang) > 1.1 and v > 5.0:
+		spins += 1
+	_spun = absf(slip_ang) > (0.7 if _spun else 1.1) and v > 3.0
 	car.in_steer = clampf(steer, -1.0, 1.0)
 	# -------- speed
 	var ahead := int(clampf(v * 0.12, 1.0, 8.0) / track.step) + 1
@@ -290,7 +310,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	if err > 0.0:
 		thr = clampf(0.35 + err * 0.4, 0.0, 1.0)
 	elif err < -0.6:
-		brk = clampf(-err * 0.22, 0.0, 1.0)
+		brk = clampf(-err * AI_BRK, 0.0, 1.0)
 	else:
 		thr = 0.25
 	# sliding: ease off
@@ -301,6 +321,8 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	car.in_throttle = thr
 	car.in_brake = brk
 	car.in_handbrake = 0.0
+	if _trace and Engine.get_physics_frames() % 15 == 0 and idx >= _trace_a and idx <= _trace_b:
+		print("TR %s idx %d lat %+.1f line %+.1f off %+.1f latoff %+.1f wander %+.1f v %.0f vt %.0f steer %+.2f slip %+.2f wl %.1f wr %.1f" % [name, idx, lat, track.line[idx], off, lat_off, wander, v * 3.6, vt * 3.6, car.in_steer, slip_ang, wall_l, wall_r])
 	_recover(dt, v)
 
 
@@ -458,6 +480,7 @@ func respawn(clear_ahead := false) -> void:
 		clear_ahead = true
 	_resp_t = race_t
 	_resp_s = s
+	respawns += 1
 	var i: int = track.idx(idx - 4)
 	var lat_p: float = track.line[i]
 	# never put a car down inside a hairpin: from a standstill it cannot make the turn

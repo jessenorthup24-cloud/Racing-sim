@@ -116,6 +116,9 @@ func _pause_audio(c, on: bool) -> void:
 	for ch in a.get_children():
 		if ch is AudioStreamPlayer3D:
 			ch.stream_paused = on
+	# cars far from the player stay asleep after the rewind
+	if not on and a.has_method("reapply"):
+		a.reapply()
 
 
 ## Advance the rewind playback; returns true once the race should resume.

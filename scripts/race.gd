@@ -75,6 +75,7 @@ var _q := 1
 var _wlog: FileAccess
 var _wlog_on := OS.get_environment("APEX_WLOG") != ""
 var _ui_test_on := OS.get_environment("APEX_UI_TEST") != ""
+var _hitlog := OS.get_environment("APEX_HITLOG") != ""
 var _street_lights: Array = []
 var _street_t := 0.0
 var _ui_step := 0
@@ -95,6 +96,8 @@ func _ready() -> void:
 	_headless = DisplayServer.get_name() == "headless"
 	if OS.get_environment("APEX_TEST") != "":
 		autopilot = true
+		if OS.get_environment("APEX_SEED") != "":
+			seed(int(OS.get_environment("APEX_SEED")))
 		var e := func(k, d): return OS.get_environment(k) if OS.get_environment(k) != "" else d
 		cfg = cfg.duplicate()
 		cfg.track = e.call("APEX_TRACK", "riviera")
@@ -436,6 +439,11 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 func _count_hit(c, strength: float, p, _o) -> void:
 	if strength > 0.03:
 		c.set_meta("hits", c.get_meta("hits", 0) + 1)
+		if _hitlog:
+			var ti: int = track.track_index(c.global_position, ais[c].idx if ais.has(c) else 0, 400)
+			print("HIT %s %.2f idx %d lat %.1f half %.1f v %.0f other %s" % [ais[c].name if ais.has(c) else "You", strength, ti, track.lateral(c.global_position, ti), track.half[ti], c.speed_abs * 3.6, (_o.name if _o is Node else str(_o))])
+		if _o != null and is_instance_valid(_o) and _o.has_method("reset_to"):
+			c.set_meta("car_hits", c.get_meta("car_hits", 0) + 1)
 	if strength > 0.08 and c.speed_abs > 5.0:
 		# a shower of sparks from the impact
 		c.scrape_t = 0.18
@@ -1417,7 +1425,13 @@ func _classification() -> Array:
 			var done := maxf(st.progress, 1.0)
 			var pace := done / maxf(race_time, 1.0)
 			t = race_time + maxf(total - done, 0.0) / maxf(pace, 5.0)
-		rows.append({"name": st.name, "car": c.display_name, "time": t, "best": st.best, "player": c == player})
+		rows.append({"name": st.name, "car": c.display_name, "time": t, "best": st.best, "player": c == player, "done": st.finished, "progress": float(st.progress)})
+	# cars still running keep their order on the road: a projection from average pace could put a
+	# car that is behind on track ahead of the one in front of it (polish pass 2, build 28)
+	var running := rows.filter(func(r): return not r.done)
+	running.sort_custom(func(a, b): return a.progress > b.progress)
+	for i in range(1, running.size()):
+		running[i].time = maxf(running[i].time, running[i - 1].time + 0.1)
 	rows.sort_custom(func(a, b): return a.time < b.time)
 	for i in rows.size():
 		rows[i].pos = i + 1
@@ -1450,6 +1464,9 @@ func _show_results() -> void:
 		for r in rows:
 			print("RESULT P%d %-14s %-32s time %s best %s" % [r.pos, r.name, r.car, GameS.fmt_time(r.time), GameS.fmt_time(r.best)])
 		print("PLAYER contacts ", contacts, " damage ", player.damage)
+		for c in cars:
+			var d = ais.get(c)
+			print("AISTAT %-14s %-28s hits %d car_hits %d respawns %d spins %d" % [String(d.name) if d else "?", c.spec.name, c.get_meta("hits", 0), c.get_meta("car_hits", 0), d.respawns if d else -1, d.spins if d else -1])
 		if OS.get_environment("APEX_RESULTS") == "":
 			get_tree().quit()
 			return

@@ -115,6 +115,17 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   sideways under hard braking. On tall road cars the rear anti-roll bar counts for less, so they
   stop lifting the inside rear wheel and slowly spinning in long bends; tuned bars still move the
   balance the same way.
+- **Polish pass 2: opponents and race flow** (build 28): opponents only counter-steer when the
+  car really slides or rotates faster than the steering asks (they used to read normal body slip
+  in a fast bend as a slide, give away lock and run wide into the wall), and brake harder to
+  their target speed so they make the Riviera chicane instead of stacking up in it. The results
+  table keeps cars still running in their order on the road. Car sounds no longer start, stop or
+  create players for every bump: far cars pause their players and stop processing them, shots
+  reuse three players per car, and volumes only change when they move by a quarter dB. That
+  churn could trip a timing fault in Godot's audio mixer (seen at Lakeside Park, mostly when
+  tests run races faster than real time). `tools/probe_line.gd` prints the racing line, walls
+  and AI speed profile for a stretch of track; `APEX_SEED`, `APEX_HITLOG`, `APEX_AITRACE=a,b`,
+  `APEX_AIPEAK` and `APEX_AIBRK` help when tuning the AI in test races.
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,
