@@ -9,6 +9,14 @@ const CarLights = preload("res://scripts/car_lights.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
 const AIR := 1.225
 const G := 9.81
+const LOAD_SENS := 0.09
+## Cornering grip while the car grips (update 59): extra sideways hold at the front, and twice that
+## at the rear so the car stays as settled as before (it was the lift-off spins that grew).
+var CORNER_GRIP := 0.10
+const CORNER_REAR := 2.0
+const ASSIST_CG := 1.0   # full input asks for the angle that uses the cornering grip too
+const STEER_QUICK := 1.5
+var _corner_scale := 1.0   # less on tall, narrow road cars that would tip onto two wheels
 
 signal impact(car, strength: float, pos: Vector3, other)
 signal shifted(car, gear: int)
@@ -234,6 +242,10 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	if not spec.get("race", false):
 		_rear_roll_trim = 1.0 - 0.45 * clampf((float(spec.cog_height) - 0.55) / 0.15, 0.0, 1.0)
 	half_track = absf(wheels[0].pos.x)
+	_corner_scale = 1.0
+	if not spec.get("race", false):
+		var ssf := half_track / maxf(float(spec.cog_height), 0.2) / (float(spec.tire_mu) * Perf.ARCADE_GRIP)
+		_corner_scale = clampf((ssf - 1.0) / 0.25, 0.0, 1.0)
 	# centre of mass from weight distribution and cog height
 	var wf: float = spec.weight_front
 	var z_cg: float = zr - wf * (zr - zf)
@@ -440,6 +452,13 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	# past the peak the tyres keep most of their grip and fall off slowly, so a slide is easy to
 	# hold and to catch (arcade feel, build 12; was 0.80/0.74 over a narrower range)
 	var slide := 0.90 if not spec.race else 0.86
+	# cornering grip (update 59, Jesse: corners felt hard next to other racing games): while the car
+	# is gripping, not sliding, drifting or on the handbrake, the tyres hold a little more sideways.
+	# It fades out as the car starts to slide, so slides, drifts and handbrake turns are unchanged.
+	var corner_k := 1.0
+	if drift <= 0.05 and in_handbrake < 0.3 and speed > 3.0:
+		var beta_c := absf(atan2(lv.dot(right), absf(speed)))
+		corner_k = 1.0 + CORNER_GRIP * _corner_scale * (1.0 - smoothstep(deg_to_rad(7.0), deg_to_rad(14.0), beta_c))
 	slip_max = 0.0
 	skid = 0.0
 	for w in wheels:
@@ -460,7 +479,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		var vx := vp.dot(fdir)
 		var vy := vp.dot(rdir)
 		var load_ratio = w.fz / w.fz_static
-		var mu_eff = mu * w.grip * (1.0 - 0.09 * (load_ratio - 1.0)) * (grip_f if w.front else grip_r)
+		var mu_eff = mu * w.grip * (1.0 - LOAD_SENS * (load_ratio - 1.0)) * (grip_f if w.front else grip_r)
 		if launch_grip != 1.0 and (spec.drive == "AWD" or (spec.drive == "FWD") == w.front):
 			mu_eff *= launch_grip
 		var fmax = mu_eff * w.fz
@@ -485,7 +504,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 					fn = 1.0 - (1.0 - slide) * smoothstep(1.0, 4.0, s_tot)
 				fn = fn * fmax / s_tot
 			var fx = fn * sx
-			var fy := -fn * sy
+			var fy := -fn * sy * (corner_k if w.front else 1.0 + (corner_k - 1.0) * CORNER_REAR)
 			fx -= signf(vx) * 0.011 * w.fz * clampf(absf(vx), 0.0, 1.0)
 			# wheel dynamics, implicit in the tyre's local slip stiffness so low speeds stay stable
 			var slope = fmax * PI * 0.5 / k_peak * (cos(s_tot * PI * 0.5) if s_tot < 1.0 else 0.04)
@@ -957,7 +976,7 @@ func _update_controls(dt: float) -> void:
 	var target := in_steer
 	if steer_assist and speed_abs > 4.0:
 		# full input asks for roughly the peak-grip steering angle at this speed
-		var a_lat: float = spec.tire_mu * Perf.ARCADE_GRIP * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo
+		var a_lat: float = spec.tire_mu * Perf.ARCADE_GRIP * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo * (1.0 + CORNER_GRIP * _corner_scale * ASSIST_CG)
 		var geo := atan(wheelbase * a_lat / (speed_abs * speed_abs))
 		var peak := deg_to_rad(9.0 if not spec.race else 6.5)
 		var lim_a := clampf(geo + peak * assist_peak, deg_to_rad(3.0), lock)
@@ -1005,7 +1024,9 @@ func _update_controls(dt: float) -> void:
 		# in a drift the front wheels point along the slide (opposite lock), with the input on top
 		var along := clampf(drift_beta * 0.85 / lock, -1.0, 1.0) + in_steer * 0.25
 		target = lerpf(target, along, drift)
-	var rate := 6.0 if absf(target) > absf(_steer_smooth) else 8.0
+	# the player's wheels follow the input a little quicker (update 59: sharper turn-in); the
+	# rivals keep the rate their driving was tuned on
+	var rate := (6.0 if absf(target) > absf(_steer_smooth) else 8.0) * (STEER_QUICK if is_player else 1.0)
 	_steer_smooth = move_toward(_steer_smooth, clampf(target, -1.0, 1.0), dt * rate)
 	steer_angle = _steer_smooth * lock + misalign
 	# ackermann

@@ -59,7 +59,9 @@ func build(t, car, mode: String, night: bool) -> void:
 	var ai = AI.new()
 	ai.car = car
 	ai.track = t
-	ai.skill = 0.9
+	# the speeds the line asks for, and so where it turns yellow and red, leave the player a little
+	# margin under what the car can just hold (update 59, Jesse kept running wide following it)
+	ai.skill = 0.6
 	ai.build_profile()
 	profile = ai.profile
 	mat = ShaderMaterial.new()
