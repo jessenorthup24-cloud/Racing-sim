@@ -32,6 +32,8 @@ var rng := RandomNumberGenerator.new()
 var active := false
 var boost := 1.0
 var respawns := 0
+var wrong_t := 0.0  # seconds facing against the track (turn round, then put back on the road)
+var back_t := 0.0   # seconds spent facing backwards while moving (test stat)
 var _trace := OS.get_environment("APEX_AITRACE") != ""
 var _trace_a := int(OS.get_environment("APEX_AITRACE").get_slice(",", 0)) if OS.get_environment("APEX_AITRACE") != "" else 0
 var _trace_b := int(OS.get_environment("APEX_AITRACE").get_slice(",", 1)) if OS.get_environment("APEX_AITRACE") != "" else 0
@@ -261,6 +263,13 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		sat_t = maxf(sat_t - dt * 1.5, 0.0)
 	delta = clampf(delta, -lim, lim)
 	var steer := clampf(delta / lock, -1.0, 1.0)
+	# turned round by a hit (update 56: Jesse saw a rival race backwards): the line is behind the
+	# car, where the steering above comes out near zero, so the car kept rolling backwards down the
+	# road. Turn hard toward the line instead, the other way while still rolling backwards, so the
+	# nose swings round.
+	if local.z > 0.0:
+		var side := signf(local.x) if absf(local.x) > 0.05 else 1.0
+		steer = side * (-1.0 if v < -1.0 else 1.0)
 	# catch slides: steer into the yaw
 	var vel_local: Vector3 = car.global_transform.basis.inverse() * car.linear_velocity
 	var slip_ang := atan2(vel_local.x, maxf(-vel_local.z, 1.0))
@@ -324,6 +333,23 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	if _trace and Engine.get_physics_frames() % 15 == 0 and idx >= _trace_a and idx <= _trace_b:
 		print("TR %s idx %d lat %+.1f line %+.1f off %+.1f latoff %+.1f wander %+.1f v %.0f vt %.0f steer %+.2f slip %+.2f wl %.1f wr %.1f" % [name, idx, lat, track.line[idx], off, lat_off, wander, v * 3.6, vt * 3.6, car.in_steer, slip_ang, wall_l, wall_r])
 	_recover(dt, v)
+	if race_on:
+		# facing against the track while moving (update 56: Jesse saw a rival race backwards)
+		var fw: Vector3 = -car.global_transform.basis.z
+		var facing: float = fw.dot(track.fwd[track.idx(idx)])
+		if facing < -0.3 and car.linear_velocity.length() > 3.0:
+			back_t += dt
+		# still facing the wrong way after a few seconds of trying to turn: back on the road
+		if facing < -0.2:
+			wrong_t += dt
+			if wrong_t > 3.0:
+				wrong_t = 0.0
+				respawn()
+				return
+		else:
+			wrong_t = maxf(0.0, wrong_t - dt * 2.0)
+			if OS.get_environment("APEX_BACKDBG") != "" and Engine.get_physics_frames() % 30 == 0:
+				print("BACK %s t%.1f s%.0f v %.1f gear %d thr %.2f brk %.2f steer %.2f rev %s stuck %.1f prog %.1f" % [name, race_t, s, v, car.gear, car.in_throttle, car.in_brake, car.in_steer, car.force_reverse, stuck, fposmod(s - _prog_s, track.length)])
 
 
 func _gap(o) -> float:

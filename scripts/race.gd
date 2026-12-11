@@ -90,6 +90,7 @@ var tyres_on := false
 var drift_mode = null   # drift events: the scoring, clock and readout
 var drag_mode = null    # drag runs: the strip, the shifts and the timing (build 33)
 var replay     # tyre wear and pit stops (endurance events, 5+ lap races)
+var _spin_test := float(OS.get_environment("APEX_SPIN_AT")) if OS.get_environment("APEX_SPIN_AT") != "" else -1.0
 var _rw_test := float(OS.get_environment("APEX_REWIND_AT")) if OS.get_environment("APEX_REWIND_AT") != "" else -1.0
 
 
@@ -781,6 +782,15 @@ func _physics_process(delta: float) -> void:
 		_drift_bot(delta)
 	if on:
 		_positions()
+		if _spin_test > 0.0 and race_time > _spin_test:
+			# test: turn every rival round on the spot, keeping its speed, as a big hit would
+			_spin_test = -1.0
+			for c in cars:
+				if c != player:
+					var lv: Vector3 = c.linear_velocity
+					c.global_transform = Transform3D(c.global_transform.basis.rotated(Vector3.UP, PI), c.global_transform.origin)
+					c.linear_velocity = lv
+			print("SPIN_AT t=%.2f" % race_time)
 		if results_ui == null:
 			replay.record()
 		if rewind and not player_finished:
@@ -1641,7 +1651,7 @@ func _show_results() -> void:
 		print("PLAYER contacts ", contacts, " damage ", player.damage)
 		for c in cars:
 			var d = ais.get(c)
-			print("AISTAT %-14s %-28s hits %d car_hits %d respawns %d spins %d" % [String(d.name) if d else "?", c.spec.name, c.get_meta("hits", 0), c.get_meta("car_hits", 0), d.respawns if d else -1, d.spins if d else -1])
+			print("AISTAT %-14s %-28s hits %d car_hits %d respawns %d spins %d back %.1f" % [String(d.name) if d else "?", c.spec.name, c.get_meta("hits", 0), c.get_meta("car_hits", 0), d.respawns if d else -1, d.spins if d else -1, d.back_t if d else 0.0])
 		if OS.get_environment("APEX_RESULTS") == "":
 			get_tree().quit()
 			return

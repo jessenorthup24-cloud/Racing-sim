@@ -307,3 +307,4 @@ Second round, one update each:
 13. **Save photo** (update 53, live): photo mode saves to your gallery.
 14. **Tilt calibration** (update 54, live): set straight and full lock, then try it.
 15. **Your cars as picture cards** (update 55, live): every "your cars that fit" suggestion shows the car, its name, class and PI.
+16. **Rivals turn round after a spin** (update 56, live): no more rivals racing backwards.
