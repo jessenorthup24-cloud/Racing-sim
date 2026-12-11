@@ -339,6 +339,8 @@ const PAD_DEFAULTS := {
 	"up": [Rect2(-112, -330, 88, 66), true],
 	"down": [Rect2(-206, -330, 88, 66), true],
 	"shift": [Rect2(24, -250, 230, 226), false],
+	# drag runs (build 36): one big button on the right, Throttle to rev, then Shift after the green
+	"drag": [Rect2(-254, -250, 230, 226), true],
 }
 
 const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down", "shift": "Shift"}
@@ -395,9 +397,13 @@ func _build_pads() -> void:
 		tilt_meter.draw.connect(_draw_tilt)
 		root.add_child(tilt_meter)
 	var vs := get_viewport().get_visible_rect().size
-	var rects := pad_rects(game, vs, ["gas", "shift"], false) if drag else pad_rects(game, vs, pads_in_use(game))
-	for n in rects:
-		_pad(n, rects[n])
+	if drag:
+		# one button: the throttle before the green, the Shift button after it (Jesse, build 36)
+		_pad("gas", pad_rects(game, vs, ["drag"], false).drag)
+	else:
+		var rects := pad_rects(game, vs, pads_in_use(game))
+		for n in rects:
+			_pad(n, rects[n])
 	var op: float = game.setting("touch_opacity")
 	for n in pads:
 		pads[n].modulate.a = op
@@ -420,6 +426,8 @@ func set_touch_visible(on: bool) -> void:
 
 
 static func draw_pad(c: Control, name: String, pressed: bool) -> void:
+	if name == "gas" and c.get_meta("as_shift", false):
+		name = "shift"
 	var r := Rect2(Vector2.ZERO, c.size)
 	var bg := Color(1, 1, 1, 0.16) if pressed else Color(0.04, 0.045, 0.06, 0.38)
 	var border := UI.ACCENT if pressed and name in ["gas"] else (Color(1, 1, 1, 0.5) if pressed else Color(1, 1, 1, 0.22))
@@ -717,7 +725,8 @@ func _input(event: InputEvent) -> void:
 ## Anywhere clear of the pedals, steering pads and the top bar can be swiped to look round the car.
 func _in_look_zone(pos: Vector2) -> bool:
 	var vs := get_viewport().get_visible_rect().size
-	return pos.y > vs.y * 0.2 and race != null and race.cam != null
+	# drag runs keep the camera to its own cuts (Jesse, build 36), so no swiping there
+	return pos.y > vs.y * 0.2 and race != null and race.cam != null and not drag
 
 
 func _set_look_hold() -> void:
@@ -740,7 +749,9 @@ func _pad_at(pos: Vector2) -> String:
 
 
 func _on_pad_down(p: String) -> void:
-	if p == "shift":
+	if p == "gas" and drag and pads.has("gas") and pads.gas.get_meta("as_shift", false):
+		race.drag_mode.shift()
+	elif p == "shift":
 		if race and race.drag_mode:
 			race.drag_mode.shift()
 	elif p == "up":
@@ -853,11 +864,14 @@ func _process(delta: float) -> void:
 	_tick -= delta
 	rpm_bar.queue_redraw()
 	var show_gauge: bool = car != null and car.prestart
-	if drag and pads.has("shift") and race and race.drag_mode:
-		var hot: bool = race.drag_mode.in_band()
-		if pads.shift.get_meta("hot", false) != hot:
-			pads.shift.set_meta("hot", hot)
-			pads.shift.queue_redraw()
+	if drag and pads.has("gas") and race and race.drag_mode:
+		var dm = race.drag_mode
+		var as_shift: bool = dm.running or dm.done
+		var hot: bool = as_shift and dm.in_band()
+		if pads.gas.get_meta("hot", false) != hot or pads.gas.get_meta("as_shift", false) != as_shift:
+			pads.gas.set_meta("hot", hot)
+			pads.gas.set_meta("as_shift", as_shift)
+			pads.gas.queue_redraw()
 	if launch_gauge.visible != show_gauge:
 		launch_gauge.visible = show_gauge
 	if show_gauge:

@@ -43,6 +43,10 @@ var _rival_target := 0.9
 var _rival_rev := 0.64
 var _after := 0.0
 var _bot_shift := 0.9
+# camera cuts through the run (build 36): the launch from the side, then three angles in an
+# order that changes from run to run
+var _shots := ["rear", "wheel", "high"]
+const CUTS := [0.0, 0.42, 0.76]   # share of the distance for the 2nd and 3rd cut; the 1st is time based
 
 var _ui: Control
 var _top: Control
@@ -130,6 +134,7 @@ func _rev_to(c, x: float) -> float:
 
 ## The green: the rival launches on the revs it held (the player's launch is judged by the race).
 func start(player_launch: String) -> void:
+	_shots.shuffle()
 	running = true
 	t = 0.0
 	launch_grade = player_launch
@@ -160,6 +165,7 @@ func step(delta: float) -> void:
 				race.finish_order.append(c)
 				if c == car:
 					get_node("/root/Sfx").ui("racing", "checkpoint", -6.0)
+	_direct()
 	if not done:
 		_rival_shifts()
 		if race.autopilot and not et.has(car):
@@ -180,6 +186,23 @@ func step(delta: float) -> void:
 		if _grade_t <= 0.0 and _grade_l:
 			_grade_l.text = ""
 	_hud_update()
+
+
+## Which camera angle this moment of the run gets.
+func _direct() -> void:
+	if race.cam == null:
+		return
+	var shot := "side"
+	if t >= 1.1:
+		var k := 0
+		var frac := travelled(car) / maxf(dist, 1.0)
+		for i in range(1, CUTS.size()):
+			if frac >= CUTS[i]:
+				k = i
+		shot = _shots[k]
+		if OS.get_environment("APEX_DRAGSHOT") != "":
+			shot = OS.get_environment("APEX_DRAGSHOT")
+	race.cam.drag_shot = shot
 
 
 func _finish(ok: bool) -> void:

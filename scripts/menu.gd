@@ -280,17 +280,17 @@ func _menu_shots(pages: PackedStringArray) -> void:
 func _showroom() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.03, 0.038, 0.06)
+	env.background_color = Color(0, 0, 0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.5, 0.53, 0.6)
-	env.ambient_light_energy = 0.35
+	env.ambient_light_energy = 0.22
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.4
 	env.glow_hdr_threshold = 1.2
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.03, 0.038, 0.06)
-	env.fog_density = 0.018
+	env.fog_light_color = Color(0, 0, 0)
+	env.fog_density = 0.07
 	# a studio "sky" that only the paint sees: soft boxes overhead and a light strip at the horizon
 	var sky := Sky.new()
 	var sm := ShaderMaterial.new()
@@ -301,12 +301,16 @@ func _showroom() -> void:
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env.sky = sky
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# the dark floor pools band in 8-bit; a dither in the tonemap smooths them (menu only)
+	get_viewport().use_debanding = true
+	tree_exiting.connect(func(): get_viewport().use_debanding = false)
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	# the stage (build 34, Jesse: make it more appealing): a dark gloss floor with a faint tile
-	# grid, a raised turntable with a lit edge, a curved studio wall with light strips behind,
-	# and a soft box overhead. All plain meshes with cheap shaders; only the key light casts.
+	# the stage (build 36, Jesse: the rings looked weird; pitch black with little lights round
+	# the car pointing in at it). A black floor with a soft pool under the car, and six small
+	# floor fixtures in a ring, each a real spot light aimed at the car with a faint beam.
+	# Six fixture spots + the overhead key stay inside the Mobile renderer's 8 spots per mesh.
 	var floor := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(80, 80)
@@ -314,129 +318,119 @@ func _showroom() -> void:
 	var fm := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;
+uniform float n = 6.0;
+uniform float rad = 4.6;
+uniform float off = 0.5236;
 varying vec3 wp;
 void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz; }
-void fragment(){ float d = length(wp.xz); float pool = exp(-d * d * 0.018);
-vec3 c = mix(vec3(0.012,0.014,0.022), vec3(0.06,0.065,0.085), pool);
-vec2 g = abs(fract(wp.xz / 2.0) - 0.5);
-float line = 1.0 - smoothstep(0.0, 0.012, min(g.x, g.y));
-c += vec3(0.25,0.3,0.4) * line * 0.05 * exp(-d * 0.08);
-float halo = exp(-pow(d - 3.75, 2.0) * 6.0);
-c += vec3(0.25, 0.55, 1.0) * halo * 0.06;
-ALBEDO = c; ROUGHNESS = 0.28; METALLIC = 0.0; SPECULAR = 0.42; }"""
+void fragment(){ float d = length(wp.xz);
+vec3 c = vec3(0.05,0.052,0.06) * exp(-d * d * 0.07);
+// a small warm spill on the floor in front of each fixture
+float a = atan(wp.z, wp.x) - off;
+float seg = 6.28318 / n;
+float k = floor(a / seg + 0.5);
+float aa = off + k * seg;
+vec2 f = vec2(cos(aa), sin(aa)) * rad;
+vec2 dir = -normalize(f);
+vec2 q = wp.xz - f;
+float along = dot(q, dir);
+float across = abs(q.x * dir.y - q.y * dir.x);
+float w = 0.12 + max(along, 0.0) * 0.22;
+float spill_k = smoothstep(0.1, 0.35, along) * exp(-along * 1.25) * exp(-across * across / (w * w));
+vec3 spill = vec3(1.0,0.9,0.75) * spill_k * 0.3;
+EMISSION = spill;
+ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.16 * exp(-d * d * 0.06); }"""
 	fm.shader = sh
 	floor.material_override = fm
+	floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	floor.layers = 2   # the fixtures skip the floor: their grazing cones drew ink-blot shapes
 	add_child(floor)
-	# turntable: a low disc with fine rings on top and a glowing strip round its edge
-	var tt := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 3.5
-	cm.bottom_radius = 3.56
-	cm.height = 0.1
-	cm.radial_segments = 64
-	cm.rings = 1
-	tt.mesh = cm
-	tt.position.y = -0.05
-	var tm := ShaderMaterial.new()
-	tm.shader = Shader.new()
-	tm.shader.code = """shader_type spatial;
-varying vec3 lp;
-void vertex(){ lp = VERTEX; }
-void fragment(){ float r = length(lp.xz);
-float top = step(0.04, lp.y);
-float grooves = smoothstep(0.35, 0.5, abs(fract(r * 6.0) - 0.5));
-vec3 c = vec3(0.045, 0.05, 0.065) + vec3(0.02) * grooves * top;
-float edge = (1.0 - top) * smoothstep(-0.05, 0.0, lp.y) * (1.0 - smoothstep(0.02, 0.04, lp.y));
-float lip = top * smoothstep(3.42, 3.47, r);
-ALBEDO = c; ROUGHNESS = mix(0.5, 0.22, top); SPECULAR = 0.6;
-EMISSION = vec3(0.35, 0.7, 1.6) * (edge * 2.2 + lip * 0.6); }"""
-	tt.material_override = tm
-	add_child(tt)
-	# the curved wall behind, with tall light strips that the paint picks up
-	var wall := MeshInstance3D.new()
-	var wc := CylinderMesh.new()
-	wc.top_radius = 15.0
-	wc.bottom_radius = 15.0
-	wc.height = 9.0
-	wc.radial_segments = 48
-	wc.rings = 1
-	wc.cap_top = false
-	wc.cap_bottom = false
-	wall.mesh = wc
-	wall.position.y = 4.5
-	var wm := ShaderMaterial.new()
-	wm.shader = Shader.new()
-	wm.shader.code = """shader_type spatial;
-render_mode cull_front, unshaded;
-varying vec3 lp;
-void vertex(){ lp = VERTEX; }
-void fragment(){ float a = atan(lp.z, lp.x);
-float s = fract(a * 24.0 / 6.28318);
-float strip = smoothstep(0.47, 0.49, s) * (1.0 - smoothstep(0.51, 0.53, s));
-float h = clamp((lp.y + 4.5) / 9.0, 0.0, 1.0);
-float fade = smoothstep(0.02, 0.25, h) * (1.0 - smoothstep(0.55, 0.85, h));
-vec3 c = mix(vec3(0.02, 0.024, 0.036), vec3(0.008, 0.009, 0.014), h);
-c += vec3(0.04, 0.05, 0.08) * exp(-pow(h - 0.12, 2.0) * 60.0);
-c += vec3(0.55, 0.75, 1.0) * strip * fade * 0.5;
-ALBEDO = c; }"""
-	wall.material_override = wm
-	add_child(wall)
-	# a soft box overhead: a ring of light seen when you look up in Inspect
-	var box := MeshInstance3D.new()
-	var tor := TorusMesh.new()
-	tor.inner_radius = 3.3
-	tor.outer_radius = 3.5
-	tor.rings = 48
-	tor.ring_segments = 6
-	box.mesh = tor
-	box.position.y = 7.5
-	var bm := StandardMaterial3D.new()
-	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bm.albedo_color = Color(1.6, 1.7, 2.0)
-	box.material_override = bm
-	box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(box)
-	for m in [tt, wall]:
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_fixtures()
 	turntable = Node3D.new()
 	add_child(turntable)
+	# overhead key, the only light that casts, so the car sits on its own shadow
 	var key := SpotLight3D.new()
-	key.position = Vector3(3.5, 7.0, 4.5)
-	key.look_at_from_position(key.position, Vector3(0, 0.4, 0), Vector3.UP)
-	key.spot_range = 20.0
-	key.spot_angle = 38.0
-	key.light_energy = 18.0
+	key.position = Vector3(0.0, 8.0, 1.5)
+	key.look_at_from_position(key.position, Vector3(0, 0.3, 0), Vector3.UP)
+	key.spot_range = 14.0
+	key.spot_angle = 30.0
+	key.spot_angle_attenuation = 1.8
+	key.light_energy = 6.0
+	key.light_specular = 0.6
 	key.shadow_enabled = true
-	key.light_color = Color(1.0, 0.96, 0.9)
+	key.light_color = Color(1.0, 0.97, 0.92)
 	add_child(key)
-	var rim := SpotLight3D.new()
-	rim.position = Vector3(-4.0, 4.0, -5.0)
-	rim.look_at_from_position(rim.position, Vector3(0, 0.6, 0), Vector3.UP)
-	rim.spot_range = 18.0
-	rim.spot_angle = 40.0
-	rim.light_energy = 9.0
-	rim.light_color = Color(0.7, 0.8, 1.0)
-	add_child(rim)
-	var fill := OmniLight3D.new()
-	fill.position = Vector3(-3, 1.5, 4)
-	fill.omni_range = 9.0
-	fill.light_energy = 1.2
-	fill.light_color = Color(0.75, 0.8, 1.0)
-	fill.light_specular = 0.0   # no hot spot on the gloss floor
-	add_child(fill)
-	for side in [-1.0, 1.0]:
-		var acc := OmniLight3D.new()
-		acc.position = Vector3(4.8 * side, 1.5, -4.0)
-		acc.omni_range = 7.0
-		acc.light_energy = 1.3
-		acc.light_specular = 0.0
-		acc.light_color = Color(0.4, 0.65, 1.0) if side < 0.0 else Color(1.0, 0.45, 0.35)
-		add_child(acc)
 	cam = Camera3D.new()
 	cam.fov = 34.0
 	add_child(cam)
 	cam.make_current()
 	_frame_cam(5.0, true)
+
+
+func _fixtures() -> void:
+	const N := 6
+	const RAD := 4.6
+	var housing := CylinderMesh.new()
+	housing.top_radius = 0.15
+	housing.bottom_radius = 0.17
+	housing.height = 0.34
+	housing.radial_segments = 16
+	housing.rings = 1
+	var hm := StandardMaterial3D.new()
+	hm.albedo_color = Color(0.16, 0.16, 0.18)
+	hm.metallic = 0.7
+	hm.roughness = 0.3
+	var lens := CylinderMesh.new()
+	lens.top_radius = 0.125
+	lens.bottom_radius = 0.125
+	lens.height = 0.02
+	lens.radial_segments = 16
+	lens.rings = 1
+	var lm := StandardMaterial3D.new()
+	lm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	lm.albedo_color = Color(3.2, 3.0, 2.7)
+	var stand := CylinderMesh.new()
+	stand.top_radius = 0.03
+	stand.bottom_radius = 0.2
+	stand.height = 0.12
+	stand.radial_segments = 16
+	stand.rings = 1
+	for i in N:
+		var ang := (float(i) + 0.5) * TAU / N
+		var pos := Vector3(cos(ang) * RAD, 0.0, sin(ang) * RAD)
+		var base := MeshInstance3D.new()
+		base.mesh = stand
+		base.material_override = hm
+		base.position = pos + Vector3(0, 0.06, 0)
+		base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(base)
+		# the can, tilted up at the car on its little yoke
+		var head := Node3D.new()
+		add_child(head)
+		head.look_at_from_position(pos + Vector3(0, 0.3, 0), Vector3(0, 0.45, 0), Vector3.UP)
+		var can := MeshInstance3D.new()
+		can.mesh = housing
+		can.material_override = hm
+		can.rotation.x = -PI * 0.5
+		can.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		head.add_child(can)
+		var glass := MeshInstance3D.new()
+		glass.mesh = lens
+		glass.material_override = lm
+		glass.rotation.x = -PI * 0.5
+		glass.position.z = -0.17
+		glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		head.add_child(glass)
+		var sp := SpotLight3D.new()
+		sp.position.z = -0.18
+		sp.spot_range = 9.0
+		sp.spot_angle = 26.0
+		sp.spot_angle_attenuation = 1.4
+		sp.light_energy = 3.2
+		sp.light_specular = 0.8
+		sp.light_cull_mask = 1
+		sp.light_color = Color(1.0, 0.95, 0.88) if i % 2 == 0 else Color(0.9, 0.95, 1.0)
+		head.add_child(sp)
 
 
 func _frame_cam(length: float, instant := false) -> void:

@@ -941,7 +941,7 @@ func _player_input(delta: float) -> void:
 			hb = 1.0
 		var rx := Input.get_joy_axis(j, JOY_AXIS_RIGHT_X)
 		var ry := Input.get_joy_axis(j, JOY_AXIS_RIGHT_Y)
-		if cam and (absf(rx) > 0.2 or absf(ry) > 0.2):
+		if cam and not drag_mode and (absf(rx) > 0.2 or absf(ry) > 0.2):
 			cam.look(-rx * delta * 3.2 if absf(rx) > 0.2 else 0.0, ry * delta * 1.6 if absf(ry) > 0.2 else 0.0)
 			cam.look_hold = true
 			_pad_look = true

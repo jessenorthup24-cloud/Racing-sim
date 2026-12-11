@@ -19,6 +19,10 @@ var _look_t := 0.0
 ## a little behind the car and looking across and ahead, so both cars are in shot.
 var side_dir := Vector3.ZERO
 var side_fwd := Vector3.FORWARD
+## Drag cuts (build 36, Jesse: no swiping, cut between angles during the run): "side" is the
+## launch view above; the others ride with the car. drag_mode sets the shot as the run goes.
+var drag_shot := "side"
+var _shot_now := ""
 ## Hood and bumper spots measured from each car's body (build 19, tools/bake_cams.gd):
 ## id -> [hood_y, hood_z, bumper_y, bumper_z] in the car's own space.
 static var _cams := {}
@@ -66,6 +70,29 @@ func shake(a: float) -> void:
 
 func _side_view() -> bool:
 	return side_dir != Vector3.ZERO and mode == 0 and not looking()
+
+
+## Where a drag cut puts the camera and what it looks at, from the car and the strip's axes.
+func _shot(name: String) -> Array:
+	var car = target
+	var d: Dictionary = car.spec.dims
+	var p: Vector3 = car.global_position
+	var f := side_fwd
+	var sd := side_dir
+	var L: float = d.length
+	var W: float = d.width
+	match name:
+		"rear":
+			# low behind the rear corner on the player's side, looking down the strip past the car
+			return [p + sd * (W * 0.5 + 1.1) - f * (L * 0.5 + 2.6) + Vector3.UP * 0.45, p + f * 9.0 - sd * 0.4 + Vector3.UP * 0.7, 50.0]
+		"high":
+			# high off the player's side, a little ahead, both cars in the frame
+			# aim across at the rival's lane, but stay on the player's car if the rival is far off
+			return [p + sd * 11.0 - f * 2.0 + Vector3.UP * 6.5, p - sd * 2.4 + f * 3.5, 48.0]
+		"wheel":
+			# down by the front wheel, looking back along the flank
+			return [p + sd * (W * 0.5 + 1.5) + f * (L * 0.5 + 0.5) + Vector3.UP * 0.35, p - f * (L * 0.35) + Vector3.UP * 0.5, 56.0]
+	return []
 
 
 func _side_pos() -> Vector3:
@@ -120,7 +147,16 @@ func _physics_process(delta: float) -> void:
 	elif not look_hold:
 		_look_t -= delta
 	var free := looking()
-	if _side_view():
+	var cut := _shot(drag_shot) if _side_view() and drag_shot != "side" else []
+	if not cut.is_empty():
+		# a hard cut to the new angle, then it rides with the car
+		global_position = cut[0]
+		_pos = cut[0]
+		look_at(cut[1], Vector3.UP)
+		if _shot_now != drag_shot:
+			_shot_now = drag_shot
+			_fov = cut[2]
+	elif _side_view():
 		var des := _side_pos()
 		# follow tight across and up, a touch looser along the strip so the launch pulls away
 		var along := (des - _pos).dot(side_fwd)
@@ -173,6 +209,8 @@ func _physics_process(delta: float) -> void:
 		tf += 8.0
 	if _side_view():
 		tf = 44.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 8.0
+		if not cut.is_empty():
+			tf = cut[2] + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 6.0
 	_fov = lerpf(_fov, tf, 1.0 - exp(-delta * 3.0))
 	fov = _fov
 	# shake: impacts, kerbs and a little at speed

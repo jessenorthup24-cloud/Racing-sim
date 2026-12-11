@@ -176,6 +176,13 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Black showroom and drag cuts** (build 36): the showroom is a pitch black stage with six
+  small floor lights round the car, each a spot aimed in at it with a soft spill on the floor
+  (the floor is on its own layer so the grazing spots skip it; `menu.gd _fixtures`). In drag runs
+  the one big button is Throttle before the green and Shift after it, swiping no longer moves the
+  camera, and the camera cuts from the launch view to a low rear, a low front wheel and a high
+  side shot in a new order each run (`drag_mode.gd _direct`, `camera_rig.gd _shot`;
+  `APEX_DRAGSHOT=<name>` holds one shot for testing).
 - **Series pictures and a clearer menu** (build 35): each Series card shows a typical car of its
   type and, when one of yours fits the next round, your car beside it. A round now names your car
   of that type whose upgrades took it out of the class, and opens it in the Garage
