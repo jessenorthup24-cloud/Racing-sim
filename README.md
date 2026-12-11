@@ -176,6 +176,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Photo saves on Android** (build 58): Save photo in replay photo mode hands the picture to the phone's media store, so it lands in the gallery under Pictures, Apex GT, instead of writing straight to a folder Android keeps games out of. Every saved photo carries the Apex GT logo in the bottom-right corner.
 - **Rivals recover on their own** (build 57): a rival knocked round handles it like a driver: while still rolling backwards it swings its nose round; from a stop it does a three-point turn using the road's width, stops before changing direction, waits for cars coming up behind and never backs into a car. The quick reset from build 56 is gone; a car is only put back on the road if it is flipped or still facing the wrong way after 20 seconds, and a car nose-in to a wall gets three tries at backing out first.
 - **Drag launch tap** (build 57): a tap left over from revving for the launch no longer counts as an early shift in the first moment after the green (a press with the needle in the shift band still shifts).
 - **Smoother load-in** (build 57): under the loading screen the game draws a few frames with every effect showing and the camera looking round the circuit, so the phone builds its shaders before the race appears.

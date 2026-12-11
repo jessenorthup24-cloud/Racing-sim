@@ -6,6 +6,7 @@ extends Node
 
 const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
+const PhotoFx = preload("res://scripts/photo_fx.gd")
 const RATE := 20.0
 const N := 14   # px py pz qx qy qz qw steer speed rpm throttle lat_g long_g brake
 const SPEEDS := [0.25, 0.5, 1.0, 2.0, 4.0]
@@ -38,6 +39,9 @@ var _photo := false
 var _photo_hint: Label
 var _save_b: Button   # photo mode: saves the shot to the phone's Pictures (update 53)
 var last_photo := ""
+var _blur_b: Button   # photo mode: focus blur Off, Soft, Strong (update 58)
+var _blur_level := 0
+const PHOTO_BLUR_READY := false   # wheel blur and focus blur still being tuned
 var _drag := false
 var _drag_d := 0.0
 var _back_cb: Callable
@@ -127,6 +131,7 @@ func stop() -> void:
 		return
 	active = false
 	_photo = false
+	_photo_fx()
 	if _layer:
 		_layer.queue_free()
 		_layer = null
@@ -210,6 +215,8 @@ func _process(delta: float) -> void:
 			_refresh_ui()
 	_apply(t)
 	_update_cam(delta)
+	if _photo:
+		_photo_fx()
 	if _slider and not _slider.has_meta("drag"):
 		_slider.set_value_no_signal(t)
 	if _time_l:
@@ -349,6 +356,15 @@ func _build_ui() -> void:
 	_save_b.offset_bottom = -24
 	_save_b.visible = false
 	_layer.add_child(_save_b)
+	_blur_b = UI.button("", _cycle_blur, false, 210, 54)
+	_blur_b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_blur_b.offset_left = -444
+	_blur_b.offset_top = -78
+	_blur_b.offset_right = -234
+	_blur_b.offset_bottom = -24
+	_blur_b.visible = false
+	_layer.add_child(_blur_b)
+	_blur_text()
 	UI.fade_in(_ui, 0.25)
 	_refresh_ui()
 	if race.game.pad_mode:
@@ -377,6 +393,8 @@ func _photo_mode() -> void:
 		_set_cam(2)
 	_ui.visible = false
 	_save_b.visible = true
+	_blur_b.visible = PHOTO_BLUR_READY
+	_photo_fx()
 	_flash_hint("Photo mode: drag to look around, Save photo keeps it, tap anywhere else for the controls.")
 
 
@@ -384,6 +402,30 @@ func _leave_photo() -> void:
 	_photo = false
 	_ui.visible = true
 	_save_b.visible = false
+	_blur_b.visible = false
+	_photo_fx()
+
+
+## Wheel blur on every car and focus blur on the camera while in photo mode, off otherwise.
+func _photo_fx() -> void:
+	for c in race.cars:
+		PhotoFx.wheel_blur(c, c.speed, PHOTO_BLUR_READY and _photo and active)
+	var on := _photo and active
+	var live := get_viewport().get_camera_3d()
+	for cam in [_cam, race.cam]:
+		if cam:
+			PhotoFx.focus(cam, _watched().global_position + Vector3.UP * 0.6, _blur_level if on and cam == live else 0)
+
+
+func _cycle_blur() -> void:
+	_blur_level = (_blur_level + 1) % 3
+	_blur_text()
+	_photo_fx()
+
+
+func _blur_text() -> void:
+	if _blur_b:
+		_blur_b.text = "Focus blur: " + ["Off", "Soft", "Strong"][_blur_level]
 
 
 func _flash_hint(text: String) -> void:
@@ -400,20 +442,30 @@ func _save_photo() -> void:
 	if not _photo:
 		return
 	_save_b.visible = false
+	_blur_b.visible = false
 	var hint_a := _photo_hint.modulate.a
 	_photo_hint.modulate.a = 0.0
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	if not is_instance_valid(_save_b):
 		return   # replay closed while the shot was taken
-	var img := get_viewport().get_texture().get_image()
+	var img := PhotoFx.stamp_logo(get_viewport().get_texture().get_image())
 	_save_b.visible = _photo
+	_blur_b.visible = _photo and PHOTO_BLUR_READY
 	_photo_hint.modulate.a = hint_a
 	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
 	var name := "ApexGT_%s.png" % stamp
 	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	var ok := false
-	if dir != "" and OS.get_environment("APEX_PHOTO_LOCAL") == "":
+	if OS.get_name() == "Android" and OS.get_environment("APEX_PHOTO_LOCAL") == "":
+		# update 58: Android keeps the game out of Pictures, so hand the photo to the phone's
+		# media store, which files it in the gallery (Jesse's S24 refused the direct write)
+		var err := PhotoFx.save_android(img.save_png_to_buffer(), name)
+		ok = err == ""
+		dir = "Pictures/Apex GT"
+		if not ok:
+			print("PHOTO android save failed: ", err)
+	elif dir != "" and OS.get_environment("APEX_PHOTO_LOCAL") == "":
 		dir = dir.path_join("Apex GT")
 		if DirAccess.make_dir_recursive_absolute(dir) in [OK, ERR_ALREADY_EXISTS]:
 			ok = img.save_png(dir.path_join(name)) == OK and FileAccess.file_exists(dir.path_join(name))

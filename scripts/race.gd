@@ -1799,6 +1799,7 @@ func _show_results() -> void:
 				await get_tree().create_timer(1.2).timeout
 				await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_png("/tmp/replay_%s.png" % shot[0])
+			replay._orbit_dist = float(OS.get_environment("APEX_ORBIT")) if OS.get_environment("APEX_ORBIT") != "" else replay._orbit_dist
 			replay._photo_mode()
 			await get_tree().create_timer(3.5).timeout
 			await RenderingServer.frame_post_draw

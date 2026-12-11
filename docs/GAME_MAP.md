@@ -309,3 +309,4 @@ Second round, one update each:
 15. **Your cars as picture cards** (update 55, live): every "your cars that fit" suggestion shows the car, its name, class and PI.
 16. **Rivals turn round after a spin** (update 56, live): no more rivals racing backwards.
 17. **Rivals recover on their own, drag launch tap, smoother load-in** (update 57, live): three-point turns and waiting for traffic instead of resets; leftover launch taps no longer shift; shaders warmed under the loading screen.
+18. **Photo saves to the gallery, with logo** (update 58, live): Android save goes through the phone's media store (Pictures, Apex GT); logo stamped bottom-right. Wheel blur and focus blur are built but switched off (PHOTO_BLUR_READY in replay.gd): the first focus blur softened the car itself and the wheel discs covered the rims.
