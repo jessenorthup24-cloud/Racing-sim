@@ -206,11 +206,18 @@ uniform float night = 0.0;
 uniform vec3 glass : source_color = vec3(0.16, 0.22, 0.28);
 uniform vec3 lit : source_color = vec3(1.0, 0.82, 0.55);
 uniform float neon = 0.0;
+// build 25: the sky the glass reflects, so towers pick up blue by day and orange at dusk
+uniform vec3 sky_a : source_color = vec3(0.74, 0.86, 0.96);
+uniform vec3 sky_b : source_color = vec3(0.16, 0.42, 0.82);
 varying vec3 lp;
 varying vec3 sc;
 varying vec4 cust;
 varying vec3 ln;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// a random value per window, read from the shared noise texture (sin() hashes speckle on some GPUs)
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+float rnd(vec2 cell) { return textureLod(fx_noise, (mod(floor(cell), 512.0) + 0.5) / 512.0, 0.0).g; }
+// a soft step a pixel wide, so window edges stay crisp up close and do not crawl far away
+float aa(float e, float x, float w) { return smoothstep(e - w, e + w, x); }
 void vertex() {
 	lp = VERTEX;
 	sc = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
@@ -222,33 +229,56 @@ void fragment() {
 	float style = cust.a;            // 0..0.33 residential, ..0.66 office, ..1 glass tower
 	bool roof = ln.y > 0.6;
 	vec3 an = abs(ln);
+	float wide = an.x > an.z ? sc.z : sc.x;
 	float hx = an.x > an.z ? (lp.z + 0.5) * sc.z : (lp.x + 0.5) * sc.x;
 	float hy = lp.y * sc.y;
-	float floor_h = mix(3.3, 3.8, step(0.66, style));
-	float bay = mix(3.2, 2.2, step(0.66, style));
+	float tower = step(0.66, style);
+	float office = step(0.33, style) * (1.0 - tower);
+	float floor_h = mix(3.3, 3.8, tower);
+	float bay = mix(mix(3.2, 2.6, office), 2.2, tower);
 	vec2 g = vec2(hx / bay, hy / floor_h);
 	vec2 f = fract(g);
-	float wx = mix(0.32, 0.06, step(0.66, style));
-	float wy = mix(0.30, 0.08, step(0.66, style));
-	float win = step(wx, f.x) * step(f.x, 1.0 - wx) * step(wy, f.y) * step(f.y, 1.0 - wy * 0.6);
+	vec2 fw = max(fwidth(g), vec2(0.0001));
+	float wx = mix(mix(0.3, 0.12, office), 0.05, tower);
+	float wy = mix(mix(0.3, 0.2, office), 0.07, tower);
+	float win = aa(wx, f.x, fw.x) * (1.0 - aa(1.0 - wx, f.x, fw.x)) * aa(wy, f.y, fw.y) * (1.0 - aa(1.0 - wy * 0.6, f.y, fw.y));
+	// far away a window grid is finer than a pixel: show its average instead of a shimmer
+	float far = smoothstep(0.1, 0.35, max(fw.x, fw.y));
+	float mean_win = (1.0 - 2.0 * wx) * (1.0 - 1.6 * wy);
+	win = mix(win, mean_win, far);
 	float ground = 1.0 - step(4.2, hy);
-	float edge = step(0.6, hx) * step(hx, (an.x > an.z ? sc.z : sc.x) - 0.6);
-	win *= edge * (1.0 - ground) * step(hy, sc.y - 1.2);
+	float edge = step(0.6, hx) * step(hx, wide - 0.6);
+	float body = edge * (1.0 - ground) * step(hy, sc.y - 1.4);
+	win *= body;
 	vec3 c = base;
-	// cornice lines on residential blocks
+	// cornices on homes, spandrel bands on offices, a darker parapet along every roofline
 	c *= 1.0 - 0.18 * step(0.9, fract(hy / floor_h)) * step(style, 0.33);
-	vec3 wcol = glass * (0.8 + 0.4 * hash(floor(g) + cust.xy * 31.0));
+	c *= 1.0 - 0.12 * office * step(0.82, f.y) * (1.0 - far);
+	c *= 1.0 - 0.28 * step(sc.y - 1.0, hy) * step(hy, sc.y - 0.5);
+	// a little darker toward the street, a little lighter up top
+	c *= mix(0.8, 1.06, smoothstep(0.0, min(sc.y, 60.0), hy));
+	// glass: its own tint per pane, and the sky in it at a glancing angle
+	float pane = mix(rnd(floor(g) + floor(cust.xy * 97.0)), 0.5, far);
+	vec3 wcol = glass * (0.75 + 0.45 * pane);
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	vec3 skyc = mix(sky_a, sky_b, 0.35 + 0.3 * pane);
+	wcol = mix(wcol, skyc * 0.85, (0.25 + 0.55 * fres) * (1.0 - night * 0.85) * mix(0.6, 1.0, tower));
 	c = mix(c, wcol, win);
 	c = mix(c, vec3(0.08, 0.09, 0.1), ground * edge * 0.75);
 	if (roof) { c = base * 0.55; win = 0.0; }
 	ALBEDO = c;
-	ROUGHNESS = mix(0.88, 0.12, win);
-	METALLIC = 0.35 * win;
-	float on = step(0.45, hash(floor(g) * 1.37 + cust.xy * 17.0));
-	vec3 e = lit * win * on * night * 1.6;
+	ROUGHNESS = mix(0.88, 0.5, win);
+	METALLIC = 0.0;
+	float on = step(0.45, rnd(floor(g) + vec2(211.0, 73.0) + floor(cust.yx * 89.0)));
+	on = mix(on, 0.55, far);
+	// each lit window its own warmth and brightness
+	float wt = rnd(floor(g) + vec2(37.0, 401.0) + floor(cust.xy * 61.0));
+	wt = mix(wt, 0.5, far);
+	vec3 wl = lit * mix(vec3(1.12, 0.95, 0.8), vec3(0.8, 0.92, 1.15), smoothstep(0.55, 0.9, wt)) * mix(0.7, 1.2, wt);
+	vec3 e = wl * win * on * night * 1.6;
 	e += lit * ground * edge * night * 0.9;
 	// neon trims near the roofline
-	float trim = step(sc.y - 2.0, hy) * step(hy, sc.y - 1.2) * neon;
+	float trim = step(sc.y - 2.0, hy) * step(hy, sc.y - 1.4) * neon;
 	vec3 ncol = 0.5 + 0.5 * cos(6.2831 * (cust.r * 3.0 + vec3(0.0, 0.33, 0.67)));
 	e += ncol * trim * 3.0;
 	EMISSION = e;
@@ -294,6 +324,9 @@ void fragment() {
 
 const SKY := """
 shader_type sky;
+// the clouds are worked out at half the screen's size and blended in (build 25): soft shapes
+// need no more, and it keeps the sky cheap
+render_mode use_half_res_pass;
 uniform vec3 top : source_color = vec3(0.18, 0.42, 0.78);
 uniform vec3 horizon : source_color = vec3(0.72, 0.84, 0.95);
 uniform vec3 bottom : source_color = vec3(0.35, 0.38, 0.4);
@@ -301,45 +334,93 @@ uniform vec3 sun_col : source_color = vec3(1.0, 0.95, 0.85);
 uniform float sun_size = 0.02;
 uniform float stars = 0.0;
 uniform vec3 glow : source_color = vec3(0.0);
-// the toon sky (build 14): the gradient in soft-edged bands and flat two-tone clouds
+// the toon sky (build 14): the gradient in soft-edged bands
 uniform float toon = 0.0;
+// clouds (build 25): puffy heaps lit from the sun's side with a dark underside and a bright rim,
+// fading into the haze toward the horizon, and thin high streaks above them
 uniform float clouds = 0.0;
+uniform float wisps = 0.5;
 uniform vec3 cloud_lit : source_color = vec3(1.0);
 uniform vec3 cloud_dark : source_color = vec3(0.7, 0.76, 0.88);
+uniform float seed = 0.0;
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
 float n2(vec2 p) { return texture(fx_noise, p * 0.03125).a; }
-float fbm(vec2 p) { return n2(p) * 0.55 + n2(p * 2.1 + 5.2) * 0.3 + n2(p * 4.3 + 1.7) * 0.15; }
-void sky() {
-	vec3 d = EYEDIR;
+float shape(vec2 p) {
+	return n2(p * 0.5) * 0.5 + n2(p * 1.03 + 2.3) * 0.26 + n2(p * 2.11 + 7.1) * 0.15 + n2(p * 4.37 + 1.3) * 0.09;
+}
+vec4 cloud_layer(vec3 d, vec3 sd) {
 	float h = d.y;
-	float hh = pow(clamp(h, 0.0, 1.0), 0.55);
-	float bands = hh * 5.0;
-	hh = mix(hh, (floor(bands) + smoothstep(0.8, 1.0, fract(bands))) / 5.0, toon);
-	vec3 c = mix(horizon, top, hh);
-	c = mix(c, bottom, clamp(-h * 6.0, 0.0, 1.0));
-	c += glow * exp(-abs(h) * 14.0);
-	vec3 sd = LIGHT0_DIRECTION;
-	float sdot = dot(d, sd);
-	c += sun_col * smoothstep(1.0 - sun_size, 1.0 - sun_size * 0.6, sdot) * 6.0;
-	c += sun_col * pow(max(sdot, 0.0), 120.0) * 0.6 + sun_col * pow(max(sdot, 0.0), 8.0) * 0.12;
-	if (stars > 0.0 && h > 0.0) {
-		vec3 q = floor(d * 380.0);
-		float s = step(0.9975, hash(q));
-		c += vec3(s) * stars * smoothstep(0.0, 0.3, h);
+	if (h <= 0.0 || clouds <= 0.0) {
+		return vec4(0.0);
 	}
-	if (clouds > 0.0 && h > 0.0) {
-		vec2 uv = d.xz / (h + 0.12) * 0.7;
-		float dn = fbm(uv);
-		float t = 1.0 - clouds * 0.5;
-		float m = smoothstep(t, t + 0.015, dn) * smoothstep(0.02, 0.14, h);
-		// the side facing the sun is lit, the rest in flat shade
-		vec2 toward = normalize(LIGHT0_DIRECTION.xz + vec2(0.0001));
-		float lit = 1.0 - smoothstep(t + 0.03, t + 0.045, fbm(uv + toward * 0.09));
-		vec3 cc = mix(cloud_dark, cloud_lit, lit);
-		c = mix(c, cc, m);
+	// a flat layer overhead; the +0.2 keeps the shapes from smearing into streaks at the horizon
+	vec2 uv = d.xz / (h + 0.2) * 1.9 + vec2(seed * 7.3, seed * 3.1);
+	vec2 w = vec2(n2(uv * 0.31 + 3.1), n2(uv * 0.31 + 9.7)) - 0.5;
+	vec2 p = uv + w * 1.8;
+	float s0 = shape(p);
+	float t = 1.0 - clouds * 0.66;
+	float dens = smoothstep(t, t + 0.16, s0);
+	// ragged edges
+	float det = n2(p * 6.3 + 4.0);
+	dens = clamp(dens * (1.0 + 0.25 * det) - (1.0 - dens) * det * 0.7, 0.0, 1.0);
+	// light: thinner toward the sun means that side catches it
+	vec2 tw = normalize(sd.xz + vec2(0.0001)) * 0.45;
+	float s1 = n2((p + tw) * 0.5) * 0.5 + n2((p + tw) * 1.03 + 2.3) * 0.26 + n2((p + tw) * 2.11 + 7.1) * 0.15;
+	float lit = smoothstep(-0.04, 0.1, (s0 - 0.09 * n2(p * 4.37 + 1.3)) - s1);
+	float core = smoothstep(t + 0.08, t + 0.42, s0);
+	float tone = clamp(lit * 0.75 + (1.0 - core) * 0.45, 0.0, 1.0);
+	// cel steps with soft edges, to sit with the toon look
+	float stepped = (floor(tone * 3.0) + smoothstep(0.7, 1.0, fract(tone * 3.0))) / 3.0;
+	tone = mix(tone, stepped, toon * 0.8);
+	vec3 cc = mix(cloud_dark, cloud_lit, tone);
+	// a bright rim where the sun shines through the thin edges
+	float sdot = max(dot(d, sd), 0.0);
+	cc += sun_col * dens * (1.0 - dens) * 3.0 * (pow(sdot, 6.0) * 0.8 + 0.025);
+	// far clouds take the colour of the haze, and fade out right at the horizon
+	float far = smoothstep(0.02, 0.35, h);
+	cc = mix(mix(horizon, cloud_lit, 0.35), cc, far * 0.75 + 0.25);
+	float a = dens * smoothstep(0.0, 0.07, h) * 0.97;
+	// thin high streaks
+	if (wisps > 0.0) {
+		vec2 q = d.xz / (h + 0.06) * 0.42 + vec2(seed * 2.0, 0.0);
+		vec2 qr = vec2(q.x * 0.9 + q.y * 0.45, q.y * 0.9 - q.x * 0.45);
+		float st = n2(vec2(qr.x * 0.25, qr.y * 2.6)) * 0.7 + n2(vec2(qr.x * 0.6, qr.y * 5.0) + 3.0) * 0.3;
+		// broken up by a slow patchy mask so they never run as one long band
+		float patch = smoothstep(0.35, 0.75, n2(q * 0.18 + 11.0));
+		float wa = smoothstep(0.6, 0.92, st) * patch * wisps * 0.3 * smoothstep(0.08, 0.35, h) * (1.0 - a);
+		cc = mix(cc, mix(cloud_lit, horizon, 0.3), wa / max(a + wa, 0.001));
+		a = a + wa;
 	}
-	COLOR = c;
+	return vec4(cc, clamp(a, 0.0, 1.0));
+}
+void sky() {
+	if (AT_HALF_RES_PASS) {
+		vec4 cl = cloud_layer(EYEDIR, LIGHT0_DIRECTION);
+		COLOR = cl.rgb;
+		ALPHA = cl.a;
+	} else {
+		vec3 d = EYEDIR;
+		float h = d.y;
+		float hh = pow(clamp(h, 0.0, 1.0), 0.55);
+		float bands = hh * 5.0;
+		hh = mix(hh, (floor(bands) + smoothstep(0.8, 1.0, fract(bands))) / 5.0, toon);
+		vec3 c = mix(horizon, top, hh);
+		c = mix(c, bottom, clamp(-h * 6.0, 0.0, 1.0));
+		c += glow * exp(-abs(h) * 14.0);
+		vec3 sd = LIGHT0_DIRECTION;
+		float sdot = dot(d, sd);
+		c += sun_col * smoothstep(1.0 - sun_size, 1.0 - sun_size * 0.6, sdot) * 6.0;
+		c += sun_col * pow(max(sdot, 0.0), 120.0) * 0.6 + sun_col * pow(max(sdot, 0.0), 8.0) * 0.12;
+		if (stars > 0.0 && h > 0.0) {
+			vec3 q = floor(d * 380.0);
+			float s = step(0.9975, hash(q));
+			c += vec3(s) * stars * smoothstep(0.0, 0.3, h);
+		}
+		vec4 cl = HALF_RES_COLOR;
+		c = mix(c, cl.rgb, cl.a);
+		COLOR = c;
+	}
 }
 """
 

@@ -176,7 +176,8 @@ func _materials() -> void:
 	mats.tecpro = _shader_mat(Shaders.WALL, {"tecpro": 1.0, "night": nf})
 	mats.fence = _shader_mat(Shaders.FENCE)
 	mats.ground = _shader_mat(Shaders.GROUND, {"col_a": theme.ground_a, "col_b": theme.ground_b, "urban": theme.urban})
-	mats.building = _shader_mat(Shaders.BUILDING, {"night": 1.0 if night else (0.35 if dusk else 0.0), "neon": theme.neon})
+	mats.building = _shader_mat(Shaders.BUILDING, {"night": 1.0 if night else (0.35 if dusk else 0.0), "neon": theme.neon,
+		"sky_a": theme.sky_hor, "sky_b": theme.sky_top})
 	mats.roof = _shader_mat(Shaders.ROOF, {"col": theme.get("roof_col", Color(0.5, 0.3, 0.2))})
 	mats.water = _shader_mat(Shaders.WATER, {"night": nf})
 	mats.glow = _shader_mat(Shaders.LIGHTSTRIP, {"col": Color(1.0, 0.88, 0.66), "energy": 4.0 if night else (2.2 if dusk else 1.2)})
@@ -275,6 +276,8 @@ func set_fog() -> void:
 	sky_mat.set_shader_parameter("top", Color(theme.sky_top).lerp(mist * 0.9, 0.85))
 	sky_mat.set_shader_parameter("horizon", Color(theme.sky_hor).lerp(mist, 0.9))
 	sky_mat.set_shader_parameter("bottom", Color(theme.sky_bot).lerp(mist * 0.8, 0.8))
+	mats.building.set_shader_parameter("sky_a", mist)
+	mats.building.set_shader_parameter("sky_b", mist * 0.9)
 	sky_mat.set_shader_parameter("sun_col", Color(theme.sun_col) * 0.25)
 	sky_mat.set_shader_parameter("stars", 0.0)
 	sun.light_energy = float(theme.sun_e) * (0.55 if not night else 0.8)
@@ -307,6 +310,8 @@ func set_wet() -> void:
 	sky_mat.set_shader_parameter("top", Color(theme.sky_top).lerp(grey * 0.8, 0.8))
 	sky_mat.set_shader_parameter("horizon", Color(theme.sky_hor).lerp(grey * 1.15, 0.8))
 	sky_mat.set_shader_parameter("bottom", Color(theme.sky_bot).lerp(grey * 0.7, 0.7))
+	mats.building.set_shader_parameter("sky_a", Color(theme.sky_hor).lerp(grey * 1.15, 0.8))
+	mats.building.set_shader_parameter("sky_b", Color(theme.sky_top).lerp(grey * 0.8, 0.8))
 	sky_mat.set_shader_parameter("sun_col", Color(theme.sun_col) * 0.12)
 	sky_mat.set_shader_parameter("glow", Color(theme.glow) * 0.4)
 	sky_mat.set_shader_parameter("stars", 0.0)
@@ -759,7 +764,8 @@ func _flush_multimeshes() -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (g.shadows and quality >= 2) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if g.shadows and quality >= 2:
 			_prop_shadows.append(mmi)
-		mmi.visibility_range_end = 1400.0
+		# the distant skyline stays drawn out to the far plane
+		mmi.visibility_range_end = 2400.0 if k.begins_with("sky|") else 1400.0
 		add_child(mmi)
 	if keep_groups:
 		kept_groups = _mm_groups.duplicate()
@@ -1144,21 +1150,71 @@ func _buildings() -> void:
 
 
 func _skyline() -> void:
-	# distant blocks on a ring, mostly to give the horizon a city
+	# distant city on the horizon (build 25): a few districts, each on its own street grid, the
+	# tallest towers in the middle of a district and lower blocks round them, with set-backs,
+	# crowns and the odd mast so the outline reads as a city rather than a row of boxes
 	var c: Vector2 = track.bounds.get_center()
 	var rad: float = track.bounds.size.length() * 0.5 + 260.0
 	var palette: Array = theme.bld
-	for k in 90:
+	var big: float = 1.4 if theme.rows >= 3 else 1.0
+	var districts := rng.randi_range(5, 7)
+	var a0 := rng.randf() * TAU
+	for k in districts:
+		var a := a0 + TAU * (float(k) + rng.randf_range(-0.2, 0.2)) / districts
+		var dd := rad + rng.randf_range(80, 320)
+		var centre := Vector3(c.x + cos(a) * dd, 0, c.y + sin(a) * dd)
+		var grid := Basis.from_euler(Vector3(0, rng.randf() * TAU, 0))
+		var size := rng.randf_range(160, 300)
+		var peak := rng.randf_range(90, 170) * big
+		var n := rng.randi_range(24, 38)
+		for j in n:
+			var off := Vector3(rng.randfn(0, 0.42) * size, 0, rng.randfn(0, 0.42) * size).limit_length(size)
+			var pos := centre + grid * off
+			if is_water(pos):
+				continue
+			var mid := clampf(1.0 - off.length() / size, 0.0, 1.0)
+			var h := lerpf(20.0, peak, pow(mid, 1.6)) * rng.randf_range(0.6, 1.15)
+			var w := rng.randf_range(18, 40)
+			var dp := rng.randf_range(18, 40)
+			var col: Color = palette[rng.randi() % palette.size()] * 0.85
+			var tall := h > 70.0
+			col.a = rng.randf_range(0.7, 1.0) if tall else rng.randf_range(0.2, 0.66)
+			var gy := ground_h(pos) - 0.5
+			_queue("sky", box_mesh(), Transform3D(_sb(grid, Vector3(w, h, dp)), pos + Vector3(0, gy, 0)), col, false, mats.building)
+			var top := gy + h
+			if tall:
+				# one or two set-backs, then a crown or a mast
+				var sw := w
+				var sd := dp
+				for t in rng.randi_range(1, 2):
+					sw *= rng.randf_range(0.6, 0.8)
+					sd *= rng.randf_range(0.6, 0.8)
+					var th := h * rng.randf_range(0.12, 0.25)
+					_queue("sky", box_mesh(), Transform3D(_sb(grid, Vector3(sw, th, sd)), pos + Vector3(0, top, 0)), col, false, mats.building)
+					top += th
+				var r := rng.randf()
+				if r < 0.35:
+					var mc := Color(0.6, 0.62, 0.66, 0.1)
+					_queue("sky", box_mesh(), Transform3D(_sb(grid, Vector3(0.9, h * 0.22, 0.9)), pos + Vector3(0, top, 0)), mc, false, mats.building)
+				elif r < 0.7:
+					var cc := col * 0.8
+					cc.a = 0.1
+					_queue("sky", box_mesh(), Transform3D(_sb(grid, Vector3(sw * 0.5, 4.0, sd * 0.5)), pos + Vector3(0, top, 0)), cc, false, mats.building)
+			elif rng.randf() < 0.5:
+				# plant room on the roof
+				var pc := col * 0.85
+				pc.a = 0.1
+				_queue("sky", box_mesh(), Transform3D(_sb(grid, Vector3(w * 0.35, 3.0, dp * 0.35)), pos + Vector3(0, top, 0) + grid.x * w * 0.15), pc, false, mats.building)
+	# low blocks all round between the districts, so no stretch of horizon is empty
+	for k in 70:
 		var a := rng.randf() * TAU
-		var d := rad + rng.randf_range(0, 380)
-		var pos := Vector3(c.x + cos(a) * d, 0, c.y + sin(a) * d)
+		var pos := Vector3(c.x + cos(a) * (rad + rng.randf_range(40, 420)), 0, c.y + sin(a) * (rad + rng.randf_range(40, 420)))
 		if is_water(pos):
 			continue
-		var h := rng.randf_range(25, 120) * (1.4 if theme.rows >= 3 else 1.0)
 		var col: Color = palette[rng.randi() % palette.size()]
-		col.a = rng.randf_range(0.5, 1.0)
-		var xf := Transform3D(_sb(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)), Vector3(rng.randf_range(20, 50), h, rng.randf_range(20, 50))), pos + Vector3(0, ground_h(pos) - 0.5, 0))
-		_queue("bld", box_mesh(), xf, col, false, mats.building)
+		col.a = rng.randf_range(0.0, 0.6)
+		var xf := Transform3D(_sb(Basis.from_euler(Vector3(0, rng.randf() * TAU, 0)), Vector3(rng.randf_range(24, 60), rng.randf_range(12, 36), rng.randf_range(24, 60))), pos + Vector3(0, ground_h(pos) - 0.5, 0))
+		_queue("sky", box_mesh(), xf, col, false, mats.building)
 
 
 # ------------------------------------------------------------------ trees, lamps, floodlights
@@ -1430,11 +1486,10 @@ func _yacht(p: Vector3, dir: Vector3, length: float) -> void:
 
 ## The toon look's colour grade and sky (build 14), set once the weather is known.
 func apply_look() -> void:
-	if not Toon.on:
-		return
 	var mood := "fog" if fog else ("night" if night else ("dusk" if dusk else ("rain" if wet else "day")))
-	Toon.grade(env, mood)
-	sky_mat.set_shader_parameter("toon", 1.0)
+	if Toon.on:
+		Toon.grade(env, mood)
+		sky_mat.set_shader_parameter("toon", 1.0)
 	var cov: float = {"day": 0.75, "dusk": 0.7, "night": 0.45, "rain": 0.95, "fog": 0.0}[mood]
 	var lit := Color(1.0, 1.0, 1.0)
 	var dark := Color(0.68, 0.76, 0.9)
@@ -1457,6 +1512,10 @@ func apply_look() -> void:
 	sky_mat.set_shader_parameter("clouds", cov)
 	sky_mat.set_shader_parameter("cloud_lit", lit)
 	sky_mat.set_shader_parameter("cloud_dark", dark)
+	# high streaks, and a different sky on each circuit (build 25)
+	var wisp: float = {"day": 0.6, "dusk": 0.7, "night": 0.2, "rain": 0.0, "fog": 0.0}[mood]
+	sky_mat.set_shader_parameter("wisps", 0.0 if wet else wisp)
+	sky_mat.set_shader_parameter("seed", float(absi(hash(str(track.theme))) % 1000) / 37.0)
 
 
 ## Draw less while a race runs, when the phone can't keep up (race.gd's frame watch), and

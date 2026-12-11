@@ -86,6 +86,14 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   the road's grain is read only near the camera and its rain layers only in the wet. In a race
   the 3D resolution drops (to 55% at most) when the GPU cannot keep the frame rate and comes back
   when it can. Settings > Show frame rate puts FPS, GPU time and the resolution on screen.
+- **Clouds and skyline** (build 25): soft heaped clouds lit from the sun's side with darker
+  undersides and bright edges toward the sun, fading into the haze at the horizon, with thin high
+  streaks on clear days; worked out at half the screen's size so they cost next to nothing. A
+  different sky on each circuit. The distant city is a few districts on their own street grids,
+  tallest in the middle, with set-backs, crowns and masts, drawn out to the far plane. Glass
+  reflects the sky, window grids blend smoothly with distance instead of shimmering, each lit
+  window has its own warmth, and the per-window randomness reads a texture rather than a sin()
+  hash, which speckled on some GPUs.
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,
