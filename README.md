@@ -126,6 +126,19 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   tests run races faster than real time). `tools/probe_line.gd` prints the racing line, walls
   and AI speed profile for a stretch of track; `APEX_SEED`, `APEX_HITLOG`, `APEX_AITRACE=a,b`,
   `APEX_AIPEAK` and `APEX_AIBRK` help when tuning the AI in test races.
+- **Polish pass 3: career, series, quick race and championships** (build 29): the results
+  screen of a championship round says where you stand ("Round 2 of 4 done. You're P3, up from
+  P5") and has a Standings view with each driver's points from the round and in total (shown
+  first after the last round). Level points are split by most wins, then most seconds and so
+  on, then the better finish in the latest round (they used to fall to alphabetical order);
+  each season keeps every driver's finishes in `fin`, and retiring counts as a finish behind
+  the field with no points. `Game.champ_table()` gives the standings, the career card shows
+  your place, and `tools/test_champ.gd` runs a four-round season. Quick race remembers the
+  circuit, conditions, laps, opponents and AI level in the settings (`quick_race`), so they
+  survive closing the app. Series cards name the class of the next round and whether a car
+  in the garage fits it. `APEX_MODE=champ APEX_EVENT=<id>` runs a championship round in a test
+  race, `APEX_ENDAT=<s>` shows the results early and `APEX_STANDINGS=1` opens on the
+  standings (for screenshots on a slow renderer).
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,
@@ -263,7 +276,7 @@ url>` to run the check from an editor or headless build.
 runs an AI-only race and prints the classification. Add `APEX_WEATHER=wet` (or `fog`),
 `APEX_TIME=day|dusk|night`, `APEX_MODE=tt`,
 or `APEX_RESULTS=1` (with a display) to render the real results screen to /tmp/results.png.
-`tools/test_career.gd` checks every event type's payout and bookkeeping, `tools/ui_crawl.gd` presses
+`tools/test_career.gd` checks every event type's payout and bookkeeping, `tools/test_champ.gd` checks championship scoring and tie-breaks, `tools/ui_crawl.gd` presses
 every control on every menu page, `tools/test_champ_ui.gd` (with `APEX_UI_TEST=1`) retires from a
 real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race controls.
 `tools/test_scroll.gd` swipes the dealer strip sideways and the quick race and career lists up, and checks the dealer filters and Inspect. `tools/test_series.gd` checks the series rules. `tools/test_drift_mode.gd` checks the drift events, tiers, pay, scoring and ghost; `APEX_DRIFT=<event id>` (with `APEX_TEST=1`) runs a drift event, and `APEX_DRIFTBOT=1` has a simple test driver slide through the bends. `APEX_MENU_SHOTS=dealer,car:<id>`

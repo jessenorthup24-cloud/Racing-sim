@@ -41,6 +41,7 @@ var cam: Camera3D
 var hud
 var phase := "loading"  # loading, intro, lights, racing, finished
 var race_time := 0.0
+var _end_at := float(OS.get_environment("APEX_ENDAT")) if OS.get_environment("APEX_ENDAT") != "" else 0.0
 var go_time := 0.0
 var lights_t := 0.0
 var lights_n := 0
@@ -104,6 +105,7 @@ func _ready() -> void:
 		cfg.car = e.call("APEX_CAR", cfg.car)
 		cfg.laps = int(e.call("APEX_LAPS", "2"))
 		cfg.mode = e.call("APEX_MODE", "quick")
+		cfg.event = e.call("APEX_EVENT", "")
 		cfg.weather = e.call("APEX_WEATHER", "dry")
 		var nf := int(e.call("APEX_FIELD", "7"))
 		if OS.get_environment("APEX_KEEP_FIELD") == "":
@@ -1390,6 +1392,10 @@ func _process(delta: float) -> void:
 		finish_t -= delta
 		if finish_t <= 0.0:
 			_show_results()
+	elif autopilot and _end_at > 0.0 and race_time > _end_at and results_ui == null:
+		# test hook (APEX_ENDAT=seconds): show the results early, for screenshots on a slow renderer
+		_end_at = 0.0
+		_show_results()
 
 
 # ------------------------------------------------------------------ finish
@@ -1530,6 +1536,14 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	elif cfg.mode in ["overtake", "clean", "duel", "race"] and cfg.event != "":
 		title = "Success" if out.success else "Not this time"
 	hv.add_child(UI.heading(title, 44))
+	var champ_t: Array = out.get("champ", {}).get("table", []) if cfg.mode == "champ" else []
+	if not champ_t.is_empty() and not out.champ.has("final"):
+		var pl_now: int = out.champ.place
+		var was: int = out.champ.get("was", pl_now)
+		var move := ""
+		if was <= champ_t.size() and int(out.champ.round) > 1 and was != pl_now:
+			move = ", up from P%d" % was if pl_now < was else ", down from P%d" % was
+		hv.add_child(UI.label("Round %d of %d done. You're P%d in the championship%s." % [out.champ.round, out.champ.of, pl_now, move], 15, UI.GOLD))
 	head.add_child(hv)
 	head.add_child(UI.spacer(0, 0, true))
 	var mv := UI.vbox(0)
@@ -1548,8 +1562,16 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var list := UI.vbox(2)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sc.add_child(list)
+	var holder := UI.vbox(0)
+	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	holder.add_child(list)
+	sc.add_child(holder)
 	v.add_child(sc)
+	# championship standings after this round, one tap away from the race result (polish pass 3)
+	var slist: Control = null
+	if not champ_t.is_empty():
+		slist = _standings_list(champ_t, rows, out.champ.get("gained", {}))
+		holder.add_child(slist)
 	var leader: float = rows[0].time
 	for r in rows:
 		var row := PanelContainer.new()
@@ -1605,6 +1627,16 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		v.add_child(UI.label("Repairs needed: $%s (in the garage)" % GameS.fmt_money(out.repair), 15, UI.BAD))
 	var bh := UI.hbox(12)
 	bh.alignment = BoxContainer.ALIGNMENT_END
+	if slist:
+		var final_r: bool = out.champ.has("final") or OS.get_environment("APEX_STANDINGS") != ""
+		list.visible = not final_r
+		slist.visible = final_r
+		var ref := {}
+		ref.b = UI.button("Race result" if final_r else "Standings", func():
+			list.visible = not list.visible
+			slist.visible = not list.visible
+			ref.b.text = "Standings" if list.visible else "Race result", false, 180)
+		bh.add_child(ref.b)
 	if cfg.mode != "champ":
 		bh.add_child(UI.button("Retry", _retry, false, 160))
 	if cfg.mode == "champ" and not out.champ.has("final"):
@@ -1616,6 +1648,40 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	UI.fade_in(bg, 0.3)
 	_rise.call_deferred(p)
 	return bg
+
+
+## Championship standings rows: place, driver, car, points from this round, total.
+func _standings_list(table: Array, rows: Array, gained: Dictionary) -> Control:
+	var cars_by := {}
+	for r in rows:
+		cars_by[r.name] = r.car
+	var box := UI.vbox(2)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in table.size():
+		var t: Dictionary = table[i]
+		var me: bool = t.name == "You"
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.06) if me else Color(0, 0, 0, 0), Color(0, 0, 0, 0), 8, 0, Vector4(10, 6, 10, 6)))
+		var h := UI.hbox(14)
+		row.add_child(h)
+		var pl := UI.label(str(i + 1), 22, UI.ACCENT if me else UI.TEXT, UI.display(700))
+		pl.custom_minimum_size = Vector2(34, 0)
+		h.add_child(pl)
+		var nl := UI.label(t.name, 17, UI.TEXT, UI.body(600))
+		nl.custom_minimum_size = Vector2(170, 0)
+		h.add_child(nl)
+		var cl := UI.label(cars_by.get(t.name, ""), 15, UI.MUTED)
+		cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cl.clip_text = true
+		h.add_child(cl)
+		var g: int = int(gained.get(t.name, 0))
+		h.add_child(UI.label("+%d" % g if g > 0 else "", 14, UI.GOOD))
+		var tl := UI.label("%d pts" % t.points, 17, UI.TEXT, UI.display(600))
+		tl.custom_minimum_size = Vector2(110, 0)
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		h.add_child(tl)
+		box.add_child(row)
+	return box
 
 
 ## Test driver for drift events (APEX_DRIFTBOT): the racing AI steers, and ahead of a tight

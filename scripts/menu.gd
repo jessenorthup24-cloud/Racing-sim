@@ -86,6 +86,7 @@ func _ready() -> void:
 	if ota:
 		ota.update_ready.connect(func(b, notes): _later(func(): _toast("Update %d downloaded. Close and reopen the app to apply it." % b, 6.0)))
 		ota.check()
+	_load_quick_picks()
 	if not game.save.starter or game.save.owned.is_empty():
 		_starter_modal()
 	else:
@@ -103,6 +104,7 @@ func _ready() -> void:
 			q_var = str(pd.get("variant", pd.track))
 			q_laps = clampi(int(pd.get("laps", 3)), 1, 5)
 			q_opp = int(pd.field.size()) if pd.get("field") is Array else 9
+			_load_quick_picks()
 		elif game.return_page == "garage":
 			garage_tab = "tuning"
 		_go(game.return_page)
@@ -1014,6 +1016,20 @@ func _series_card(sr: Dictionary) -> Control:
 	ch.add_child(UI.spacer(0, 0, true))
 	ch.add_child(UI.money(game.series_bonus(sr.id), 17, UI.GOLD))
 	v.add_child(ch)
+	# what the next round needs, and whether a car in the garage fits it (polish pass 3)
+	if not sr.id in game.save.series_done:
+		var nxt: Dictionary = {}
+		for e in evs:
+			if int(game.career_state(e.id).get("best", 99)) > 3:
+				nxt = e
+				break
+		if not nxt.is_empty():
+			var fits: Array = game.series_cars_owned(nxt)
+			var t := "Round %d: %s class. " % [int(nxt.round_i) + 1, nxt.cls]
+			t += ("Your %s fits." % game.base(fits[0]).name.trim_prefix(game.base(fits[0]).make + " ")) if not fits.is_empty() else "No car of yours fits yet."
+			var hl := UI.label(t, 13, UI.MUTED if fits.is_empty() else UI.GOOD)
+			hl.clip_text = true
+			v.add_child(hl)
 	var btn := Button.new()
 	btn.flat = true
 	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1324,7 +1340,8 @@ func _event_card(e: Dictionary) -> Control:
 	if st.get("done", false):
 		top.add_child(UI.caps("Complete", 11, UI.GOOD))
 	elif e.type == "champ" and game.save.champ.has(e.id):
-		top.add_child(UI.caps("Round %d/%d" % [game.save.champ[e.id].round + 1, e.tracks.size()], 11, UI.GOLD))
+		var csx: Dictionary = game.save.champ[e.id]
+		top.add_child(UI.caps("Round %d/%d  ·  P%d" % [csx.round + 1, e.tracks.size(), game._champ_place(game.champ_table(csx))], 11, UI.GOLD))
 	v.add_child(top)
 	var nl := UI.label(e.name, 22, UI.TEXT, UI.display(700))
 	nl.clip_text = true
@@ -1376,15 +1393,16 @@ func _event_modal(e: Dictionary) -> void:
 		v.add_child(h)
 	if e.type == "champ" and game.save.champ.has(e.id):
 		var cs: Dictionary = game.save.champ[e.id]
-		var table := []
-		for who in cs.points:
-			table.append([cs.points[who], who])
-		table.sort()
-		table.reverse()
-		var t := "Standings: "
+		var table: Array = game.champ_table(cs)
+		var t := "After round %d of %d:   " % [int(cs.round), e.tracks.size()]
 		for i in mini(4, table.size()):
-			t += "%d. %s %d   " % [i + 1, table[i][1], table[i][0]]
-		v.add_child(UI.label(t, 14, UI.GOLD))
+			t += "%d. %s %d   " % [i + 1, table[i].name, table[i].points]
+		var me: int = game._champ_place(table)
+		if me > 4 and me <= table.size():
+			t += "...  %d. You %d" % [me, table[me - 1].points]
+		var sl := UI.label(t, 14, UI.GOLD)
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		v.add_child(sl)
 	var cur: String = game.current()
 	var ok: bool = game.class_ok(cur, e.cls)
 	var dmg: float = game.damage_level(cur)
@@ -1489,6 +1507,22 @@ func _pad_focus() -> void:
 		first.grab_focus()
 	elif nav_buttons.has(page):
 		nav_buttons[page].grab_focus()
+
+
+## The quick race picks from last time: circuit and conditions, laps, opponents, difficulty.
+func _load_quick_picks() -> void:
+	var qr = game.setting("quick_race")
+	if not (qr is Dictionary):
+		return
+	var vid := str(qr.get("v", ""))
+	if Variants.valid(vid) and game.tracks.has(Variants.parse(vid).base):
+		q_track = Variants.parse(vid).base
+		q_var = vid
+	q_laps = clampi(int(qr.get("laps", q_laps)), 1, 5)
+	var o := int(qr.get("opp", q_opp))
+	if o in [0, 3, 5, 7, 9, 11]:
+		q_opp = o
+	q_diff = clampi(int(qr.get("diff", q_diff)), 0, GameS.DIFFS.size() - 1)
 
 
 func _page_quick() -> void:

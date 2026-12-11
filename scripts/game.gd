@@ -343,6 +343,8 @@ func _sanitize() -> void:
 				ok = false
 		if ok:
 			cs.round = maxi(int(cs.get("round", 0)), 0)
+			if cs.has("fin") and not (cs.fin is Dictionary):
+				cs.erase("fin")
 			champ[eid] = cs
 	save.champ = champ
 	for eid in save.champ:
@@ -1361,6 +1363,8 @@ func start_event(e: Dictionary) -> void:
 ## A quick race on a track variant ("riviera_r@night-wet"; a plain layout id is its own time, dry).
 func start_quick(vid: String, laps: int, n_opp: int, diff_i: int) -> void:
 	return_page = "quick"
+	# remembered for the next visit, also after the app is closed (polish pass 3, build 29)
+	save.settings.quick_race = {"v": vid, "laps": laps, "opp": n_opp, "diff": diff_i}
 	var car := current()
 	var diff: Dictionary = DIFFS[diff_i]
 	var field := opponents(car, n_opp, diff.skill, Time.get_ticks_msec())
@@ -1476,6 +1480,42 @@ func _go_race() -> void:
 
 
 ## Called by the race when the player takes the flag. Returns what the results screen shows.
+const CHAMP_POINTS := [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+
+
+## Championship standings, leader first: points, then most wins, then most seconds and so on
+## (countback), then the better finish in the latest round. Rows: {name, points, fin}.
+## (polish pass 3, build 29: ties used to fall to alphabetical order)
+func champ_table(cs: Dictionary) -> Array:
+	var fin: Dictionary = cs.get("fin", {}) if cs.get("fin") is Dictionary else {}
+	var rows := []
+	for who in cs.get("points", {}):
+		var f = fin.get(str(who), [])
+		rows.append({"name": str(who), "points": int(cs.points[who]), "fin": f if f is Array else []})
+	rows.sort_custom(func(a, b):
+		if a.points != b.points:
+			return a.points > b.points
+		for p in range(1, 11):
+			var na: int = a.fin.count(p)
+			var nb: int = b.fin.count(p)
+			if na != nb:
+				return na > nb
+		var la: int = a.fin.back() if not a.fin.is_empty() else 99
+		var lb: int = b.fin.back() if not b.fin.is_empty() else 99
+		if la != lb:
+			return la < lb
+		return a.name < b.name)
+	return rows
+
+
+## The player's place in a standings table (one past the end when they have no row yet).
+func _champ_place(table: Array) -> int:
+	for i in table.size():
+		if table[i].name == "You":
+			return i + 1
+	return table.size() + 1
+
+
 func finish_race(r: Dictionary) -> Dictionary:
 	var p: Dictionary = pending
 	var car: String = p.car
@@ -1589,25 +1629,31 @@ func finish_race(r: Dictionary) -> Dictionary:
 	var champ_info := {}
 	if p.mode == "champ":
 		var cs: Dictionary = save.champ.get(p.event, {"round": 0, "points": {}, "field": p.field})
-		var pts_table := [25, 18, 15, 12, 10, 8, 6, 4, 2, 1]
+		if not (cs.get("fin") is Dictionary):
+			cs.fin = {}
+		var before := _champ_place(champ_table(cs))
+		var round_pts := {}
 		for row in r.get("order", []):
 			var who: String = row.name
-			var add: int = pts_table[row.pos - 1] if row.pos - 1 < pts_table.size() else 0
+			var add: int = CHAMP_POINTS[row.pos - 1] if row.pos - 1 < CHAMP_POINTS.size() else 0
 			cs.points[who] = int(cs.points.get(who, 0)) + add
+			round_pts[who] = add
+			var f: Array = cs.fin.get(who, [])
+			f.append(int(row.pos))
+			cs.fin[who] = f
+		if not round_pts.has("You"):
+			# retired: no points, and the round counts as a finish behind the whole field
+			cs.points["You"] = int(cs.points.get("You", 0))
+			var f: Array = cs.fin.get("You", [])
+			f.append(99)
+			cs.fin["You"] = f
 		cs.round = int(cs.round) + 1
 		var e := event(p.event)
-		champ_info = {"round": cs.round, "of": e.tracks.size(), "points": cs.points.duplicate()}
+		var table := champ_table(cs)
+		var place := _champ_place(table)
+		champ_info = {"round": cs.round, "of": e.tracks.size(), "points": cs.points.duplicate(), "gained": round_pts,
+			"table": table, "place": place, "was": before}
 		if cs.round >= e.tracks.size():
-			var table := []
-			for who in cs.points:
-				table.append([cs.points[who], who])
-			table.sort()
-			table.reverse()
-			# no points at all means last, not first
-			var place := table.size() + 1
-			for i in table.size():
-				if table[i][1] == "You":
-					place = i + 1
 			var bonus := int(e.reward * [1.0, 0.6, 0.35, 0.15][mini(place - 1, 3)] * mult) if place <= 4 else 0
 			earned += bonus
 			notes.append("Championship P%d: bonus $%s" % [place, fmt_money(bonus)])
