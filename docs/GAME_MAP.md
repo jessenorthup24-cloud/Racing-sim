@@ -72,9 +72,10 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **How it works now.**
 - 6 circuits, each with 18 variants (normal or reverse, day, evening or night, dry, rain or fog), 108 in all.
 - A podium on a variant unlocks the next. Records are kept per variant.
+- Laps (1 to 5, with tyre wear at 5), number of rivals and AI level are set per race.
 
 **Rough edges and gaps.**
-- Lap count and field size aren't adjustable.
+- None major.
 
 ## 6. Championships
 
@@ -147,8 +148,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Black showroom with six floor spotlights. Inspect lets you orbit, zoom and pan.
 
 **Rough edges and gaps.**
-- The floor spotlight fittings poke out beside the menu panels on other pages and look like stray marks.
-- With all classes showing, the body type row is wider than the screen.
+- The floor spotlight fittings peek out at the edge of some menu panels (left as is, since the spotlight stage was your pick).
 
 ## 12. Economy, credits, XP and levels
 
@@ -287,7 +287,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 
 Shipped as small updates, area by area, with the frame rate checked each time.
 
-1. **Menus and goals:** fix the side menu highlight on the profile page, head the Goals page "Goals", show XP to the next level, hide stray spotlight fittings beside panels, fit the dealer type row, larger Home stats, and new goals for drift medals, drag wins and finished series (counting what you've already done).
+1. **Menus and goals:** fix the side menu highlight on the profile page, head the Goals page "Goals", show XP to the next level, larger Home stats, and new goals for drift medals, drag wins and finished series (counting what you've already done).
 2. **Race and results:** shift cue on the dial for manual gears, and a "class complete" moment in career.
 3. **Daily challenges:** add a daily drift run and a daily drag run in rotation.
 4. **Audio:** skip-song button in the pause menu.

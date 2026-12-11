@@ -176,6 +176,9 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Polish 1: menus and goals** (build 41): a game map in docs/GAME_MAP.md; nine new goals for drift medals, drag wins
+  and finished Series (counted from what is already done, paid on the Goals page); the Goals page is headed Goals;
+  the header shows XP to the next level; the side menu lights nothing on the profile page; brighter Home stats.
 - **Speed Demon badge** (build 40): the Speed Demon word badge is back in the emblem picker (Jesse), 83 emblems in all.
 - **Winnings tally and driver profile** (build 39): the results card counts each line of pay
   (prize, clean race, fastest lap, places gained, bonuses, level and goal cash) into a total, then

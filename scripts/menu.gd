@@ -697,6 +697,10 @@ func _build_ui() -> void:
 		level_bar.draw_rect(Rect2(Vector2.ZERO, level_bar.size), Color(1, 1, 1, 0.12))
 		level_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(level_bar.size.x * _level_shown, level_bar.size.y)), UI.ACCENT))
 	lv.add_child(level_bar)
+	# polish pass (update 41): how far to the next level, not just a thin line
+	var lvn: int = game.level()
+	var to_go := maxi(GameS.xp_for_level(lvn + 1) - int(game.save.xp), 0)
+	lv.add_child(UI.label("%s XP to level %d" % [GameS.fmt_money(to_go), lvn + 1], 11, UI.MUTED, UI.body(500)))
 	profile_chip = Button.new()
 	profile_chip.flat = true
 	profile_chip.custom_minimum_size = Vector2(0, 50)
@@ -990,7 +994,11 @@ func _toast(text: String, t := 2.6) -> void:
 
 
 func _move_marker(p: String) -> void:
-	if not nav_buttons.has(p) or nav_marker == null:
+	if nav_marker == null:
+		return
+	# a page with no side menu entry (the driver profile) lights none of them (update 41)
+	nav_marker.visible = nav_buttons.has(p)
+	if not nav_buttons.has(p):
 		return
 	var b: Button = nav_buttons[p]
 	var y: float = nav_rail.position.y + b.position.y + (b.size.y - nav_marker.size.y) * 0.5
@@ -1293,7 +1301,8 @@ func _page_home() -> void:
 	dp.custom_minimum_size = Vector2(470, 0)
 	v.add_child(dp)
 	var st: Dictionary = game.save.stats
-	v.add_child(UI.label("%d races      %d wins      %d podiums      $%s earned" % [st.races, st.wins, st.podiums, GameS.fmt_money(int(st.earned))], 13, UI.MUTED))
+	# the driver's numbers (update 41: a size up and brighter, they were hard to read)
+	v.add_child(UI.label("%s races      %s wins      %s podiums      $%s earned" % [GameS.fmt_money(int(st.races)), GameS.fmt_money(int(st.wins)), GameS.fmt_money(int(st.podiums)), GameS.fmt_money(int(st.earned))], 15, Color(UI.TEXT, 0.78), UI.body(500)))
 	_inspect_btn()
 
 
@@ -3315,7 +3324,19 @@ func _inspect_pad(delta: float) -> void:
 func _page_daily() -> void:
 	show_car(game.current())
 	var v := _page_panel(560)
-	v.add_child(UI.heading("Daily challenges", 40))
+	v.add_child(UI.heading("Goals", 40))
+	# goals reached outside a race (or added by an update for things already done) pay out here
+	var got: Array = game.claim_goals()
+	if not got.is_empty():
+		game.save_game()
+		_refresh_money()
+		var sfx := get_node_or_null("/root/Sfx")
+		if sfx:
+			sfx.ui("racing", "cash_in", -6.0)
+		for i in got.size():
+			var gg: Array = got[i]
+			get_tree().create_timer(0.4 + i * 0.5).timeout.connect(func(): _toast("Goal reached: %s  +$%s" % [gg[0], GameS.fmt_money(int(gg[1]))], 3.2))
+	v.add_child(UI.label("Daily challenges", 24, UI.TEXT, UI.display(600)))
 	var now := Time.get_time_dict_from_system()
 	var left = (23 - now.hour) * 60 + (59 - now.minute)
 	v.add_child(UI.label("Run them in your current car. New set in %dh %02dm." % [left / 60, left % 60], 15, UI.MUTED))

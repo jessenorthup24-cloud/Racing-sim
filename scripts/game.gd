@@ -310,6 +310,9 @@ func _sanitize() -> void:
 	for k in save.drag.keys():
 		if not save.drag[k] is Dictionary:
 			save.drag.erase(k)
+	for k in save.drift.keys():
+		if not save.drift[k] is Dictionary:
+			save.drift.erase(k)
 	save.current = str(save.current)
 	var pf: Dictionary = save.profile
 	pf.name = str(pf.get("name", "")).strip_edges().left(PROFILE_NAME_MAX)
@@ -2078,6 +2081,16 @@ const GOALS := [
 	["clsR", "Legend", "Win a race in class R", "win_R", 1, 120000],
 	["lvl10", "Seasoned", "Reach driver level 10", "level", 10, 20000],
 	["lvl25", "Veteran", "Reach driver level 25", "level", 25, 80000],
+	# polish pass, update 41: the drift and drag campaigns and the Series count too
+	["drift1", "First slide", "Earn a medal in a drift event", "drift_medals", 1, 4000],
+	["driftg5", "Sideways", "Earn 5 gold medals in drift events", "drift_golds", 5, 25000],
+	["driftg20", "Smoke show", "Earn gold in every drift event", "drift_golds", 20, 120000],
+	["drag1", "Off the line", "Win a drag run", "drag_wins", 1, 4000],
+	["drag10", "Strip regular", "Win 10 different drag runs", "drag_wins", 10, 25000],
+	["drag20", "Top of the strip", "Win every drag run", "drag_wins", 20, 120000],
+	["series1", "Series winner", "Finish a Series", "series_done", 1, 15000],
+	["series5", "Body shop", "Finish 5 Series", "series_done", 5, 50000],
+	["series11", "Every body", "Finish every Series", "series_done", 11, 150000],
 ]
 
 
@@ -2092,6 +2105,21 @@ func goal_value(key: String) -> int:
 			return level()
 		"title_classes":
 			return (st.get("title_classes", []) as Array).size()
+		"drift_medals", "drift_golds":
+			var n := 0
+			for k in save.drift:
+				var m := int((save.drift[k] as Dictionary).get("medal", 0))
+				if m >= (3 if key == "drift_golds" else 1):
+					n += 1
+			return n
+		"drag_wins":
+			var w := 0
+			for k in save.drag:
+				if bool((save.drag[k] as Dictionary).get("won", false)):
+					w += 1
+			return w
+		"series_done":
+			return (save.series_done as Array).size()
 	if key.begins_with("win_"):
 		return int((st.get("class_wins", {}) as Dictionary).get(key.substr(4), 0))
 	return int(st.get(key, 0))
