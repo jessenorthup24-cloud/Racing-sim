@@ -1,11 +1,11 @@
 extends RefCounted
 ## The toon look's race effects (build 14): speed lines at the screen edges, taillight trails
-## after dark, chunky cel-shaded tyre smoke and bright cartoon sparks with a flash on impact.
+## after dark and bright cartoon sparks with a flash on impact.
 
 const SPEED_LINES := """
 shader_type canvas_item;
 uniform float amount = 0.0;
-float h1(float x) { return fract(sin(x * 91.3458) * 47453.5453); }
+float h1(float x) { x = fract(x * 0.1031); x *= x + 33.33; x *= x + x; return fract(x); }
 void fragment() {
 	float aspect = SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x;
 	vec2 p = (SCREEN_UV - vec2(0.5, 0.46)) * vec2(aspect, 1.0);
@@ -61,31 +61,8 @@ static func update_speed_lines(m: ShaderMaterial, speed: float, show: bool) -> v
 	m.set_shader_parameter("amount", amt)
 
 
-# ------------------------------------------------------------------ toon smoke and sparks
-static var _puff_tex: Texture2D
+# ------------------------------------------------------------------ toon sparks
 static var _star_tex: Texture2D
-
-
-## A cartoon smoke puff: a flat disc, lit from the top left with a shade crescent and a soft
-## ink edge.
-static func puff_texture() -> Texture2D:
-	if _puff_tex == null:
-		var n := 64
-		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
-		for y in n:
-			for x in n:
-				var p := Vector2(x + 0.5, y + 0.5) / n * 2.0 - Vector2.ONE
-				var r := p.length()
-				var a := clampf((0.96 - r) * n * 0.5, 0.0, 1.0)
-				# shade: the disc offset toward the light, what is left over is in shade
-				var lit := 1.0 if (p - Vector2(-0.22, -0.26)).length() < 0.78 else 0.0
-				var c := lerpf(0.66, 1.0, lit)
-				var edge := clampf((r - 0.84) * 8.0, 0.0, 1.0)
-				c = lerpf(c, 0.38, edge)
-				img.set_pixel(x, y, Color(c, c, c, a))
-		img.generate_mipmaps()
-		_puff_tex = ImageTexture.create_from_image(img)
-	return _puff_tex
 
 
 ## A four-point star for the flash where cars hit.
@@ -102,33 +79,6 @@ static func star_texture() -> Texture2D:
 		img.generate_mipmaps()
 		_star_tex = ImageTexture.create_from_image(img)
 	return _star_tex
-
-
-## Turn a car's tyre smoke into toon puffs: solid, shaded discs that swell and then shrink away.
-static func toon_smoke(p: GPUParticles3D) -> void:
-	var pm: ParticleProcessMaterial = p.process_material
-	pm.scale_min = 0.9
-	pm.scale_max = 1.8
-	var cv := Curve.new()
-	cv.add_point(Vector2(0.0, 0.35))
-	cv.add_point(Vector2(0.35, 1.0))
-	cv.add_point(Vector2(1.0, 0.0))
-	var ct := CurveTexture.new()
-	ct.curve = cv
-	pm.scale_curve = ct
-	var g := Gradient.new()
-	g.set_color(0, Color(0.95, 0.95, 0.97, 0.95))
-	g.set_color(1, Color(0.9, 0.9, 0.93, 0.0))
-	g.add_point(0.75, Color(0.93, 0.93, 0.95, 0.9))
-	var gt := GradientTexture1D.new()
-	gt.gradient = g
-	pm.color_ramp = gt
-	var q: QuadMesh = p.draw_pass_1
-	var m: StandardMaterial3D = q.material
-	m.albedo_texture = puff_texture()
-	m.alpha_scissor_threshold = 0.5
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	p.amount = 32
 
 
 ## Brighter, thicker sparks that stay solid until they burn out, and a star flash on impact.

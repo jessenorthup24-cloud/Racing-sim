@@ -1,6 +1,28 @@
 extends RefCounted
 ## Shader sources for the procedural circuits.
 
+static var _noise: ImageTexture
+
+
+## The shared noise texture (build 16, data/fx/noise.bin from tools/make_noise.py): smooth value
+## noise in red and alpha, a random value per texel in green and blue. Reading it replaces the
+## sin()-based noise the shaders used to compute per pixel, which phones pay dearly for.
+static func noise_tex() -> ImageTexture:
+	if _noise == null:
+		var f := FileAccess.open("res://data/fx/noise.bin", FileAccess.READ)
+		var img := Image.create_from_data(512, 512, false, Image.FORMAT_RGBA8, f.get_buffer(512 * 512 * 4))
+		img.generate_mipmaps()
+		_noise = ImageTexture.create_from_image(img)
+	return _noise
+
+
+## Hand a material the noise texture if its shader reads it.
+static func bind_noise(m: ShaderMaterial, code: String) -> void:
+	if code.contains("fx_noise"):
+		m.set_shader_parameter("fx_noise", noise_tex())
+	if code.contains("fx_grain"):
+		m.set_shader_parameter("fx_grain", noise_tex())
+
 const ROAD := """
 shader_type spatial;
 render_mode cull_back;
@@ -8,12 +30,12 @@ uniform vec3 base_col : source_color = vec3(0.17, 0.175, 0.18);
 uniform vec3 line_col : source_color = vec3(0.9, 0.9, 0.88);
 uniform float wet = 0.0;
 uniform vec3 sheen_col : source_color = vec3(0.0);
+uniform sampler2D fx_grain : filter_nearest, repeat_enable;
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+// value noise read from the shared baked texture (build 16): one lookup instead of four sin()
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	float u = UV.x;
@@ -25,10 +47,17 @@ void fragment() {
 	vec2 gp = wpos.xz * 48.0;
 	float fw = length(fwidth(gp));
 	float near = 1.0 - smoothstep(0.35, 1.1, fw);
-	float g1 = hash(floor(gp));
-	float g2 = hash(floor(gp * 0.53 + 17.0));
-	float chip = smoothstep(0.86, 0.95, g1);
-	float pit = smoothstep(0.9, 0.98, g2);
+	float g1 = 0.5;
+	float g2 = 0.5;
+	float chip = 0.0;
+	float pit = 0.0;
+	if (near > 0.0) {
+		// only the near road reads the chips; further away they have faded out anyway
+		g1 = texture(fx_grain, (floor(gp) + 0.5) * 0.001953125).g;
+		g2 = texture(fx_grain, (floor(gp * 0.53 + 17.0) + 0.5) * 0.001953125).b;
+		chip = smoothstep(0.86, 0.95, g1);
+		pit = smoothstep(0.9, 0.98, g2);
+	}
 	c *= 1.0 + near * (chip * 0.32 - pit * 0.3 + (noise(gp * 0.5) - 0.5) * 0.18);
 	// patches of repaired tarmac
 	float patch = smoothstep(0.72, 0.74, noise(wpos.xz * 0.06 + 3.1));
@@ -42,7 +71,10 @@ void fragment() {
 	float el = smoothstep(0.12, 0.16, e) * (1.0 - smoothstep(0.42, 0.46, e));
 	c = mix(c, line_col * (0.9 + 0.1 * n1), el);
 	// rain: darker tarmac, a glassy film and standing water in the dips
-	float puddle = smoothstep(0.58, 0.68, noise(wpos.xz * 0.11 + 7.3)) * smoothstep(0.3, 0.6, noise(wpos.xz * 0.5 + 1.7)) * wet;
+	float puddle = 0.0;
+	if (wet > 0.0) {
+		puddle = smoothstep(0.58, 0.68, noise(wpos.xz * 0.11 + 7.3)) * smoothstep(0.3, 0.6, noise(wpos.xz * 0.5 + 1.7)) * wet;
+	}
 	c *= mix(1.0, 0.55, wet);
 	c = mix(c, c * 0.7, puddle);
 	ALBEDO = c;
@@ -55,9 +87,11 @@ void fragment() {
 	NORMAL_MAP = vec3(0.5 + bump.x * 0.5, 0.5 + bump.y * 0.5, 1.0);
 	NORMAL_MAP_DEPTH = 1.0 - puddle;
 	// after dark the wet film mirrors the lit city: a streaky glow that grows toward the horizon
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
-	float streak = smoothstep(0.3, 0.75, noise(vec2(wpos.x * 0.6, wpos.z * 0.6)));
-	EMISSION = sheen_col * fres * (wet * 0.3 * streak + puddle * 1.2);
+	if (wet > 0.0 && sheen_col.r > 0.0) {
+		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
+		float streak = smoothstep(0.3, 0.75, noise(vec2(wpos.x * 0.6, wpos.z * 0.6)));
+		EMISSION = sheen_col * fres * (wet * 0.3 * streak + puddle * 1.2);
+	}
 }
 """
 
@@ -151,10 +185,9 @@ uniform vec3 col_b : source_color = vec3(0.24, 0.33, 0.15);
 uniform float urban = 0.0;
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+// value noise read from the shared baked texture (build 16): one lookup instead of four sin()
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	float n = noise(wpos.xz * 0.05) * 0.6 + noise(wpos.xz * 0.4) * 0.3 + noise(wpos.xz * 3.0) * 0.1;
@@ -240,10 +273,9 @@ uniform vec3 shallow : source_color = vec3(0.05, 0.32, 0.38);
 uniform float night = 0.0;
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+// value noise read from the shared baked texture (build 16): one lookup instead of four sin()
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
 void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	vec2 p = wpos.xz * 0.12;
@@ -275,11 +307,8 @@ uniform float clouds = 0.0;
 uniform vec3 cloud_lit : source_color = vec3(1.0);
 uniform vec3 cloud_dark : source_color = vec3(0.7, 0.76, 0.88);
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
-float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float n2(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);
-}
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+float n2(vec2 p) { return texture(fx_noise, p * 0.03125).a; }
 float fbm(vec2 p) { return n2(p) * 0.55 + n2(p * 2.1 + 5.2) * 0.3 + n2(p * 4.3 + 1.7) * 0.15; }
 void sky() {
 	vec3 d = EYEDIR;

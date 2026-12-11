@@ -56,9 +56,9 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (render layer 11), placed on both sides, left, right, roof, hood, front or rear, with position,
   size and rotation; up to 8 per car (the mobile renderer's per-mesh limit). Saved per owned car.
   Build 15: the roof and hood are found per model from the body's height profile (so a sticker
-  sits on the roof panel or the bonnet, not across the windscreen), and a sticker on both sides
-  can be mirrored (the left copy is flipped so flames point forward on both sides) or the same
-  way round.
+  sits on the roof panel or the bonnet, not across the windscreen). Build 16: a sticker on both
+  sides is always a mirrored pair, same spot and tilt as seen from each side, the left picture
+  flipped so flames run the same way; words and badges keep reading the right way round.
 - **Ride height** (build 13): a tuning slider, -50 to +50 mm. Moves the suspension mounts (and the
   body in the showroom); lower drops the centre of gravity and adds downforce on cars with aero,
   but leaves less travel; higher does the reverse.
@@ -73,13 +73,27 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 - **Toon look** (build 14, `toon.gd`, `style_fx.gd`; Settings > Toon look, on by default): cel
   shading (toon diffuse and highlights) on cars and the world, an ink outline pass on car bodies,
   a colour grade per time of day (3D lookup table: day, dusk, night, rain, fog) and a banded sky
-  with flat two-tone clouds. Also chunky shaded tyre smoke, bright sparks with a star flash on
-  hard hits, and taillight trails after dark (one mesh for the field, faded near the camera).
+  with flat two-tone clouds. Also bright sparks with a star flash on hard hits, and taillight
+  trails after dark (one mesh for the field, faded near the camera; Medium and High).
+  The ink outline is skipped past 60 m, and on Low only your own car has it.
   Off gives the build 13 look. Speed lines at the screen edges from about 140 km/h have their
   own switch (Settings > Speed lines).
 - **Asphalt** (build 14, `Shaders.ROAD`): stone-chip grain with small bumps that catch the light,
   faded with distance so it does not shimmer, a darker polished racing line, and in the wet a
   glassy film and puddles; after dark the wet road also mirrors the lamp-lit city in streaks.
+- **Speed on phones** (build 16): the shaders' value noise is read from one baked texture
+  (`data/fx/noise.bin`, made by `tools/make_noise.py`) instead of computed with sin() per pixel;
+  the road's grain is read only near the camera and its rain layers only in the wet. In a race
+  the 3D resolution drops (to 55% at most) when the GPU cannot keep the frame rate and comes back
+  when it can. Settings > Show frame rate puts FPS, GPU time and the resolution on screen.
+- **Tyre smoke** (build 16): a few toon puffs across the rear axle in four lumpy cloud shapes
+  (a 2x2 sheet), shaded underneath, swelling and drifting back, more of them the harder the slide,
+  faded right next to the camera and only for cars within 70 m.
+- **Handbrake** (build 16): an on-screen button above the brake, Space on a keyboard, A on a
+  controller. It locks the rear wheels; the slide aids stand back while it is held.
+- **Button layout** (build 16, `layout_editor.gd`): Settings > Button layout > Edit. Drag each
+  on-screen button, set its size, Reset to the standard layout. Saved as
+  `settings.touch_layout` (centre as a share of the screen, size factor).
 - **Tyres and pit stops**: Endurance events (and races of 5+ laps) wear tyres (up to 18% grip
   lost); a pit stop at the line (pit lane limit, ~4 s stop, cars pass through each other) fits
   new ones. AI pick their own stop lap.
@@ -150,7 +164,10 @@ real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race 
 captures the showroom swap part way through. `python3 tools/career_sim.py` models a whole career (time and money per class).
 `tools/test_decals.gd` checks sticker data and that stickers land on the car models;
 `tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers;
-`tools/shot_fx.gd` renders the toon smoke, sparks and impact flash. `APEX_SHOTS=start:end:step` in a
+`tools/shot_fx.gd` renders the tyre smoke, sparks and impact flash. `tools/test_handbrake.gd`
+(with `--fixed-fps 60`) checks that the handbrake swings the tail out. `APEX_MENU_SHOTS=layout`
+captures the button layout editor; `APEX_TOONOFF=1` and `APEX_NODYN=1` turn off the toon look and
+the self-adjusting resolution for benchmarks. `APEX_SHOTS=start:end:step` in a
 test race (with a display and Vulkan) saves screenshots to /tmp/shots; `APEX_PAUSESHOT=1` saves the
 pause menu to /tmp/pause.png and quits. `APEX_MENU_SHOTS=testdrive` captures the test drive picker.
 `godot --headless --path . -s tools/test_save.gd` runs the save/load tests (round trip,

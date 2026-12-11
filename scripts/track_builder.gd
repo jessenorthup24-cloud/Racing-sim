@@ -153,6 +153,7 @@ func _shader_mat(code: String, params: Dictionary = {}) -> ShaderMaterial:
 	sh.code = Toon.code(code, code != Shaders.ROAD)
 	var m := ShaderMaterial.new()
 	m.shader = sh
+	Shaders.bind_noise(m, code)
 	for k in params:
 		m.set_shader_parameter(k, params[k])
 	return m

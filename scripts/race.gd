@@ -17,6 +17,7 @@ const Ghost = preload("res://scripts/ghost.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Variants = preload("res://scripts/variants.gd")
 const StyleFx = preload("res://scripts/style_fx.gd")
+const Shaders = preload("res://scripts/shaders.gd")
 const Toon = preload("res://scripts/toon.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
@@ -250,7 +251,7 @@ func _build() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	speed_lines = StyleFx.make_speed_lines(self)
-	if Toon.on and (builder.night or builder.dusk):
+	if Toon.on and (builder.night or builder.dusk) and q > 0:
 		trails = StyleFx.Trails.new()
 		add_child(trails)
 	hud.setup(self, player)
@@ -378,8 +379,10 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		c.curb_grip = 0.72
 	RaceFx.add_car_fx(c, builder.night, wet, _q)
 	if Toon.on:
-		StyleFx.toon_smoke(c.get_meta("smoke"))
 		StyleFx.toon_sparks(c, c.get_meta("sparks"))
+		if _q == 0 and not is_player:
+			# Low keeps the ink line on your own car only
+			Toon.strip_outline(c)
 	c.impact.connect(_count_hit)
 	return c
 
@@ -396,50 +399,114 @@ func _count_hit(c, strength: float, p, _o) -> void:
 			StyleFx.flash(c, p)
 
 
+static var _smoke_tex: Texture2D
+
+
+## Toon smoke puffs (build 16): four different cloud shapes in a 2x2 sheet, each a lumpy union of
+## overlapping blobs rather than one round disc, flat lit from the top left with a shaded underside
+## and a soft ink edge. Each particle takes one at random and a random turn, so no two match.
+static func smoke_texture() -> Texture2D:
+	if _smoke_tex == null:
+		var cell := 64
+		var n := cell * 2
+		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 7
+		for k in 4:
+			# a cloud: one big blob and a few smaller ones round its edge
+			var blobs := [[Vector2(rng.randf_range(-0.08, 0.08), rng.randf_range(0.0, 0.1)), rng.randf_range(0.42, 0.5)]]
+			var m := rng.randi_range(4, 6)
+			for j in m:
+				var ang := TAU * (float(j) + rng.randf_range(-0.3, 0.3)) / m
+				var dist := rng.randf_range(0.3, 0.46)
+				blobs.append([Vector2(cos(ang), sin(ang) * 0.85) * dist, rng.randf_range(0.2, 0.34)])
+			var ox := (k % 2) * cell
+			var oy := (k / 2) * cell
+			for y in cell:
+				for x in cell:
+					var p := Vector2(x + 0.5, y + 0.5) / cell * 2.0 - Vector2.ONE
+					var d := 9.0
+					var dl := 9.0
+					for bl in blobs:
+						d = minf(d, p.distance_to(bl[0]) - float(bl[1]))
+						# the lit part: the same blobs a little smaller, nudged toward the light
+						dl = minf(dl, (p - Vector2(-0.07, -0.1)).distance_to(bl[0]) - float(bl[1]) * 0.86)
+					var a := clampf(-d * cell * 0.5 + 0.5, 0.0, 1.0)
+					var c := 1.0 if dl < 0.0 else 0.72
+					c = lerpf(c, 0.5, clampf((d + 0.07) / 0.07, 0.0, 1.0))
+					img.set_pixel(ox + x, oy + y, Color(c, c, c, a))
+		img.generate_mipmaps()
+		_smoke_tex = ImageTexture.create_from_image(img)
+	return _smoke_tex
+
+
 func _add_smoke(c) -> void:
+	# tyre smoke (build 16): a few cloud-shaped toon puffs across the rear axle that swell and drift back.
+	# Kept small and few, and faded out close to the camera, because big see-through quads in
+	# front of the chase camera are what costs a phone the most.
 	var p := GPUParticles3D.new()
-	p.amount = 24
-	p.lifetime = 1.4
+	p.amount = 10 if _q == 0 else 14
+	p.lifetime = 1.1
 	p.emitting = false
 	p.local_coords = false
 	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3(0, 1, 0)
-	pm.spread = 40.0
-	pm.initial_velocity_min = 0.5
-	pm.initial_velocity_max = 2.0
-	pm.gravity = Vector3(0, 0.6, 0)
-	pm.scale_min = 1.2
-	pm.scale_max = 2.6
-	var curve := CurveTexture.new()
+	var half := absf(float(c.wheels[2].pos.x))
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(maxf(half, 0.5), 0.05, 0.15)
+	pm.direction = Vector3(0, 1, 0.4)
+	pm.spread = 35.0
+	pm.initial_velocity_min = 0.6
+	pm.initial_velocity_max = 1.6
+	pm.inherit_velocity_ratio = 0.2
+	pm.gravity = Vector3(0, 0.4, 0)
+	pm.damping_min = 0.8
+	pm.damping_max = 1.4
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.anim_offset_min = 0.0
+	pm.anim_offset_max = 1.0
+	pm.anim_speed_min = 0.0
+	pm.anim_speed_max = 0.0
+	pm.scale_min = 0.7
+	pm.scale_max = 1.2
 	var cv := Curve.new()
-	cv.add_point(Vector2(0, 0.3))
-	cv.add_point(Vector2(1, 1))
+	cv.max_value = 2.0
+	cv.add_point(Vector2(0.0, 0.4))
+	cv.add_point(Vector2(0.5, 1.0))
+	cv.add_point(Vector2(1.0, 1.35))
+	var curve := CurveTexture.new()
 	curve.curve = cv
 	pm.scale_curve = curve
+	var shade := 0.45 if builder.night else (0.72 if builder.dusk else 1.0)
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0.85, 0.85, 0.85, 0.35))
-	grad.set_color(1, Color(0.85, 0.85, 0.85, 0.0))
+	grad.set_color(0, Color(shade, shade, shade, 0.0))
+	grad.set_color(1, Color(shade, shade, shade, 0.0))
+	grad.add_point(0.1, Color(shade, shade, shade, 0.55))
+	grad.add_point(0.5, Color(shade, shade, shade, 0.34))
 	var gt := GradientTexture1D.new()
 	gt.gradient = grad
 	pm.color_ramp = gt
 	p.process_material = pm
 	var q := QuadMesh.new()
-	q.size = Vector2(1, 1)
+	q.size = Vector2(1.4, 1.4)
 	var m := StandardMaterial3D.new()
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.vertex_color_use_as_albedo = true
-	var img := Image.create(32, 32, false, Image.FORMAT_RGBA8)
-	for y in 32:
-		for x in 32:
-			var d := Vector2(x - 15.5, y - 15.5).length() / 16.0
-			img.set_pixel(x, y, Color(1, 1, 1, clampf(1.0 - d, 0.0, 1.0) * clampf(1.0 - d, 0.0, 1.0)))
-	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.albedo_texture = smoke_texture()
+	m.particles_anim_h_frames = 2
+	m.particles_anim_v_frames = 2
+	m.particles_anim_loop = false
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	m.distance_fade_min_distance = 0.5
+	m.distance_fade_max_distance = 2.2
+	m.disable_receive_shadows = true
 	q.material = m
 	p.draw_pass_1 = q
-	p.position = Vector3(0, 0.3, c.wheels[2].pos.z)
+	p.position = Vector3(0, 0.25, c.wheels[2].pos.z)
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-8, -2, -8), Vector3(16, 8, 16))
 	c.add_child(p)
 	c.set_meta("smoke", p)
 
@@ -721,7 +788,7 @@ func _player_input(delta: float) -> void:
 		steer = -1.0
 	if Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT):
 		steer = 1.0
-	var hb := 1.0 if Input.is_physical_key_pressed(KEY_SPACE) else 0.0
+	var hb := 1.0 if hud.hand or Input.is_physical_key_pressed(KEY_SPACE) else 0.0
 	# controller: left stick steers, triggers are analogue throttle and brake, A is the handbrake
 	for j in Input.get_connected_joypads():
 		var sx := Input.get_joy_axis(j, JOY_AXIS_LEFT_X)
@@ -1040,7 +1107,74 @@ func _shots(delta: float) -> void:
 		get_tree().quit()
 
 
+var _fps_acc := 0.0
+var _fps_n := 0
+var _fps_t := 0.0
+var _fps_on := -1
+func _fps_log(delta: float) -> void:
+	if _fps_on < 0:
+		_fps_on = 1 if OS.get_environment("APEX_FPSLOG") != "" else 0
+		if _fps_on == 1:
+			RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	if _fps_on == 0 or phase != "racing":
+		return
+	_fps_t += delta
+	_fps_acc += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	_fps_n += 1
+	if _fps_t > 3.0:
+		print("FPSLOG proc ms %.2f phys ms %.2f  frames %d in %.1f s  fps %.1f  gpu ms %.1f  cpu ms %.1f  draws %d prims %d" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, _fps_n, _fps_t, _fps_n / _fps_t, _fps_acc / _fps_n,
+			RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+		_fps_t = 0.0
+		_fps_acc = 0.0
+		_fps_n = 0
+
+
+## Resolution that follows the phone (build 16): when the graphics chip cannot keep up with the
+## frame rate, draw the 3D a little smaller (down to 55%); when there is room again, go back up
+## to what Quality asks. Only the GPU's own time decides, so a busy CPU does not blur the view.
+var _dyn_t := 0.0
+var _dyn_n := 0
+var _dyn_gpu := 0.0
+var _dyn_scale_changed := false
+var gpu_ms := 0.0
+
+
+func _dyn_res(delta: float) -> void:
+	if phase != "racing" or OS.get_environment("APEX_NODYN") != "":
+		return
+	var vp := get_viewport()
+	var rid := vp.get_viewport_rid()
+	if _dyn_n == 0 and _dyn_t == 0.0:
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+	_dyn_gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	_dyn_n += 1
+	_dyn_t += delta
+	if _dyn_t < 2.0:
+		return
+	gpu_ms = _dyn_gpu / _dyn_n
+	var fps := _dyn_n / _dyn_t
+	_dyn_t = 0.0001
+	_dyn_n = 0
+	_dyn_gpu = 0.0
+	if gpu_ms <= 0.0:
+		return
+	var target := float(Engine.max_fps if Engine.max_fps > 0 else 60)
+	var budget := 1000.0 / target
+	var top: float = [0.7, 0.85, 1.0][clampi(_q, 0, 2)]
+	var s := vp.scaling_3d_scale
+	if fps < target * 0.9 and gpu_ms > budget * 0.85 and s > 0.56:
+		vp.scaling_3d_scale = maxf(0.55, s - 0.1)
+		_dyn_scale_changed = true
+	elif fps > target * 0.97 and gpu_ms < budget * 0.6 and s < top - 0.01:
+		vp.scaling_3d_scale = minf(top, s + 0.05)
+		_dyn_scale_changed = true
+
+
 func _process(delta: float) -> void:
+	_fps_log(delta)
+	_dyn_res(delta)
 	if not _street_lights.is_empty() and player:
 		_street_t -= delta
 		if _street_t <= 0.0:
@@ -1066,7 +1200,10 @@ func _process(delta: float) -> void:
 	# smoke, skids, nearest engines
 	for c in cars:
 		var sm: GPUParticles3D = c.get_meta("smoke")
-		sm.emitting = c.skid > 0.35 and c.grounded >= 2 and not phase in ["rewind", "replay"]
+		var near_cam: bool = cam == null or c.global_position.distance_squared_to(cam.global_position) < 70.0 * 70.0
+		sm.emitting = near_cam and c.skid > 0.35 and c.grounded >= 2 and not phase in ["rewind", "replay"]
+		if sm.emitting:
+			sm.amount_ratio = clampf((c.skid - 0.3) / 0.4, 0.3, 1.0)
 		if not phase in ["rewind", "replay"]:
 			skids.track_car(c)
 	_audio_t -= delta
@@ -1351,14 +1488,14 @@ func _ui_test() -> void:
 	elif _ui_step == 1 and t > 3.0:
 		_ui_step = 2
 		# touch the pads and swipe the middle of the screen
-		for pad in ["gas", "brake", "left", "right"]:
+		for pad in ["gas", "brake", "left", "right", "hand"]:
 			if hud.pads.has(pad):
 				var ev := InputEventScreenTouch.new()
 				ev.index = 3
 				ev.position = hud.pads[pad].get_global_rect().get_center()
 				ev.pressed = true
 				hud._input(ev)
-				var on: bool = {"gas": hud.gas, "brake": hud.brake, "left": hud.steer_l, "right": hud.steer_r}[pad]
+				var on: bool = {"gas": hud.gas, "brake": hud.brake, "left": hud.steer_l, "right": hud.steer_r, "hand": hud.hand}[pad]
 				ev.pressed = false
 				hud._input(ev)
 				print("UI pad ", pad, " pressed=", on)
@@ -1622,6 +1759,9 @@ func _resume() -> void:
 
 
 func _exit_tree() -> void:
+	# the menus go back to the resolution Quality sets
+	if _dyn_scale_changed and game:
+		game.apply_settings()
 	# stop particle systems before their nodes leave the tree
 	if rain:
 		rain.emitting = false

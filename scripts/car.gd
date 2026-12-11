@@ -466,7 +466,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			skid = maxf(skid, clampf((sl - 1.15) / 1.5, 0.0, 1.0))
 
 	# --- stability aid (yaw damping) for the assist setting
-	if stability_on and grounded >= 3:
+	# (both aids stand back while the handbrake is pulled, which asks for the tail to come round)
+	if stability_on and grounded >= 3 and in_handbrake < 0.5:
 		var yaw := av.dot(up)
 		var expected := speed * tan(steer_angle) / maxf(wheelbase, 1.0)
 		var err := yaw - expected
@@ -475,7 +476,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 
 	# recovery aid, always on: once the car is clearly sliding sideways and the nose keeps
 	# rotating faster than the steering asks, ease the spin so a slide can be caught
-	if not stability_on and grounded >= 3 and speed > 8.0:
+	if not stability_on and grounded >= 3 and speed > 8.0 and in_handbrake < 0.5:
 		var beta := atan2(lv.dot(right), absf(speed))
 		if absf(beta) > deg_to_rad(7.0):
 			var yaw2 := av.dot(up)

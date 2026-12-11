@@ -117,9 +117,9 @@ func _run() -> void:
 			continue
 		await _swipe(l.get_global_rect().get_center() + Vector2(0, 120), -240.0)
 		check("swipe scrolls " + pg, l.scroll_vertical > 100, l.scroll_vertical)
-	# build 15: the mirror buttons and the tuning presets in the garage
+	# build 16: a sticker on both sides is always a mirrored pair, with no setting for it
 	var cid: String = g.current()
-	g.set_decals(cid, [{"t": "swoosh_00", "side": "both", "x": 0.0, "y": 0.0, "s": 1.0, "r": 0.0, "m": true}])
+	g.set_decals(cid, [{"t": "swoosh_00", "side": "both", "x": 0.0, "y": 0.0, "s": 1.0, "r": 0.0}])
 	menu.garage_tab = "decals"
 	menu.decal_sel = 0
 	menu._go("garage")
@@ -128,11 +128,8 @@ func _run() -> void:
 	for b in menu.find_children("*", "Button", true, false):
 		if b.text == "Same way" and b.is_visible_in_tree():
 			same = b
-	check("mirror buttons show for a sticker on both sides", same != null, "")
-	if same:
-		same.pressed.emit()
-		await _frames(20)
-		check("Same way turns the mirror off", g.decals(cid)[0].m == false, g.decals(cid))
+	check("no mirror setting for a sticker on both sides", same == null, "")
+	# build 15: the tuning presets in the garage
 	menu.garage_tab = "tuning"
 	menu._go("garage")
 	await _frames(20)

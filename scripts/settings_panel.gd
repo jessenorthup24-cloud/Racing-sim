@@ -3,6 +3,7 @@ extends RefCounted
 
 const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
+const LayoutEditor = preload("res://scripts/layout_editor.gd")
 
 
 ## Controls, assists, display and sound into `v`. In a race, the AI level and damage stay as the
@@ -18,6 +19,8 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(choice_row("Touch size", ["Small", "Medium", "Large"], int(game.setting("touch_size")), func(i): game.set_setting("touch_size", i)))
 	v.add_child(slider_row("Touch opacity", 0.2, 1.0, game.setting("touch_opacity"), func(x): game.set_setting("touch_opacity", x)))
 	v.add_child(toggle_row(game, "Left-handed", "left_handed", "Pedals on the left, steering on the right"))
+	v.add_child(button_row("Button layout", "Move and resize the on-screen buttons", "Edit", func():
+		LayoutEditor.open(v.get_tree(), game)))
 	if not in_race:
 		var pad_l := UI.label("Controllers work too: left stick steers, triggers are throttle and brake, A handbrake, Y rewind, X reset, bumpers shift, View changes camera, Menu pauses. In menus, B goes back and the bumpers change page.", 13, UI.MUTED)
 		pad_l.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -42,11 +45,12 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(UI.spacer(0, 4))
 	v.add_child(UI.label("Display and sound", 24, UI.TEXT, UI.display(600)))
 	v.add_child(choice_row("Quality", ["Low", "Medium", "High"], int(game.setting("quality")), func(i): game.set_setting("quality", i)))
-	v.add_child(toggle_row(game, "Toon look", "toon", "Cel shading, outlines, colour grade, toon smoke and light trails" + (", from the next race" if in_race else "")))
+	v.add_child(toggle_row(game, "Toon look", "toon", "Cel shading, outlines, colour grade and light trails" + (", from the next race" if in_race else "")))
 	v.add_child(toggle_row(game, "Speed lines", "speed_lines", "Lines at the screen edges at high speed"))
 	if in_race:
 		v.add_child(UI.label("Shadows and effects follow Quality fully from the next race.", 12, UI.MUTED))
 	v.add_child(choice_row("Frame rate", ["30", "60", "120"], [30, 60, 120].find(int(game.setting("fps"))), func(i): game.set_setting("fps", [30, 60, 120][i])))
+	v.add_child(toggle_row(game, "Show frame rate", "show_fps", "Frames per second in the corner during a race"))
 	v.add_child(choice_row("Units", ["MPH", "KM/H"], 0 if game.setting("units") == "mph" else 1, func(i): game.set_setting("units", "mph" if i == 0 else "kmh")))
 	v.add_child(slider_row("Engine volume", 0.0, 1.0, game.setting("engine"), func(x): game.set_setting("engine", x)))
 	v.add_child(toggle_row(game, "Vibration", "haptics", ""))
@@ -115,4 +119,16 @@ static func slider_row(name: String, lo: float, hi: float, val: float, cb: Calla
 	s.custom_minimum_size = Vector2(240, 32)
 	s.value_changed.connect(cb)
 	h.add_child(s)
+	return h
+
+
+static func button_row(name: String, hint: String, label: String, cb: Callable) -> Control:
+	var h := UI.hbox(10)
+	var vv := UI.vbox(0)
+	vv.add_child(UI.label(name, 16, UI.TEXT, UI.body(500)))
+	if hint != "":
+		vv.add_child(UI.label(hint, 13, UI.MUTED))
+	h.add_child(vv)
+	h.add_child(UI.spacer(0, 0, true))
+	h.add_child(UI.button(label, cb, false, 96, 42))
 	return h

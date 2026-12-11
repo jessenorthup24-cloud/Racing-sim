@@ -50,6 +50,9 @@ var steer_l := false
 var steer_r := false
 var gas := false
 var brake := false
+var hand := false
+var fps_l: Label
+var _fps_t := 0.0
 var tilt := false
 var tilt_invert := false
 var tilt_value := 0.0
@@ -68,6 +71,7 @@ var manual := false
 func setup(r, c) -> void:
 	race = r
 	car = c
+	add_to_group("hud")
 	var game := get_node("/root/Game")
 	tilt = game.setting("controls") == "tilt"
 	tilt_invert = bool(game.setting("tilt_invert"))
@@ -83,6 +87,14 @@ func setup(r, c) -> void:
 	_build_pads()
 	_build_center()
 	game.pad_mode_changed.connect(func(on): set_touch_visible(not on))
+	get_viewport().size_changed.connect(func(): reload_settings.call_deferred())
+	fps_l = UI.label("", 14, UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	fps_l.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	fps_l.position = Vector2(-150, 92)
+	fps_l.size = Vector2(300, 18)
+	fps_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_l.visible = bool(game.setting("show_fps"))
+	root.add_child(fps_l)
 
 
 ## After the pause menu's settings: steering mode, tilt, gears and the touch pads as now set.
@@ -92,6 +104,8 @@ func reload_settings() -> void:
 	tilt_invert = bool(game.setting("tilt_invert"))
 	sens = game.setting("steer_sens")
 	manual = not game.setting("auto_gears")
+	if fps_l:
+		fps_l.visible = bool(game.setting("show_fps"))
 	for n in pads:
 		pads[n].queue_free()
 	pads.clear()
@@ -289,54 +303,87 @@ func _build_bottom() -> void:
 	bc.add_child(assist_l)
 
 
-func _pad(name: String, rect: Rect2, anchor_right: bool) -> Control:
+func _pad(name: String, rect: Rect2) -> Control:
 	var c := Control.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if anchor_right:
-		c.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	else:
-		c.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	c.position = rect.position
 	c.size = rect.size
 	c.set_meta("pressed", false)
-	c.draw.connect(func(): _draw_pad(c, name))
+	c.draw.connect(func(): draw_pad(c, name, c.get_meta("pressed", false)))
 	root.add_child(c)
 	pads[name] = c
 	return c
 
 
+## The default spot of each touch button, measured from the screen corner it sits in (x < 0:
+## from the right edge), before Touch size and Left-handed.
+const PAD_DEFAULTS := {
+	"left": [Rect2(24, -214, 150, 190), false],
+	"right": [Rect2(186, -214, 150, 190), false],
+	"brake": [Rect2(-346, -200, 140, 176), true],
+	"gas": [Rect2(-194, -250, 170, 226), true],
+	"hand": [Rect2(-346, -318, 128, 104), true],
+	"up": [Rect2(-112, -330, 88, 66), true],
+	"down": [Rect2(-206, -330, 88, 66), true],
+}
+
+const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down"}
+
+
+## Which buttons show: the steering arrows unless tilt steers, the shift buttons with manual gears.
+static func pads_in_use(game) -> Array:
+	var out := []
+	if game.setting("controls") != "tilt":
+		out += ["left", "right"]
+	out += ["brake", "gas", "hand"]
+	if not game.setting("auto_gears"):
+		out += ["up", "down"]
+	return out
+
+
+## Where each button goes on a screen of size `vs` (top-left rects): the default spot, scaled by
+## Touch size and swapped by Left-handed, unless the button layout editor has moved it
+## (settings.touch_layout: centre as a share of the screen and a size factor).
+static func pad_rects(game, vs: Vector2, names: Array, use_layout := true) -> Dictionary:
+	var k: float = [0.86, 1.0, 1.16][int(game.setting("touch_size"))]
+	var lh: bool = game.setting("left_handed") or OS.get_environment("APEX_LH") != ""
+	var lay: Dictionary = game.setting("touch_layout") if use_layout else {}
+	var out := {}
+	for n in names:
+		var d: Rect2 = PAD_DEFAULTS[n][0]
+		var right: bool = PAD_DEFAULTS[n][1]
+		if lh and n in ["left", "right"]:
+			# mirrored, the arrows keep their order: left arrow on the left of the pair
+			d.position.x = 186 if n == "left" else 24
+		var rr := Rect2(d.position * k, d.size * k)
+		if lh:
+			right = not right
+			rr.position.x = -(rr.position.x + rr.size.x)
+		var pos := Vector2(vs.x + rr.position.x if right else rr.position.x, vs.y + rr.position.y)
+		var r := Rect2(pos, rr.size)
+		if lay.has(n):
+			var e: Dictionary = lay[n]
+			var sz: Vector2 = d.size * k * float(e.s)
+			r = Rect2(Vector2(float(e.x) * vs.x, float(e.y) * vs.y) - sz * 0.5, sz)
+		out[n] = r
+	return out
+
+
 func _build_pads() -> void:
+	var game := get_node("/root/Game")
+	var lh: bool = game.setting("left_handed") or OS.get_environment("APEX_LH") != ""
 	if tilt:
 		tilt_meter = Control.new()
-		tilt_meter.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-		tilt_meter.position = Vector2(28, -120)
+		tilt_meter.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT if lh else Control.PRESET_BOTTOM_LEFT)
+		tilt_meter.position = Vector2(-328, -120) if lh else Vector2(28, -120)
 		tilt_meter.size = Vector2(300, 90)
 		tilt_meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tilt_meter.draw.connect(_draw_tilt)
 		root.add_child(tilt_meter)
-	# size and see-through from the settings; left-handed puts the pedals on the left
-	var game := get_node("/root/Game")
-	var k: float = [0.86, 1.0, 1.16][int(game.setting("touch_size"))]
-	var lh: bool = game.setting("left_handed") or OS.get_environment("APEX_LH") != ""
-	var place := func(name: String, r: Rect2, right: bool):
-		# scale about the screen corner the pad is anchored to
-		var rr := Rect2(r.position * k, r.size * k)
-		if lh:
-			right = not right
-			rr.position.x = -(rr.position.x + rr.size.x)
-		_pad(name, rr, right)
-	if not tilt:
-		# mirrored, the arrows keep their order: left arrow on the left of the pair
-		place.call("left", Rect2(186 if lh else 24, -214, 150, 190), false)
-		place.call("right", Rect2(24 if lh else 186, -214, 150, 190), false)
-	place.call("brake", Rect2(-346, -200, 140, 176), true)
-	place.call("gas", Rect2(-194, -250, 170, 226), true)
-	if manual:
-		place.call("up", Rect2(-112, -330, 88, 66), true)
-		place.call("down", Rect2(-206, -330, 88, 66), true)
-	if tilt and lh:
-		tilt_meter.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-		tilt_meter.position = Vector2(-328, -120)
+	var vs := get_viewport().get_visible_rect().size
+	var rects := pad_rects(game, vs, pads_in_use(game))
+	for n in rects:
+		_pad(n, rects[n])
 	var op: float = game.setting("touch_opacity")
 	for n in pads:
 		pads[n].modulate.a = op
@@ -358,8 +405,7 @@ func set_touch_visible(on: bool) -> void:
 		tilt_meter.visible = on
 
 
-func _draw_pad(c: Control, name: String) -> void:
-	var pressed: bool = c.get_meta("pressed", false)
+static func draw_pad(c: Control, name: String, pressed: bool) -> void:
 	var r := Rect2(Vector2.ZERO, c.size)
 	var bg := Color(1, 1, 1, 0.16) if pressed else Color(0.04, 0.045, 0.06, 0.38)
 	var border := UI.ACCENT if pressed and name in ["gas"] else (Color(1, 1, 1, 0.5) if pressed else Color(1, 1, 1, 0.22))
@@ -384,6 +430,14 @@ func _draw_pad(c: Control, name: String) -> void:
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
 		"down":
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "−", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
+		"hand":
+			# the dashboard handbrake sign: a P in a ring, with a bracket either side
+			var cc := m + Vector2(0, -10)
+			c.draw_arc(cc, 21.0, 0.0, TAU, 40, col, 3.0, true)
+			c.draw_arc(cc, 30.0, deg_to_rad(130), deg_to_rad(230), 12, col, 3.0, true)
+			c.draw_arc(cc, 30.0, deg_to_rad(-50), deg_to_rad(50), 12, col, 3.0, true)
+			c.draw_string(UI.display(700), cc + Vector2(-30, 9), "P", HORIZONTAL_ALIGNMENT_CENTER, 60, 26, col)
+			c.draw_string(UI.display(700), Vector2(0, c.size.y - 12), "HANDBRAKE", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 14, col)
 
 
 func _draw_tilt() -> void:
@@ -566,6 +620,7 @@ func _refresh_pads() -> void:
 	steer_r = active.has("right")
 	gas = active.has("gas")
 	brake = active.has("brake")
+	hand = active.has("hand")
 	for name in pads:
 		var c: Control = pads[name]
 		var was: bool = c.get_meta("pressed", false)
@@ -633,6 +688,13 @@ func recenter_tilt() -> void:
 func _process(delta: float) -> void:
 	if car == null or race == null:
 		return
+	if fps_l and fps_l.visible:
+		_fps_t -= delta
+		if _fps_t <= 0.0:
+			_fps_t = 0.5
+			fps_l.text = "%d FPS" % roundi(Engine.get_frames_per_second())
+			if race.gpu_ms > 0.0:
+				fps_l.text += "  ·  GPU %.0f ms  ·  %d%%" % [race.gpu_ms, roundi(get_viewport().scaling_3d_scale * 100.0)]
 	if _msg_t > 0.0:
 		_msg_t -= delta
 		if _msg_t < 0.4:

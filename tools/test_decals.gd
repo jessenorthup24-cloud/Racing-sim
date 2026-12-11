@@ -35,7 +35,31 @@ func _initialize() -> void:
 	ok(all_ok, "stickers land on 40 car models and come off again")
 	var old := CarDecals.clean([{"t": "iconsa_03", "side": "top", "x": 0.6}, {"t": "iconsa_03", "side": "top", "x": -0.2}])
 	ok(old[0].side == "hood" and old[1].side == "roof" and old[0].x == 0.0, "build 13 top stickers move to the hood or roof")
-	ok(CarDecals.default_entry("swoosh_00").m == true and CarDecals.default_entry("words_00").m == false, "flames start mirrored, words do not")
+	ok(CarDecals.flips("swoosh_00") and CarDecals.flips("iconsa_03") and not CarDecals.flips("words_00"), "flames and icons flip on the left side, words do not")
+	# both sides: the left sticker is the right one's mirror image, at the same spot and tilt
+	var pm: Node3D = (load("res://assets/cars/" + cars[0].file) as PackedScene).instantiate()
+	get_root().add_child(pm)
+	CarDecals.apply(pm, [{"t": "swoosh_00", "side": "both", "x": 0.3, "y": 0.2, "s": 1.0, "r": 20.0}])
+	var dl: Decal = null
+	var dr: Decal = null
+	for d in pm.get_node("Decals").get_children():
+		if str(d.get_meta("side")) == "left":
+			dl = d
+		else:
+			dr = d
+	var mirror_ok := dl != null and dr != null and dl.texture_albedo != dr.texture_albedo
+	if mirror_ok:
+		var ml := dl.transform
+		var mr := dr.transform
+		# reflect the right one across the car's centre plane: x flips sign
+		var flip := Basis(Vector3(-1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1))
+		var rb := flip * mr.basis * flip
+		var cx: float = (pm.get_node("Decals").get_meta("box") as AABB).get_center().x
+		mirror_ok = absf((ml.origin.x - cx) + (mr.origin.x - cx)) < 0.02 and absf(ml.origin.z - mr.origin.z) < 0.001 and absf(ml.origin.y - mr.origin.y) < 0.001
+		# same projection axis (the normal flips), and the image's down axis mirrors too
+		mirror_ok = mirror_ok and ml.basis.y.is_equal_approx(rb.y) and ml.basis.z.is_equal_approx(rb.z)
+	ok(mirror_ok, "both sides: a mirror image at the mirrored spot and tilt")
+	pm.queue_free()
 	var ft := CarDecals.flipped("words_00")
 	var a: Image = CarDecals.texture("words_00").get_image()
 	var b: Image = ft.get_image()

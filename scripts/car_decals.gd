@@ -2,8 +2,10 @@ extends RefCounted
 ## Stickers on a car (build 13). Each one is a Decal projected onto the body only (its meshes carry
 ## an extra render layer the decal is limited to, so tyres, the road and other cars stay clean).
 ## A sticker in the save: {"t": decal id, "side": one of SIDES, "x": -1..1, "y": -1..1,
-## "s": width in metres, "r": rotation in degrees, "m": mirrored}. "both" puts a pair on the two
-## sides; with "m" the left one is the right one's mirror image (flames run back on both sides).
+## "s": width in metres, "r": rotation in degrees}. "both" puts a mirrored pair on the two sides
+## (build 16: always): same spot, same tilt as seen from each side, and the left picture is the
+## right one's mirror image, so flames and arrows run back on both sides. Words and badges keep
+## their picture the right way round so they still read.
 ## "roof" and "hood" (build 15) find those panels on each model from its shape.
 
 const LAYER := 1 << 10
@@ -49,9 +51,16 @@ static func texture(id: String) -> Texture2D:
 	return _tex[id]
 
 
+## Whether the left one of a pair shows the picture flipped: yes for shapes (flames, stripes,
+## icons), no for words and badges, which would read backwards.
+static func flips(id: String) -> bool:
+	list()
+	return not (str(_by_id.get(id, {}).get("g", "icons")) in ["words", "badge", "badges"])
+
+
 static func default_entry(id: String) -> Dictionary:
 	var g := str(_by_id.get(id, {}).get("g", "icons"))
-	return {"t": id, "side": "both", "x": 0.0, "y": 0.1 if g != "icons" else 0.0, "s": 1.1 if g == "swoosh" else (0.9 if g == "words" else 0.5), "r": 0.0, "m": g == "swoosh"}
+	return {"t": id, "side": "both", "x": 0.0, "y": 0.1 if g != "icons" else 0.0, "s": 1.1 if g == "swoosh" else (0.9 if g == "words" else 0.5), "r": 0.0}
 
 
 ## A save entry made safe: unknown stickers dropped, numbers clamped.
@@ -82,8 +91,7 @@ static func clean(arr) -> Array:
 		nodes += need
 		out.append({"t": str(e.t), "side": side,
 			"x": x, "y": clampf(float(e.get("y", 0.0)), -1.0, 1.0),
-			"s": clampf(float(e.get("s", 0.8)), SIZE_MIN, SIZE_MAX), "r": wrapf(float(e.get("r", 0.0)), -180.0, 180.0),
-			"m": bool(e.get("m", false))})
+			"s": clampf(float(e.get("s", 0.8)), SIZE_MIN, SIZE_MAX), "r": wrapf(float(e.get("r", 0.0)), -180.0, 180.0)})
 	return out
 
 
@@ -122,7 +130,7 @@ static func apply(model: Node3D, decals: Array) -> void:
 			continue
 		var sides: Array = ["left", "right"] if e.side == "both" else [e.side]
 		for side in sides:
-			var mirrored: bool = side == "left" and e.side == "both" and bool(e.get("m", false))
+			var mirrored: bool = side == "left" and e.side == "both" and flips(str(e.t))
 			var d := _decal(box, e, side, flipped(str(e.t)) if mirrored else tex, root.get_meta("shape"))
 			d.set_meta("ei", i)
 			d.set_meta("side", side)
@@ -203,7 +211,7 @@ static func _place(d: Decal, box: AABB, e: Dictionary, side: String, shp: Dictio
 	var b := Basis(xr, n, zd)
 	# the mirror pair keeps the same tilt as seen from each side
 	var turn := -float(e.r)
-	if side == "left" and e.side == "both" and bool(e.get("m", false)):
+	if side == "left" and e.side == "both":
 		turn = -turn                  # a mirror image turns the other way
 	b = Basis(n, deg_to_rad(turn)) * b
 	d.size = Vector3(w, depth, h)

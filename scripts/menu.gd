@@ -179,6 +179,25 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			n += 1
 			_close_modal()
 			continue
+		if parts[0] == "layout":
+			# the button layout editor, with the handbrake picked, moved and made bigger
+			var ed = SettingsPanel.LayoutEditor.open(get_tree(), game)
+			for i in 10:
+				await get_tree().process_frame
+			ed._select("hand")
+			ed.pads["hand"].position += Vector2(-60, -120)
+			ed._store("hand")
+			ed.size_s.value = 1.3
+			for i in 8:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_layout.png" % n)
+			n += 1
+			if parts.size() > 1 and parts[1] == "save":
+				ed.save()
+			else:
+				ed.close()
+			continue
 		if parts[0] == "event":
 			_event_modal(game.event(parts[1]))
 			for i in 15:
@@ -1580,28 +1599,6 @@ func _decal_editor(v: VBoxContainer, id: String, arr: Array) -> void:
 	sides.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sh.add_child(sides)
 	v.add_child(sh)
-	if e.side == "both":
-		# a mirrored pair: the left one is the right one's mirror image, so flames and stripes run
-		# the same way on both sides; off, both read the right way round (for words)
-		var mh := UI.hbox(12)
-		var ml := UI.label("Mirror", 16, UI.MUTED, UI.body(500))
-		ml.custom_minimum_size = Vector2(90, 0)
-		mh.add_child(ml)
-		for opt in [[true, "Mirrored"], [false, "Same way"]]:
-			var mb := Button.new()
-			mb.text = opt[1]
-			mb.custom_minimum_size = Vector2(0, 40)
-			mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			var want: bool = opt[0]
-			UI.paint(mb, bool(e.get("m", false)) == want, UI.CTA, 9, Vector4(12, 4, 12, 4), UI.CTA_TEXT)
-			mb.pressed.connect(func():
-				UI._click()
-				arr[decal_sel].m = want
-				game.set_decals(id, arr)
-				_restick(id)
-				_go("garage"))
-			mh.add_child(mb)
-		v.add_child(mh)
 	var top_side: bool = e.side in ["roof", "hood"]
 	var rows := [
 		["x", "Rear to front" if e.side in ["both", "left", "right", "roof", "hood"] else "Left to right", -1.0, 1.0, 0.02],

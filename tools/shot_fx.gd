@@ -46,11 +46,18 @@ func _init() -> void:
 	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	sm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	sm.vertex_color_use_as_albedo = true
+	# the race's cloud-shaped puffs (build 16): four shapes in a 2x2 sheet, one at random each
+	sm.albedo_texture = load("res://scripts/race.gd").smoke_texture()
+	sm.particles_anim_h_frames = 2
+	sm.particles_anim_v_frames = 2
+	spm.anim_offset_max = 1.0
+	spm.angle_min = -180.0
+	spm.angle_max = 180.0
+	q.size = Vector2(1.4, 1.4)
 	q.material = sm
 	smoke.draw_pass_1 = q
 	smoke.position = Vector3(-1.5, 0.3, 0)
 	holder.add_child(smoke)
-	StyleFx.toon_smoke(smoke)
 	smoke.emitting = true
 	# sparks
 	sp = GPUParticles3D.new()

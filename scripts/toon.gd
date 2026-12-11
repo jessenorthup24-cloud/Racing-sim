@@ -17,6 +17,10 @@ void vertex() {
 	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float d = length(wp - CAMERA_POSITION_WORLD);
 	VERTEX += normalize(NORMAL) * width * clamp(d * 0.12, 0.8, 6.0);
+	// past 60 m the line is under a pixel: fold the shell to a point so it draws nothing (build 16)
+	if (d > 60.0) {
+		VERTEX = vec3(0.0);
+	}
 }
 void fragment() {
 	ALBEDO = ink.rgb;
@@ -69,6 +73,18 @@ static func add_outline(m: Material) -> void:
 	if not on or m == null:
 		return
 	m.next_pass = outline()
+
+
+## Take the ink outline off every surface of a car (Low quality keeps it on the player only).
+static func strip_outline(n: Node) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.get_surface_override_material_count():
+			var m := mi.get_surface_override_material(i)
+			if m and m.next_pass == _outline:
+				m.next_pass = null
+	for c in n.get_children():
+		strip_outline(c)
 
 
 # ------------------------------------------------------------------ colour grading

@@ -101,6 +101,7 @@ func default_save() -> Dictionary:
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9,
 			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
+			"show_fps": false, "touch_layout": {},
 		},
 	}
 
@@ -346,6 +347,15 @@ func _sanitize() -> void:
 				st[sk] = float(v) if (v is int or v is float) else dv
 			TYPE_STRING:
 				st[sk] = str(v) if v is String else dv
+			TYPE_DICTIONARY:
+				st[sk] = v if v is Dictionary else dv.duplicate()
+	# the moved touch buttons: centre as a share of the screen and a size factor, each in range
+	var lay := {}
+	for n in st.touch_layout:
+		var e = st.touch_layout[n]
+		if e is Dictionary and str(n) in ["left", "right", "gas", "brake", "hand", "up", "down"]:
+			lay[str(n)] = {"x": clampf(float(e.get("x", 0.5)), 0.0, 1.0), "y": clampf(float(e.get("y", 0.5)), 0.0, 1.0), "s": clampf(float(e.get("s", 1.0)), 0.5, 1.8)}
+	st.touch_layout = lay
 	if typeof(st.get("line")) != TYPE_STRING:
 		st.line = line_mode_from(st.get("line"))
 	st.controls = st.controls if st.controls in ["buttons", "tilt"] else "buttons"
@@ -524,7 +534,7 @@ func set_setting(key: String, value) -> void:
 
 
 func apply_settings() -> void:
-	Toon.on = bool(save.settings.get("toon", true))
+	Toon.on = bool(save.settings.get("toon", true)) and OS.get_environment("APEX_TOONOFF") == ""
 	Engine.max_fps = int(save.settings.fps)
 	var vp := get_viewport()
 	if vp:
