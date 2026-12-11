@@ -168,6 +168,14 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   `game.gd drag_*`). The first win pays in full and a repeat win pays a fifth.
   The start rev gauge is now a round dial with a needle in every race, and the black blobs that
   could show over a low sun are gone (sky shader). `tools/test_drag.gd` covers the campaign.
+- **Updates you can see** (build 34): the game no longer downloads updates on its own. When the
+  manifest has a newer build, a card in the menu says so with the notes and size; Download shows
+  progress, the pack is checked against the manifest's `size` and `sha256`, and Restart now saves
+  and restarts into it (`scripts/ota.gd`, `menu.gd _update_card`). Settings has an Updates row
+  with Check for updates. `tools/test_ota.gd` runs the flow against a local server
+  (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
+  (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
+  and a gloss floor.
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,
