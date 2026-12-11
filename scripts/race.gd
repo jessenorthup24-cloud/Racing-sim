@@ -2378,6 +2378,31 @@ func _test_presets() -> void:
 	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dl.custom_minimum_size = Vector2(320, 0)
 	v.add_child(dl)
+	# saved tunes (build 46): load one and restart, to feel two of your own tunes back to back
+	var slots: Array = game.tune_slots(cfg.car)
+	var any := false
+	for t in slots:
+		any = any or not (t as Dictionary).is_empty()
+	if not any:
+		return
+	v.add_child(UI.caps("Saved tunes", 12))
+	var sr := UI.hbox(8)
+	for i in slots.size():
+		var t: Dictionary = slots[i]
+		var in_use := not t.is_empty() and JSON.stringify(t.tune) == JSON.stringify(tune)
+		var b := Button.new()
+		b.text = "%d  %s" % [i + 1, "Empty" if t.is_empty() else str(t.name)]
+		b.custom_minimum_size = Vector2(0, 40)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.disabled = t.is_empty()
+		UI.paint(b, in_use, UI.CTA, 9, Vector4(8, 4, 8, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.12), UI.TEXT)
+		var slot := i
+		b.pressed.connect(func():
+			UI._click()
+			if game.load_tune_slot(cfg.car, slot):
+				game.go_scene("res://scenes/race.tscn"))
+		sr.add_child(b)
+	v.add_child(sr)
 
 
 ## Leaving mid-race: the damage taken so far stays on the car.

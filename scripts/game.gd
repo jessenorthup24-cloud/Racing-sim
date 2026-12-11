@@ -389,6 +389,19 @@ func _sanitize() -> void:
 			var dc := CarDecals.clean(e.decals)
 			if not dc.is_empty():
 				owned[str(id)].decals = dc
+		if e.get("tunes") is Array:
+			# saved tunes (build 46): up to TUNE_SLOTS slots, each empty ({}) or {"name", "tune"}
+			var ts := []
+			for i in TUNE_SLOTS:
+				var t = e.tunes[i] if i < e.tunes.size() else {}
+				if t is Dictionary and t.get("tune") is Dictionary:
+					var tt := {}
+					for key in t.tune:
+						tt[str(key)] = float(t.tune[key])
+					ts.append({"name": str(t.get("name", "Custom")).left(20), "tune": tt})
+				else:
+					ts.append({})
+			owned[str(id)].tunes = ts
 		if e.get("paint") is Dictionary:
 			var hx := str(e.paint.get("c", "")).to_lower()
 			var fn := str(e.paint.get("f", "gloss"))
@@ -893,10 +906,62 @@ func downgrade(id: String, cat: String) -> void:
 		garage_changed.emit()
 
 
+## Saved tunes (build 46): a few slots per car to keep tunes you like and swap between them.
+const TUNE_SLOTS := 3
+
+func tune_slots(id: String) -> Array:
+	var ts: Array = entry(id).get("tunes", []) if owned(id) else []
+	var out := []
+	for i in TUNE_SLOTS:
+		out.append(ts[i] if i < ts.size() and ts[i] is Dictionary else {})
+	return out
+
+
+func tune_name(tune: Dictionary) -> String:
+	if tune.is_empty() or tune.keys() == ["ride"]:
+		return "Stock"
+	if tune.has("preset"):
+		var i := int(tune.preset)
+		if i >= 0 and i < Perf.PRESETS.size():
+			return str(Perf.PRESETS[i].name)
+	return "Custom"
+
+
+func save_tune_slot(id: String, slot: int) -> void:
+	if not owned(id) or slot < 0 or slot >= TUNE_SLOTS:
+		return
+	var ts := tune_slots(id)
+	var cur: Dictionary = entry(id).get("tune", {})
+	ts[slot] = {"name": tune_name(cur), "tune": cur.duplicate(true)}
+	save.owned[id].tunes = ts
+	save_game()
+
+
+func load_tune_slot(id: String, slot: int) -> bool:
+	if not owned(id) or slot < 0 or slot >= TUNE_SLOTS:
+		return false
+	var t: Dictionary = tune_slots(id)[slot]
+	if t.is_empty():
+		return false
+	save.owned[id].tune = (t.tune as Dictionary).duplicate(true)
+	save_game()
+	return true
+
+
+func clear_tune_slot(id: String, slot: int) -> void:
+	if not owned(id) or slot < 0 or slot >= TUNE_SLOTS:
+		return
+	var ts := tune_slots(id)
+	ts[slot] = {}
+	save.owned[id].tunes = ts
+	save_game()
+
+
 func set_tune(id: String, key: String, value: float) -> void:
 	if not save.owned[id].has("tune"):
 		save.owned[id].tune = {}
 	save.owned[id].tune[key] = value
+	save.owned[id].tune.erase("preset")   # a moved slider makes it a custom tune
 	save_soon()
 
 

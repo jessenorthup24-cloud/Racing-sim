@@ -2902,6 +2902,8 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 	pdesc.custom_minimum_size = Vector2(400, 0)
 	v.add_child(pdesc)
 	v.add_child(UI.spacer(0, 6))
+	_tune_slots(v, id)
+	v.add_child(UI.spacer(0, 6))
 	if game.base(id).cl_a > 0.05 or game.upgrade_level(id, "aero") > 0:
 		rows.insert(2, ["aero", "Downforce", 0.5, 1.5, tune.get("aero", 1.0), "More grip in fast bends, less top speed.", func(x): return "%d%%" % int(x * 100)])
 	for r in rows:
@@ -2941,6 +2943,49 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		if show_inst != null and is_instance_valid(show_inst) and show_id == id:
 			CarDecals.ride_visual(show_inst, 0.0)
 		_go("garage"), false, 180, 44))
+
+
+## Saved tunes (build 46): three slots per car. Save keeps the tune on the sliders now; Load puts a
+## saved one back. The slot that matches the car's current tune shows as in use.
+func _tune_slots(v: VBoxContainer, id: String) -> void:
+	v.add_child(UI.caps("Saved tunes", 12))
+	var row := UI.hbox(8)
+	var cur: Dictionary = game.entry(id).get("tune", {})
+	var slots: Array = game.tune_slots(id)
+	for i in slots.size():
+		var t: Dictionary = slots[i]
+		var in_use := not t.is_empty() and JSON.stringify(t.tune) == JSON.stringify(cur)
+		var p := UI.panel(Vector4(12, 10, 12, 10), Color(1, 1, 1, 0.08 if in_use else 0.04), 12)
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var b := UI.vbox(6)
+		var top := UI.hbox(6)
+		top.add_child(UI.caps("Slot %d" % (i + 1), 11))
+		if in_use:
+			top.add_child(UI.caps("In use", 11, UI.GOLD))
+		b.add_child(top)
+		b.add_child(UI.label("Empty" if t.is_empty() else str(t.name), 16, UI.MUTED if t.is_empty() else UI.TEXT, UI.body(600)))
+		var bb := UI.hbox(6)
+		var slot := i
+		var lb := UI.button("Load", func():
+			if game.load_tune_slot(id, slot):
+				if show_inst != null and is_instance_valid(show_inst) and show_id == id:
+					CarDecals.ride_visual(show_inst, game.ride(id))
+				_toast("Loaded the tune from slot %d." % (slot + 1))
+				_go("garage"), false, 0, 38)
+		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lb.disabled = t.is_empty() or in_use
+		bb.add_child(lb)
+		var sb := UI.button("Save", func():
+			game.save_tune_slot(id, slot)
+			_toast("Saved this tune to slot %d." % (slot + 1))
+			_go("garage"), false, 0, 38)
+		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sb.disabled = in_use
+		bb.add_child(sb)
+		b.add_child(bb)
+		p.add_child(b)
+		row.add_child(p)
+	v.add_child(row)
 
 
 func _info(v: VBoxContainer, id: String) -> void:

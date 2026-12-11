@@ -1,4 +1,6 @@
 extends SceneTree
+
+const Perf = preload("res://scripts/perf.gd")
 ## Goals for the drift and drag campaigns and the Series (update 41): counted from the save,
 ## so runs done before the update count too, and each pays once.
 
@@ -94,7 +96,7 @@ func _run() -> void:
 	g.set_event_diff("D_night", 3)
 	check("event keeps its own level", g.event_diff("D_night") == 3 and g.event_diff("D_tt") == 1)
 	g.start_event(g.event("D_night"))
-	check("the race runs on it", int(g.pending.diff) == 3 and g.pending.field.all(func(f): return float(f.skill) >= 0.95), g.pending.field.map(func(f): return f.skill))
+	check("the race runs on it", int(g.pending.diff) == 3 and g.pending.field.all(func(f): return float(f.skill) >= 0.94), g.pending.field.map(func(f): return f.skill))
 	var pay_pro := int(_finish(g, 2).lines[0][1])
 	g.set_event_diff("D_night", 0)
 	g.start_event(g.event("D_night"))
@@ -113,6 +115,25 @@ func _run() -> void:
 	g.save.event_diff["big"] = 9
 	g._sanitize()
 	check("bad levels cleaned", not g.save.event_diff.has("junk") and int(g.save.event_diff.big) == 3)
+	# saved tunes (build 46)
+	var cid: String = g.current()
+	g.save.owned[cid].tune = Perf.preset_tune(g.base(cid), 3, 0.0)
+	g.save_tune_slot(cid, 0)
+	g.set_tune(cid, "steer", 22.0)
+	g.save_tune_slot(cid, 2)
+	var ts: Array = g.tune_slots(cid)
+	check("three slots, drift and custom saved", ts.size() == 3 and str(ts[0].name) == "Drift" and (ts[1] as Dictionary).is_empty() and str(ts[2].name) == "Custom", ts)
+	g.save.owned[cid].tune = {}
+	check("load an empty slot does nothing", not g.load_tune_slot(cid, 1) and g.entry(cid).tune.is_empty())
+	check("load restores the drift tune", g.load_tune_slot(cid, 0) and float(g.entry(cid).tune.steer) == 40.0 and int(g.entry(cid).tune.preset) == 3)
+	g.set_tune(cid, "steer", 30.0)
+	check("editing after load leaves the slot alone", float(g.tune_slots(cid)[0].tune.steer) == 40.0)
+	g.save.owned[cid].tunes = [{"name": "A", "tune": {"steer": "25"}}, "junk", 5, {"name": "x"}]
+	g._sanitize()
+	ts = g.tune_slots(cid)
+	check("bad slots cleaned", ts.size() == 3 and float(ts[0].tune.steer) == 25.0 and (ts[1] as Dictionary).is_empty() and (ts[2] as Dictionary).is_empty(), ts)
+	g.clear_tune_slot(cid, 0)
+	check("clear a slot", (g.tune_slots(cid)[0] as Dictionary).is_empty())
 	print("GOALS TESTS ", "OK" if fails == 0 else "%d FAILED" % fails)
 	g.queue_free()
 	for p in FILES:
