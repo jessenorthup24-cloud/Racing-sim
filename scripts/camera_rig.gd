@@ -15,6 +15,21 @@ var look_yaw := 0.0
 var look_pitch := 0.0
 var look_hold := false
 var _look_t := 0.0
+## Hood and bumper spots measured from each car's body (build 19, tools/bake_cams.gd):
+## id -> [hood_y, hood_z, bumper_y, bumper_z] in the car's own space.
+static var _cams := {}
+
+
+static func cam_spot(car_id: String) -> Array:
+	if _cams.is_empty():
+		var f := FileAccess.open("res://data/cams.json", FileAccess.READ)
+		if f:
+			var d = JSON.parse_string(f.get_as_text())
+			if d is Dictionary:
+				_cams = d
+		if _cams.is_empty():
+			_cams = {"": []}
+	return _cams.get(car_id, [])
 
 
 ## Swipe input in radians.
@@ -118,9 +133,15 @@ func _physics_process(delta: float) -> void:
 		var ahead := 5.0 * clampf(1.0 - absf(look_yaw) * 0.9 - look_pitch * 1.2, 0.0, 1.0)
 		look_at(car.global_position + od * ahead + Vector3.UP * (d.height * 0.55), Vector3.UP)
 	elif mode == 2:
-		global_transform = xf * Transform3D(Basis(), Vector3(0, d.height * 0.84, d.front * 0.05))
+		# just above the hood at the foot of the windscreen
+		var sp := cam_spot(car.car_id)
+		var p := Vector3(0, sp[0], sp[1]) if sp.size() == 4 else Vector3(0, d.height * 0.84, d.front * 0.05)
+		global_transform = xf * Transform3D(Basis(), p)
 	else:
-		global_transform = xf * Transform3D(Basis(), Vector3(0, 0.55, -d.front + 0.1))
+		# just ahead of the nose at bumper height
+		var sp := cam_spot(car.car_id)
+		var p := Vector3(0, sp[2], sp[3]) if sp.size() == 4 else Vector3(0, 0.55, -d.front - 0.1)
+		global_transform = xf * Transform3D(Basis(), p)
 	var tf := 60.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 14.0
 	if mode >= 2:
 		tf += 8.0

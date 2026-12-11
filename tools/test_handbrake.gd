@@ -41,6 +41,7 @@ func _spawn() -> void:
 	car.global_position = Vector3(0, 0.3, 2900)
 	car.steer_assist = true
 	car.stability_on = false
+	car.drift_assist = OS.get_environment("HB_ASSIST") != ""
 	t = 0.0
 	max_slip = 0.0
 

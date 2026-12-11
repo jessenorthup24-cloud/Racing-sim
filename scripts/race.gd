@@ -325,6 +325,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		preload("res://scripts/car_paint.gd").repaint(c.model, id, game.paint(id))
 		preload("res://scripts/car_decals.gd").apply(c.model, game.decals(id))
 	c.is_player = is_player
+	c.drift_assist = is_player
 	c.driver_name = driver
 	c.damage_enabled = game.setting("damage") and cfg.mode != "test"
 	if is_player:
@@ -588,6 +589,8 @@ func _physics_process(delta: float) -> void:
 		if cam.intro <= 0.0:
 			phase = "lights"
 			lights_t = 0.0
+			if player and not autopilot:
+				player.prestart = true
 			hud.recenter_tilt()
 			hud.show_message(game.tracks[cfg.track].name, Variants.conditions(cfg.variant) + "  ·  " + _mode_line(), 2.6)
 	elif phase == "lights":
@@ -600,6 +603,16 @@ func _physics_process(delta: float) -> void:
 			get_node("/root/Sfx").ui("racing", "countdown_beep", -6.0)
 			if lights_n == 5:
 				hold = randf_range(0.4, 1.4)
+		if OS.get_environment("APEX_LIGHTSHOT") != "" and lights_n == 4 and not has_meta("lightshot"):
+			# gauge check: the start lights with the rev gauge, needle in the green
+			set_meta("lightshot", true)
+			player.prestart = true
+			var z: Vector2 = player.launch_zone()
+			player.rpm = float(player.spec.redline) * (z.x + z.y) * 0.5
+			await RenderingServer.frame_post_draw
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/lights.png")
+			print("LIGHTSHOT saved")
 		if lights_n == 5:
 			hold -= delta
 			if hold <= 0.0:
@@ -870,7 +883,18 @@ func _go() -> void:
 	hud.set_lights(5, true)
 	get_tree().create_timer(1.2).timeout.connect(func(): hud.set_lights(0))
 	get_tree().create_timer(5.0).timeout.connect(hud.hide_hints)
-	hud.show_message("Go", "", 1.0, UI.GOOD)
+	var start_note := ""
+	if player and player.prestart:
+		match player.launch():
+			"perfect":
+				start_note = "Perfect launch"
+			"good":
+				start_note = "Good launch"
+			"bog":
+				start_note = "Bogged down, rev into the green"
+			"spin":
+				start_note = "Too many revs, wheelspin"
+	hud.show_message("Go", start_note, 1.4 if start_note != "" else 1.0, UI.GOOD)
 	get_node("/root/Sfx").ui("racing", "countdown_go", -4.0)
 	go_time = 0.0
 	race_time = 0.0
@@ -1129,6 +1153,10 @@ func _shots(delta: float) -> void:
 		if OS.get_environment("APEX_LOOK") != "":
 			cam.look_hold = true
 			cam.look_yaw = wrapf(_shot_n * float(OS.get_environment("APEX_LOOK")), -PI, PI)
+		if OS.get_environment("APEX_CAMS") != "":
+			# camera check: each shot in the next of these camera modes, e.g. "2,3"
+			var ms := OS.get_environment("APEX_CAMS").split(",")
+			cam.mode = int(ms[_shot_n % ms.size()])
 	if t > _shot_cfg[1]:
 		get_tree().quit()
 

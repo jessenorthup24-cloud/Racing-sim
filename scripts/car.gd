@@ -32,6 +32,24 @@ var steer_assist := true
 var frozen_input := false
 var allow_auto_reverse := true   # player: hold brake at a stop to reverse
 var force_reverse := false       # AI recovery
+## Drift assist (build 19, the player's car): once a handbrake turn or a power slide starts, the
+## slide angle follows the steering and throttle, so a drift is easy to hold and to straighten out
+## of without losing much speed. drift is 0..1, how far the assist is engaged.
+## Rev-up start (build 19): while the start lights count down the player can rev the engine with
+## the throttle (brakes held, clutch in). launch() at the green judges the revs against
+## launch_zone() and gives a strong, plain, bogged or wheelspinning getaway for a moment.
+var prestart := false
+var _rev_in := 0.0
+var launch_t := 0.0
+var launch_mul := 1.0
+var launch_grip := 1.0
+var launch_push := 0.0   # share of g pushed forward early in a good launch, fading over launch_t
+var _launch_len := 1.0
+var drift_assist := false
+var drift := 0.0
+var drift_beta := 0.0            # signed slide angle in radians (negative: tail out to the left)
+var _drift_quiet := 0.0
+var _prev_vdir := Vector3.ZERO
 
 # --- drivetrain state
 var gear := 1  # -1 reverse, 0 neutral, 1.. forward
@@ -307,6 +325,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			_unghost.call_deferred()
 
 	_update_controls(dt)
+	if launch_push > 0.0 and launch_t > 0.0 and grounded >= 3 and in_throttle > 0.5:
+		st.apply_central_force(fwd * mass * G * launch_push * clampf(launch_t / _launch_len, 0.0, 1.0))
 
 	# aero
 	var v2 := speed * speed
@@ -420,6 +440,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		var vy := vp.dot(rdir)
 		var load_ratio = w.fz / w.fz_static
 		var mu_eff = mu * w.grip * (1.0 - 0.09 * (load_ratio - 1.0)) * (grip_f if w.front else grip_r)
+		if launch_grip != 1.0 and (spec.drive == "AWD" or (spec.drive == "FWD") == w.front):
+			mu_eff *= launch_grip
 		var fmax = mu_eff * w.fz
 		var denom := maxf(absf(vx), 3.0)
 		var tan_a := vy / denom
@@ -470,9 +492,12 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		if sl > 1.15 and speed_abs > 3.0:
 			skid = maxf(skid, clampf((sl - 1.15) / 1.5, 0.0, 1.0))
 
+	_drift_update(st, dt, lv, av, up, fwd, right)
+	var drifting := drift > 0.05
 	# --- stability aid (yaw damping) for the assist setting
-	# (both aids stand back while the handbrake is pulled, which asks for the tail to come round)
-	if stability_on and grounded >= 3 and in_handbrake < 0.5:
+	# (both aids stand back while the handbrake is pulled, which asks for the tail to come round,
+	# and while the drift assist holds a slide)
+	if stability_on and grounded >= 3 and in_handbrake < 0.5 and not drifting:
 		var yaw := av.dot(up)
 		var expected := speed * tan(steer_angle) / maxf(wheelbase, 1.0)
 		var err := yaw - expected
@@ -481,7 +506,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 
 	# recovery aid, always on: once the car is clearly sliding sideways and the nose keeps
 	# rotating faster than the steering asks, ease the spin so a slide can be caught
-	if not stability_on and grounded >= 3 and speed > 8.0 and in_handbrake < 0.5:
+	if not stability_on and grounded >= 3 and speed > 8.0 and in_handbrake < 0.5 and not drifting:
 		var beta := atan2(lv.dot(right), absf(speed))
 		if absf(beta) > deg_to_rad(7.0):
 			var yaw2 := av.dot(up)
@@ -496,6 +521,111 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	lat_g = lerpf(lat_g, acc.dot(right) / G, 0.1)
 	long_g = lerpf(long_g, acc.dot(fwd) / G, 0.1)
 	_check_contacts(st)
+
+
+## The best revs for a start, as a share of the redline: x to y.
+func launch_zone() -> Vector2:
+	if spec.get("electric", false):
+		return Vector2(0.45, 0.65)
+	return Vector2(0.60, 0.78) if spec.get("race", false) else Vector2(0.55, 0.73)
+
+
+## Judge the revs as the lights go green and set up the getaway. Returns "perfect", "good",
+## "bog" (too few revs) or "spin" (too many).
+func launch() -> String:
+	var z := launch_zone()
+	var x := rpm / maxf(float(spec.redline), 1.0)
+	var kind := "perfect"
+	launch_push = 0.0
+	if x < z.x - 0.08:
+		kind = "bog"
+		launch_mul = 0.35
+		launch_grip = 1.0
+		launch_t = 1.0
+	elif x < z.x or x > z.y:
+		if x <= z.y + 0.07:
+			kind = "good"
+			launch_mul = 1.05
+			launch_grip = 1.0
+			launch_push = 0.06
+			launch_t = 1.4
+		else:
+			kind = "spin"
+			launch_mul = 1.0
+			launch_grip = 0.6
+			launch_t = 1.1
+	else:
+		launch_mul = 1.15
+		launch_grip = 1.05
+		launch_push = 0.16
+		launch_t = 1.8
+	_launch_len = launch_t
+	prestart = false
+	return kind
+
+
+## The drift assist (build 19). It switches on with a handbrake turn, or with a power slide past
+## 15 degrees when the stability aid is off, and off again once the car has run straight for a
+## moment. While on, it turns the car so the slide angle heads for a target set by the controls:
+## more throttle or more lock into the corner swings the tail further out (up to about 45 degrees),
+## lifting or steering the other way brings it back in, and opposite lock straightens the car with
+## no snap the other way. Sliding tyres scrub speed, so a push along the direction of travel keeps
+## most of it while the throttle is on, and a pull toward the inside carries the car round the bend.
+func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vector3, up: Vector3, fwd: Vector3, right: Vector3) -> void:
+	var flat := lv - up * lv.dot(up)
+	var v := flat.length()
+	var vdir := flat / v if v > 0.5 else fwd
+	var w_v := 0.0
+	if _prev_vdir != Vector3.ZERO:
+		w_v = _prev_vdir.cross(vdir).dot(up) / dt
+	_prev_vdir = vdir
+	drift_beta = atan2(lv.dot(right), maxf(speed, 1.0))
+	if not drift_assist or grounded < 3 or v < 6.0 or speed < 4.0:
+		drift = move_toward(drift, 0.0, dt * 4.0)
+		_drift_quiet = 0.0
+		return
+	var b_abs := absf(drift_beta)
+	# a loose rear and a locked diff (the Drift preset) slide sooner, further and keep more speed
+	var loose := clampf((1.0 - float(spec.get("grip_r", 1.0))) / 0.08, 0.0, 1.0) * 0.6 + (0.4 if spec.get("lsd", 0.0) > 0.9 else 0.0)
+	var engage := false
+	if in_handbrake > 0.3 and absf(in_steer) > 0.2 and v > 8.0:
+		engage = true
+	elif not stability_on and b_abs > deg_to_rad(15.0 - 6.0 * loose) and throttle_eff > 0.4 and v > 10.0:
+		engage = true
+	if engage:
+		drift = minf(1.0, drift + dt * 8.0)
+		_drift_quiet = 0.0
+	elif drift > 0.0:
+		_drift_quiet = _drift_quiet + dt if b_abs < deg_to_rad(4.0) else 0.0
+		if _drift_quiet > 0.25:
+			drift = move_toward(drift, 0.0, dt * 4.0)
+	if drift <= 0.0:
+		return
+	# which way the tail is out: -1 for a right-hand drift (tail out left), +1 for a left-hand one
+	var side := signf(drift_beta) if b_abs > 0.02 else -signf(in_steer)
+	if side == 0.0:
+		side = -1.0
+	var into := clampf(in_steer * -side, -1.0, 1.0)   # + steering into the corner, - opposite lock
+	var thr := clampf(throttle_eff, 0.0, 1.0)
+	var target := 8.0 + 26.0 * thr + (14.0 * into if into > 0.0 else 32.0 * into)
+	if in_handbrake > 0.3:
+		target = maxf(target, 30.0 + 10.0 * maxf(into, 0.0))
+	target = deg_to_rad(clampf(target * (1.0 + 0.15 * loose), 0.0, 45.0 + 10.0 * loose)) * side
+	# yaw rate that brings the slide angle to the target: the velocity's own turn plus a correction
+	var r_want := w_v + clampf(target - drift_beta, -0.6, 0.6) * 3.2
+	var r_now := av.dot(up)
+	var inv: Vector3 = st.inverse_inertia
+	var i_yaw := 1.0 / maxf(inv.y, 1e-6)
+	var tq := clampf((r_want - r_now) * i_yaw * 9.0, -mass * 9.0, mass * 9.0)
+	st.apply_torque(up * tq * drift)
+	# keep the speed: sliding tyres drag, the push along the travel makes up most of it on throttle
+	var keep := mass * G * (0.02 + (0.13 + 0.06 * loose) * thr) * clampf(b_abs / deg_to_rad(20.0), 0.0, 1.2) * drift
+	if in_brake > 0.3 or in_handbrake > 0.3:
+		keep = 0.0
+	st.apply_central_force(vdir * keep)
+	# and carry the car round the corner: a pull toward the inside of the slide, more with more lock
+	var pull := mass * G * (0.25 + 0.25 * maxf(into, 0.0)) * clampf(b_abs / deg_to_rad(18.0), 0.0, 1.0) * drift
+	st.apply_central_force(vdir.cross(up) * -side * pull)
 
 
 func _driven_wheels() -> Array:
@@ -534,6 +664,16 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 			shifted.emit(self, gear)
 		engine_load = 0.0
 		return 0.0
+	if prestart and frozen_input:
+		# revving on the line: the needle climbs while the throttle is held and drops when it is
+		# let go, a little slower than in a free rev so it can be held in the green with taps
+		var tgt := idle + _rev_in * (red - idle)
+		var span := red - idle
+		rpm = move_toward(rpm, tgt, dt * span * (0.95 if tgt > rpm else 0.75))
+		if rpm >= red * 0.995:
+			rpm = red * 0.95   # limiter
+		engine_load = _rev_in
+		return 0.0
 	var coupled := absf(wheel_rpm * ratio * fd) if ratio != 0.0 else 0.0
 	if ratio == 0.0:
 		var target := idle + thr * (red - idle) * 0.85
@@ -556,7 +696,7 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 	rpm = minf(rpm, red * 1.02)
 	engine_load = thr
 	var x := rpm / red
-	var t := t_peak * Perf.torque_shape(spec, x) * thr * tc_cut
+	var t := t_peak * Perf.torque_shape(spec, x) * thr * tc_cut * launch_mul
 	if thr < 0.05 and not cut and ratio != 0.0 and coupled > idle * 1.3 + 200.0:
 		t -= t_peak * (0.10 + 0.18 * x) * (0.4 if spec.electric else 1.0)
 	# automatic gearbox, judged on the revs the wheels give in each gear
@@ -653,7 +793,7 @@ func _brakes() -> void:
 		if gear < 0:
 			b = 0.0
 		if in_handbrake > 0.0 and not w.front:
-			b = maxf(b, in_handbrake * total * 0.9)
+			b = maxf(b, in_handbrake * total * (0.9 - 0.45 * drift))
 		if abs_on and in_brake > 0.1 and w.contact and speed_abs > 3.0:
 			# ABS holds the tyre just under its peak, and further under while it is also turning,
 			# so braking leaves room for steering
@@ -677,7 +817,14 @@ func _brakes() -> void:
 
 
 func _update_controls(dt: float) -> void:
+	if launch_t > 0.0:
+		launch_t -= dt
+		if launch_t <= 0.0:
+			launch_mul = 1.0
+			launch_grip = 1.0
+			launch_push = 0.0
 	if frozen_input:
+		_rev_in = in_throttle if prestart else 0.0
 		in_throttle = 0.0
 		in_brake = 1.0
 	if pit_cap >= 0.0:
@@ -734,7 +881,11 @@ func _update_controls(dt: float) -> void:
 			if w.contact and w.kappa > 0.02:
 				var sx: float = w.kappa / kp
 				var sy: float = tan(w.alpha) / ap
-				worst = maxf(worst, sqrt(sx * sx + sy * sy) * clampf(sx * 2.0, 0.0, 1.0))
+				if drift > 0.05:
+					# the drift assist holds the slide: let the wheels spin up, cut only a wild spin
+					worst = maxf(worst, sx * 0.3)
+				else:
+					worst = maxf(worst, sqrt(sx * sx + sy * sy) * clampf(sx * 2.0, 0.0, 1.0))
 		if worst > 0.92:
 			tc_target = clampf(1.0 - (worst - 0.92) * 2.2, 0.06, 1.0)
 			tc_active = true
@@ -757,6 +908,10 @@ func _update_controls(dt: float) -> void:
 		var oversteer := absf(in_steer) < 0.15 or signf(slip_ang) != signf(in_steer)
 		if oversteer and absf(slip_ang) > 0.08 and speed > 6.0:
 			target += clampf(slip_ang * 1.2, -0.6, 0.6) * (1.0 - absf(in_steer) * 0.5)
+	if drift > 0.05 and lock > 0.01:
+		# in a drift the front wheels point along the slide (opposite lock), with the input on top
+		var along := clampf(drift_beta * 0.85 / lock, -1.0, 1.0) + in_steer * 0.25
+		target = lerpf(target, along, drift)
 	var rate := 6.0 if absf(target) > absf(_steer_smooth) else 8.0
 	_steer_smooth = move_toward(_steer_smooth, clampf(target, -1.0, 1.0), dt * rate)
 	steer_angle = _steer_smooth * lock + misalign
@@ -1065,6 +1220,8 @@ func reset_to(xf: Transform3D) -> void:
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	_prev_vel = Vector3.ZERO
+	_prev_vdir = Vector3.ZERO
+	drift = 0.0
 	for w in wheels:
 		w.omega = 0.0
 	gear = 1

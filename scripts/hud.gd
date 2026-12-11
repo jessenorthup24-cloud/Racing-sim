@@ -26,6 +26,7 @@ var gear_l: Label
 var rpm_bar: Control
 var map: Control
 var lights: Control
+var launch_gauge: Control
 var msg: Label
 var msg_sub: Label
 var dmg_l: Label
@@ -475,6 +476,16 @@ func _build_center() -> void:
 			if k < _lights_on or _lights_green:
 				lights.draw_circle(cc, 24, Color(col, 0.18)))
 	root.add_child(lights)
+	# the rev gauge for the start (build 19): the needle follows the revs while the lights count
+	# down; keep it in the green band as they go out for the best getaway
+	launch_gauge = Control.new()
+	launch_gauge.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	launch_gauge.position = Vector2(-170, 166)
+	launch_gauge.size = Vector2(340, 62)
+	launch_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	launch_gauge.draw.connect(_draw_launch_gauge)
+	launch_gauge.visible = false
+	root.add_child(launch_gauge)
 	msg = UI.label("", 54, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
 	msg.set_anchors_preset(Control.PRESET_CENTER)
 	msg.position = Vector2(-400, -150)
@@ -527,6 +538,31 @@ func hide_hints() -> void:
 		var tw := h.create_tween()
 		tw.tween_property(h, "modulate:a", 0.0, 0.6)
 		tw.tween_callback(h.queue_free)
+
+
+func _draw_launch_gauge() -> void:
+	if car == null or not car.prestart:
+		return
+	var g := launch_gauge
+	g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 14), Rect2(Vector2.ZERO, g.size))
+	var x0 := 16.0
+	var w := g.size.x - 32.0
+	var y := 12.0
+	var h := 14.0
+	var z: Vector2 = car.launch_zone()
+	var red: float = car.spec.redline
+	var x := clampf(car.rpm / red, 0.0, 1.0)
+	var in_zone := x >= z.x and x <= z.y
+	g.draw_rect(Rect2(x0, y, w, h), Color(1, 1, 1, 0.1))
+	g.draw_rect(Rect2(x0 + w * z.x, y, w * (z.y - z.x), h), Color(UI.GOOD, 0.85 if in_zone else 0.45))
+	g.draw_rect(Rect2(x0 + w * 0.92, y, w * 0.08, h), Color(UI.BAD, 0.5))
+	g.draw_rect(Rect2(x0, y, w * x, h), Color(UI.GOOD if in_zone else UI.TEXT, 0.35))
+	var nx := x0 + w * x
+	g.draw_rect(Rect2(nx - 2.0, y - 5.0, 4.0, h + 10.0), UI.GOOD if in_zone else UI.TEXT)
+	var f := UI.body(600)
+	var txt := "Hold the revs in the green" if not in_zone else "Hold it there"
+	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	g.draw_string(f, Vector2((g.size.x - tw) * 0.5, 50), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.GOOD if in_zone else UI.MUTED)
 
 
 func set_lights(n: int, green := false) -> void:
@@ -705,6 +741,11 @@ func _process(delta: float) -> void:
 			msg_sub.text = ""
 	_tick -= delta
 	rpm_bar.queue_redraw()
+	var show_gauge: bool = car != null and car.prestart
+	if launch_gauge.visible != show_gauge:
+		launch_gauge.visible = show_gauge
+	if show_gauge:
+		launch_gauge.queue_redraw()
 	if tilt_meter:
 		tilt_meter.queue_redraw()
 	if _tick > 0.0:

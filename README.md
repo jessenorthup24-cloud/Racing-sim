@@ -91,6 +91,21 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   faded right next to the camera and only for cars within 70 m.
 - **Handbrake** (build 16): an on-screen button above the brake, Space on a keyboard, A on a
   controller. It locks the rear wheels; the slide aids stand back while it is held.
+- **Drift assist** (build 19, player's car only, `car.gd` `_drift_update()`): a handbrake turn,
+  or a power slide past 15 degrees (9 with the Drift preset) with the stability aid off, switches
+  it on until the car runs straight again. The slide angle then follows the controls (more
+  throttle or lock into the bend swings the tail out further, up to about 45 degrees; lifting or
+  opposite lock brings it back), a push along the travel keeps most of the speed, a pull toward
+  the inside carries the car round the bend, and opposite lock straightens it with no snap the
+  other way. Traction control lets the wheels spin while it is on.
+- **Rev-up start** (build 19): while the start lights count down, the throttle revs the engine
+  (brakes held) and a gauge under the lights shows the needle and a green band (`launch_zone()`,
+  55 to 73% of the redline, 60 to 78% on race cars). At the green, revs in the band give a strong
+  getaway, near it a good one, too few bog the engine and too many spin the wheels. The AI start
+  as before.
+- **Hood and bumper cameras** (build 19): placed per car from its body by `tools/bake_cams.gd`
+  into `data/cams.json` (hood: just above the bonnet at the foot of the windscreen; bumper: just
+  ahead of the nose), so neither sits inside the bodywork.
 - **Button layout** (build 16, `layout_editor.gd`): Settings > Button layout > Edit. Drag each
   on-screen button, set its size, Reset to the standard layout. Saved as
   `settings.touch_layout` (centre as a share of the screen, size factor).
@@ -186,7 +201,12 @@ captures the showroom swap part way through. `python3 tools/career_sim.py` model
 (`SCUFF=1` shows scraped paint instead); `tools/test_damage.gd` checks the damage curve and the
 repair cap;
 `tools/shot_fx.gd` renders the tyre smoke, sparks and impact flash. `tools/test_handbrake.gd`
-(with `--fixed-fps 60`) checks that the handbrake swings the tail out. `tools/test_crowd.gd` builds
+(with `--fixed-fps 60`) checks that the handbrake swings the tail out (`HB_ASSIST=1` with the
+drift assist on). `tools/test_drift.gd` holds a handbrake drift for 3 s and straightens out
+(angle held, speed kept, no spin or snap; `DRIFT_POLICY=neutral` with hands off the wheel), and
+`tools/test_launch.gd` checks the rev gauge's needle and the four kinds of start. In a test race
+`APEX_CAMS=2,3` takes each screenshot from the next camera, and `APEX_LIGHTSHOT=1` saves the start
+lights and rev gauge to /tmp/lights.png. `tools/test_crowd.gd` builds
 every layout at each Quality and checks the spectators stand behind the barriers. `APEX_MENU_SHOTS=layout`
 captures the button layout editor; `APEX_TOONOFF=1` and `APEX_NODYN=1` turn off the toon look and
 the self-adjusting resolution for benchmarks. `APEX_SHOTS=start:end:step` in a
