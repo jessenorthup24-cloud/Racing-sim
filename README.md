@@ -176,6 +176,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Progress and feel** (build 49): Career class tabs show events done (e.g. D 3/8); Garage, Info and the dealer describe how each car drives (planted, balanced, tail-happy, nose heavy, big downforce).
 - **Career story** (build 48): one short chapter per career class on the Career page (Dee's harbour garage, the rival M. Varga, the climb from club nights to the legends), with its closing line on the tier complete banner.
 - **Favourite songs** (build 47): Settings, Songs switches each of the six songs on or off; the soundtrack only plays the ones left on.
 - **Saved tunes** (build 46): three tune slots per car in Garage, Tuning (Save and Load), also in the test drive pause menu to compare two tunes back to back.

@@ -1354,7 +1354,7 @@ func _type_name(t: String) -> String:
 
 
 # ------------------------------------------------------------------ career
-func _class_tabs(sel: String, cb: Callable, with_all := false) -> HBoxContainer:
+func _class_tabs(sel: String, cb: Callable, with_all := false, extra := {}) -> HBoxContainer:
 	var h := UI.hbox(6)
 	var ids := []
 	if with_all:
@@ -1363,7 +1363,7 @@ func _class_tabs(sel: String, cb: Callable, with_all := false) -> HBoxContainer:
 		ids.append(c.id)
 	for id in ids:
 		var b := Button.new()
-		b.text = id
+		b.text = id + (("  " + str(extra[id])) if extra.has(id) else "")
 		b.custom_minimum_size = Vector2(52 if id != "All" else 64, 44)
 		var col: Color = UI.TEXT if id == "All" else Perf.CLASSES[Perf.class_index(id)].color
 		UI.paint(b, id == sel, col, 10, Vector4(10, 6, 10, 6), UI.BG, Color(0, 0, 0, 0), Color(col, 0.35), Color(col, 0.85))
@@ -1385,9 +1385,21 @@ func _page_career() -> void:
 	v.add_child(head)
 	v.add_child(UI.label("Each class has its own events. Your car's PI must fit the class. Win to earn credits, then buy and upgrade faster cars.", 15, UI.MUTED))
 	v.get_child(v.get_child_count() - 1).autowrap_mode = TextServer.AUTOWRAP_WORD
+	# done counts on the tabs (build 49): progress per class at a glance
+	var counts := {}
+	for e in game.events():
+		var k: String = e.cls
+		if not counts.has(k):
+			counts[k] = [0, 0]
+		counts[k][1] += 1
+		if bool(game.career_state(e.id).get("done", false)):
+			counts[k][0] += 1
+	var extra := {}
+	for k in counts:
+		extra[k] = "%d/%d" % [counts[k][0], counts[k][1]]
 	v.add_child(_class_tabs(career_cls, func(c):
 		career_cls = c
-		_go("career")))
+		_go("career"), false, extra))
 	var cur: String = game.current()
 	var ok: bool = game.class_ok(cur, career_cls)
 	var info := UI.hbox(10)
@@ -3025,6 +3037,29 @@ func _tune_slots(v: VBoxContainer, id: String) -> void:
 	v.add_child(row)
 
 
+## A plain note on a car's handling, so tail-happy and planted cars are known before driving them.
+func _feel(sp: Dictionary, b: Dictionary) -> String:
+	var pw: float = float(sp.power_kw) * 1000.0 / maxf(float(sp.mass), 1.0)
+	var t := ""
+	match str(b.drive):
+		"FWD":
+			t = "Planted and easy to place. It pushes wide if you add throttle too early in slow bends."
+		"AWD":
+			t = "Grippy and stable, and drives hard out of bends. A little slow to turn in, and hard to hold in a long slide."
+		_:
+			if pw > 300.0 or (pw > 200.0 and str(sp.diff) != "lsd"):
+				t = "Tail-happy. Lots of power to the rear wheels, so squeeze the throttle out of slow bends."
+			elif pw > 150.0:
+				t = "Balanced. It turns in well, and the rear steps out if you lift or floor it mid-bend."
+			else:
+				t = "Light and forgiving. Not enough power to spin it easily, so carry speed through the bends."
+	if float(sp.weight_front) > 0.6:
+		t += " Nose heavy, so brake in a straight line before you turn."
+	if float(sp.cl_a) > 2.0:
+		t += " Big downforce: the faster the bend, the more grip it has."
+	return t
+
+
 func _info(v: VBoxContainer, id: String) -> void:
 	var sp: Dictionary = game.spec(id)
 	var b: Dictionary = game.base(id)
@@ -3041,6 +3076,13 @@ func _info(v: VBoxContainer, id: String) -> void:
 		["Races", "%d, %d won" % [int(e.get("races", 0)), int(e.get("wins", 0))]],
 		["Value", "$" + GameS.fmt_money(game.resale(id))],
 	]
+	# how it drives (build 49), from its layout, power to weight and aero as it is now
+	v.add_child(UI.caps("How it drives", 12))
+	var fl := UI.label(_feel(sp, b), 15, Color(UI.TEXT, 0.88))
+	fl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	fl.custom_minimum_size = Vector2(420, 0)
+	v.add_child(fl)
+	v.add_child(UI.rule())
 	for l in lines:
 		var h := UI.hbox()
 		var k := UI.caps(l[0], 12)
@@ -3186,6 +3228,11 @@ func _page_dealer() -> void:
 	iv.add_child(nr)
 	var stx := Perf.stats(Perf.build(sel))
 	iv.add_child(UI.label("%s      %d hp      %d kg      %s      %d mph" % [game.body_name(game.body(sid)), int(sel.power_kw * 1.341), int(sel.mass), sel.drive, int(stx.top_kmh / 1.609)], 14, UI.MUTED))
+	# how it drives (build 49), so the feel is known before buying
+	var feel_l := UI.label(_feel(game.spec(sid) if game.owned(sid) else Perf.build(sel), sel), 14, Color(UI.TEXT, 0.82))
+	feel_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	feel_l.custom_minimum_size = Vector2(840, 0)
+	iv.add_child(feel_l)
 	ih.add_child(iv)
 	ih.add_child(UI.spacer(0, 0, true))
 	ih.add_child(UI.button("Inspect", _start_inspect, false, 130, 50))

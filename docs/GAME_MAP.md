@@ -20,7 +20,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Rewind: roll back 5 seconds, up to 3 times a race, each use takes 15% off that race's pay.
 
 **Rough edges and gaps.**
-- No per-car "feel" note in the garage (which cars are tail-happy or planted is only learned by driving).
+- Since update 49, Garage, Info and the dealer describe how each car drives (planted, balanced, tail-happy, nose heavy, big downforce).
 - Tilt has no calibration screen beyond re-centering.
 - Manual gears now get an amber shift band on the dial (update 42).
 
@@ -36,7 +36,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Rivals carry names and emblems (each name always gets the same emblem).
 
 **Rough edges and gaps.**
-- AI level is one global setting, not per event.
+- Since update 45, each event remembers its own AI level, picked on the event card. A championship keeps the level it started on.
 - Rivals have no personality beyond pace and aggression (no grudges, no named rival per class outside duels and drag bosses).
 
 ## 3. Career
@@ -50,8 +50,8 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - First completion bonus, plus racecraft bonuses (clean race, fastest lap, places gained).
 
 **Rough edges and gaps.**
-- No sense of a "season" or story between tiers (finishing a class now shows a tier complete banner, update 42).
-- Career page lists events in a grid; it doesn't show at a glance how many are done per class.
+- Since update 48, each class has a short chapter of a grounded street racing story on the Career page (Dee's harbour garage, the rival M. Varga), and the tier complete banner closes it.
+- Since update 49, the class tabs show how many events are done (e.g. D 3/8).
 
 ## 4. Series
 
@@ -138,8 +138,8 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Info tab with the car's numbers.
 
 **Rough edges and gaps.**
-- No way to save more than one tune per car.
-- No downgrade explanation (it refunds nothing, which isn't stated).
+- Since update 46, each car has three saved tune slots (Save and Load), also in the test drive pause menu.
+- Removing a part is explained under the upgrade list: free, no refund, used to drop back into a class.
 
 ## 11. Dealer and inspect showroom
 
@@ -230,10 +230,10 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Engine sound per car type, tyre squeal, impacts, menu sounds, cash count-up and fireworks sounds.
 - Music shuffles: Night Shift, Riviera Rush, Boulevard, Neon Drift, Corniche, Harbour Lights. Ducks under race sounds. Volumes for effects, engine and music.
 
-- Since update 44, the pause menu shows the song playing with a Next song button.
+- Since update 44, the pause menu shows the song playing with a Next song button. Since update 47, Settings, Songs switches each song on or off.
 
 **Rough edges and gaps.**
-- No way to pick favourites.
+- Favourite songs: Settings, Songs (update 47).
 
 ## 19. Visuals, tracks, variants and weather
 
@@ -293,3 +293,11 @@ Shipped as small updates, area by area: updates 41, 42, 43 and 44, all live.
 2. **Race and results:** shift cue on the dial for manual gears, and a "class complete" moment in career.
 3. **Daily challenges:** add a daily drift run and a daily drag run in rotation.
 4. **Audio:** skip-song button in the pause menu.
+
+Second round, one update each:
+
+5. **AI level per event** (update 45, live): picked on each event card and remembered per event.
+6. **Saved tunes** (update 46, live): three slots per car.
+7. **Favourite songs** (update 47, live): Settings, Songs.
+8. **Career story** (update 48, live): one chapter per class.
+9. **Progress and feel** (update 49, live): done counts on Career tabs, a handling note per car.
