@@ -74,6 +74,7 @@ func _ready() -> void:
 		game.music.play("menu")
 	_showroom()
 	_build_ui()
+	_apply_safe_area()
 	_opening()
 	game.money_changed.connect(func(_v): _refresh_money())
 	game.pad_mode_changed.connect(func(on):
@@ -235,6 +236,19 @@ func _menu_shots(pages: PackedStringArray) -> void:
 				ed.save()
 			else:
 				ed.close()
+			continue
+		if parts[0] == "srnd":
+			var se: Dictionary = {}
+			for x in game.series_events(parts[1]):
+				if int(x.round_i) == int(parts[2]):
+					se = x
+			_series_modal(se)
+			for i in 15:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_srnd.png" % n)
+			n += 1
+			_close_modal()
 			continue
 		if parts[0] == "event":
 			_event_modal(game.event(parts[1]))
@@ -505,6 +519,10 @@ func _fix_mats(n: Node) -> void:
 
 
 func _process(delta: float) -> void:
+	_safe_t -= delta
+	if _safe_t <= 0.0:
+		_safe_t = 1.0
+		_apply_safe_area()
 	if _inspect:
 		_inspect_pad(delta)
 		return
@@ -566,6 +584,43 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 # ------------------------------------------------------------------ frame
+const NAV_W := 214   # the nav rail's width; pages start after it
+
+## Keeps the menu clear of a camera cutout or rounded corner (build 35, Jesse: the S24's
+## punch hole sat on the Garage button). Reads the display's safe area, scales it to the UI
+## and pads that side; checked again now and then, as turning the phone moves the hole.
+var _safe := Vector2(-1, -1)
+var _safe_t := 0.0
+
+func _apply_safe_area() -> void:
+	if ui == null:
+		return
+	var l := 0.0
+	var r := 0.0
+	if OS.has_feature("mobile") or OS.get_environment("APEX_SAFE_TEST") != "":
+		var scr := Vector2(DisplayServer.screen_get_size())
+		var sa := Rect2(DisplayServer.get_display_safe_area())
+		var t := OS.get_environment("APEX_SAFE_TEST")
+		if t != "":
+			scr = Vector2(get_viewport().get_visible_rect().size)
+			sa = Rect2(float(t), 0, scr.x - float(t), scr.y)
+		if scr.x > 0 and sa.size.x > 0:
+			var k: float = get_viewport().get_visible_rect().size.x / scr.x
+			l = maxf(0.0, sa.position.x) * k
+			r = maxf(0.0, scr.x - sa.end.x) * k
+		# a little more than the hole itself, so a thumb doesn't land on its edge
+		if l > 0.0:
+			l += 10.0
+		if r > 0.0:
+			r += 10.0
+	var v := Vector2(l, r)
+	if v.is_equal_approx(_safe):
+		return
+	_safe = v
+	ui.offset_left = l
+	ui.offset_right = -r
+
+
 func _build_ui() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -592,17 +647,18 @@ func _build_ui() -> void:
 	ui.add_child(shade)
 	left_shade = shade
 	# nav rail: plain words, a red marker slides to the page you are on
-	var rail := UI.vbox(2)
-	rail.position = Vector2(22, 96)
+	var rail := UI.vbox(1)
+	rail.position = Vector2(22, 86)
 	ui.add_child(rail)
 	nav_rail = rail
 	for item in [["home", "Home"], ["career", "Career"], ["series", "Series"], ["drift", "Drift"], ["drag", "Drag"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
 		var b := Button.new()
 		b.text = item[1]
-		b.custom_minimum_size = Vector2(150, 48)
+		# bigger words and taller rows, easier to hit on a phone (build 35, Jesse)
+		b.custom_minimum_size = Vector2(NAV_W - 30, 55)
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.add_theme_font_override("font", UI.display(600))
-		b.add_theme_font_size_override("font_size", 22)
+		b.add_theme_font_size_override("font_size", 27)
 		var pid: String = item[0]
 		b.pressed.connect(func():
 			UI._click()
@@ -611,8 +667,8 @@ func _build_ui() -> void:
 		nav_buttons[pid] = b
 	nav_marker = ColorRect.new()
 	nav_marker.color = UI.ACCENT
-	nav_marker.size = Vector2(3, 22)
-	nav_marker.position = Vector2(12, 96 + 13)
+	nav_marker.size = Vector2(4, 28)
+	nav_marker.position = Vector2(12, 86 + 13)
 	nav_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(nav_marker)
 	# top bar: the name on the left; level and credits on the right, as plain figures
@@ -650,9 +706,9 @@ func _build_ui() -> void:
 	header.add_child(money_l)
 	# page container
 	content = Control.new()
-	content.position = Vector2(188, 92)
+	content.position = Vector2(NAV_W, 92)
 	content.set_anchors_preset(Control.PRESET_FULL_RECT)
-	content.offset_left = 188
+	content.offset_left = NAV_W
 	content.offset_top = 88
 	content.offset_right = -24
 	content.offset_bottom = -20
@@ -1244,6 +1300,65 @@ func _series_card(sr: Dictionary) -> Control:
 	p.custom_minimum_size = Vector2(342, 128)
 	var v := UI.vbox(6)
 	p.add_child(v)
+	# picture strip (build 35, Jesse): a typical car of this type, and yours that fits next
+	var evs0: Array = game.series_events(sr.id)
+	var nxt0: Dictionary = {}
+	for e in evs0:
+		if int(game.career_state(e.id).get("best", 99)) > 3:
+			nxt0 = e
+			break
+	if nxt0.is_empty() and not evs0.is_empty():
+		nxt0 = evs0[evs0.size() - 1]
+	var yours: String = ""
+	if not nxt0.is_empty():
+		var f0: Array = game.series_cars_owned(nxt0)
+		if not f0.is_empty():
+			yours = f0[0]
+	var pic := Control.new()
+	pic.custom_minimum_size = Vector2(0, 104)
+	pic.clip_contents = true
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var stage := Panel.new()
+	stage.add_theme_stylebox_override("panel", UI.sb(Color(0.03, 0.035, 0.05, 0.9), Color(0, 0, 0, 0), 12))
+	stage.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pic.add_child(stage)
+	var ex: String = game.body_example(sr.body)
+	if ex != "":
+		var et := TextureRect.new()
+		et.texture = _thumb(ex)
+		et.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		et.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		et.anchor_right = 0.6 if yours != "" else 1.0
+		et.anchor_bottom = 1.0
+		# the thumbnails have a lot of air round the car: draw them larger, clipped to the strip
+		et.offset_left = -30
+		et.offset_right = 30
+		et.offset_top = -34
+		et.offset_bottom = 12
+		et.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.add_child(et)
+	if yours != "":
+		var yt := TextureRect.new()
+		yt.texture = _thumb(yours)
+		yt.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		yt.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		yt.anchor_left = 0.6
+		yt.anchor_right = 1.0
+		yt.anchor_bottom = 1.0
+		yt.offset_left = -18
+		yt.offset_top = -6
+		yt.offset_right = 12
+		yt.offset_bottom = 22
+		yt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.add_child(yt)
+		var yl := UI.caps("Yours", 10, UI.GOOD)
+		yl.anchor_left = 0.6
+		yl.offset_left = 6
+		yl.offset_top = 6
+		yl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.add_child(yl)
+	v.add_child(pic)
 	var top := UI.hbox(8)
 	top.add_child(UI.caps(game.body_name(sr.body), 12))
 	top.add_child(UI.spacer(0, 0, true))
@@ -1273,9 +1388,15 @@ func _series_card(sr: Dictionary) -> Control:
 		if not nxt.is_empty():
 			var fits: Array = game.series_cars_owned(nxt)
 			var t := "Round %d: %s class. " % [int(nxt.round_i) + 1, nxt.cls]
-			t += ("Your %s fits." % game.base(fits[0]).name.trim_prefix(game.base(fits[0]).make + " ")) if not fits.is_empty() else "No car of yours fits yet."
-			var hl := UI.label(t, 13, UI.MUTED if fits.is_empty() else UI.GOOD)
-			hl.clip_text = true
+			var near: Array = game.series_cars_near(nxt) if fits.is_empty() else []
+			if not fits.is_empty():
+				t += "Your %s fits." % game.base(fits[0]).name.trim_prefix(game.base(fits[0]).make + " ")
+			elif not near.is_empty():
+				t += "Your %s is %s %d with its upgrades." % [game.base(near[0]).name.trim_prefix(game.base(near[0]).make + " "), game.cls(near[0]).id, game.pi(near[0])]
+			else:
+				t += "No car of yours fits yet."
+			var hl := UI.label(t, 13, UI.GOOD if not fits.is_empty() else (UI.GOLD if not near.is_empty() else UI.MUTED))
+			hl.autowrap_mode = TextServer.AUTOWRAP_WORD
 			v.add_child(hl)
 	var btn := Button.new()
 	btn.flat = true
@@ -1391,6 +1512,26 @@ func _series_modal(e: Dictionary) -> void:
 				_close_modal()
 				_series_modal(e)))
 		v.add_child(strip)
+	# cars of this type that its class would take stock, but upgrades have moved out of it
+	# (build 35, Jesse: the dealer showed his car as owned but the round didn't offer it)
+	var near: Array = game.series_cars_near(e)
+	if not near.is_empty():
+		var nid: String = near[0]
+		var nn: String = game.base(nid).name
+		var why := "over" if game.pi(nid) > int(c.max) else "under"
+		var nl := UI.label("Your %s is a %s, but its upgrades put it at %s %d, %s this class. Take parts off in the Garage to bring it to PI %d or less." % [nn, bn.to_lower(), game.cls(nid).id, game.pi(nid), why, int(c.max)] if why == "over" else "Your %s is a %s at %s %d, under this class. Upgrade it in the Garage to at least PI %d." % [nn, bn.to_lower(), game.cls(nid).id, game.pi(nid), int(c.min)], 14, UI.GOLD)
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		v.add_child(nl)
+		var gh := UI.hbox(8)
+		for oid in near.slice(0, 3):
+			var gid: String = oid
+			gh.add_child(_thumb_button(gid, false, func():
+				game.set_current(gid)
+				show_car(gid)
+				_close_modal()
+				garage_tab = "upgrades"
+				_go("garage")))
+		v.add_child(gh)
 	var dmg: float = game.damage_level(cur)
 	if ok and dmg > 0.3:
 		v.add_child(UI.label("Your car is %d%% damaged. Repair it in the garage for full performance." % int(dmg * 100), 15, UI.BAD))
@@ -2694,7 +2835,7 @@ func _set_full(on: bool) -> void:
 	for n in [nav_rail, nav_marker, left_shade, header_logo]:
 		if n:
 			n.visible = not on
-	content.offset_left = 24 if on else 188
+	content.offset_left = 24 if on else NAV_W
 	content.offset_top = 20 if on else 88
 	content.offset_bottom = -16 if on else -20
 	var tw := create_tween()
@@ -2891,8 +3032,11 @@ func _dealer_card(c: Dictionary) -> Control:
 	var pr := UI.label(("$" + GameS.fmt_money(int(c.price))) if not game.owned(c.id) else "OWNED", 13, UI.GOLD if not game.owned(c.id) else UI.GOOD, UI.display(600))
 	pr.position = Vector2(10, 100)
 	b.add_child(pr)
-	var pi_l := UI.label(str(int(c.pi)), 13, Perf.pi_class(int(c.pi)).color, UI.display(700))
-	pi_l.position = Vector2(118, 100)
+	var shown_pi: int = game.pi(c.id) if game.owned(c.id) else int(c.pi)
+	var pi_t := str(shown_pi) if Perf.pi_class(shown_pi).id == Perf.pi_class(int(c.pi)).id else "%s %d" % [Perf.pi_class(shown_pi).id, shown_pi]
+	var pi_l := UI.label(pi_t, 13, Perf.pi_class(shown_pi).color, UI.display(700), HORIZONTAL_ALIGNMENT_RIGHT)
+	pi_l.position = Vector2(88, 100)
+	pi_l.size = Vector2(60, 18)
 	b.add_child(pi_l)
 	var id: String = c.id
 	b.set_meta("car", id)

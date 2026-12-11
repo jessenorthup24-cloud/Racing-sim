@@ -1039,6 +1039,31 @@ func series_cars_owned(e: Dictionary) -> Array:
 	return out
 
 
+## The player's cars of this round's type that its class takes stock but whose upgrades
+## (or lack of them) leave outside it now, so the round can say why and where to fix it.
+func series_cars_near(e: Dictionary) -> Array:
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
+	var out: Array = save.owned.keys().filter(func(id):
+		if body(id) != e.body or series_eligible(id, e):
+			return false
+		var stock: int = int(base(id).pi)
+		return (stock >= int(c.min) and stock <= int(c.max)) or (pi(id) < int(c.min) and pi_max(id) >= int(c.min)))
+	out.sort_custom(func(a, b): return absi(pi(a) - int(c.max)) < absi(pi(b) - int(c.max)))
+	return out
+
+
+## An example car for a type, to picture on its Series card: the one nearest the middle of
+## that type's PI range, so it reads as typical rather than the slowest or wildest.
+func body_example(b: String) -> String:
+	var ids: Array = cars.filter(func(x): return body(x.id) == b and not bool(x.get("race", false))).map(func(x): return x.id)
+	if ids.is_empty():
+		ids = cars.filter(func(x): return body(x.id) == b).map(func(x): return x.id)
+	if ids.is_empty():
+		return ""
+	ids.sort_custom(func(a, b2): return int(base(a).pi) < int(base(b2).pi))
+	return ids[ids.size() / 2]
+
+
 ## Upgrade levels that bring a car up toward target PI without going over (opponents in the
 ## Series run upgraded cars of the same body so every class has a full field).
 ## Parts for a rival's car that bring its PI close to `target` without passing `hi`, and at

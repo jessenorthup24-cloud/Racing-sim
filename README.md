@@ -176,6 +176,12 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Series pictures and a clearer menu** (build 35): each Series card shows a typical car of its
+  type and, when one of yours fits the next round, your car beside it. A round now names your car
+  of that type whose upgrades took it out of the class, and opens it in the Garage
+  (`game.gd series_cars_near`, `body_example`); the dealer shows an owned car's PI as built. The
+  nav rail is larger, and the menu pads itself clear of a camera cutout using the display's safe
+  area (`menu.gd _apply_safe_area`; `APEX_SAFE_TEST=<px>` fakes one on desktop).
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,
