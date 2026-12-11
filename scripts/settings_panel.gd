@@ -10,9 +10,16 @@ const LayoutEditor = preload("res://scripts/layout_editor.gd")
 ## race started (they change what the race pays), so they are left to the main menu.
 static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(UI.label("Controls", 24, UI.TEXT, UI.display(600)))
-	v.add_child(choice_row("Steering", ["Buttons", "Tilt"], 1 if game.setting("controls") == "tilt" else 0, func(i): game.set_setting("controls", "tilt" if i == 1 else "buttons")))
-	v.add_child(slider_row("Tilt sensitivity", 0.5, 2.0, game.setting("steer_sens"), func(x): game.set_setting("steer_sens", x)))
-	v.add_child(toggle_row(game, "Invert tilt", "tilt_invert", "Only if tilting right steers left on your phone"))
+	# the tilt rows only show with tilt steering, where they do something (polish pass 5)
+	var tilt_rows := [slider_row("Tilt sensitivity", 0.5, 2.0, game.setting("steer_sens"), func(x): game.set_setting("steer_sens", x)),
+		toggle_row(game, "Invert tilt", "tilt_invert", "Only if tilting right steers left on your phone")]
+	v.add_child(choice_row("Steering", ["Buttons", "Tilt"], 1 if game.setting("controls") == "tilt" else 0, func(i):
+		game.set_setting("controls", "tilt" if i == 1 else "buttons")
+		for r in tilt_rows:
+			r.visible = i == 1))
+	for r in tilt_rows:
+		r.visible = game.setting("controls") == "tilt"
+		v.add_child(r)
 	v.add_child(choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
 	v.add_child(choice_row("Camera", ["Chase", "Close", "Hood", "Bumper"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
 	v.add_child(choice_row("Racing line", ["Off", "Braking", "Full"], ["off", "braking", "full"].find(game.line_mode()), func(i): game.set_setting("line", ["off", "braking", "full"][i])))

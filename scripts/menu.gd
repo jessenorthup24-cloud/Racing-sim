@@ -867,6 +867,26 @@ func _page_home() -> void:
 	bh.add_child(UI.button("Career", func(): _go("career"), true, 220, 62))
 	bh.add_child(UI.button("Quick race", func(): _go("quick"), false, 200, 62))
 	v.add_child(bh)
+	# up next: a championship under way, or the next career event for this car (polish pass 5)
+	var nx := _up_next(id)
+	if not nx.is_empty():
+		v.add_child(UI.spacer(0, 8))
+		var np := UI.panel(Vector4(20, 14, 16, 14), UI.PANEL, 16)
+		var nh := UI.hbox(12)
+		var nv := UI.vbox(2)
+		nv.add_child(UI.caps("Up next", 11, UI.ACCENT))
+		nv.add_child(UI.label(nx.title, 17, UI.TEXT, UI.body(600)))
+		nv.add_child(UI.label(nx.sub, 15, UI.MUTED))
+		nh.add_child(nv)
+		nh.add_child(UI.spacer(0, 0, true))
+		var ne: Dictionary = nx.e
+		nh.add_child(UI.button(nx.button, func():
+			career_cls = str(ne.cls)
+			_go("career")
+			_event_modal(ne), true, 130, 44))
+		np.add_child(nh)
+		np.custom_minimum_size = Vector2(470, 0)
+		v.add_child(np)
 	# daily strip
 	var dl: Array = game.dailies()
 	var left := 0
@@ -888,6 +908,25 @@ func _page_home() -> void:
 	var st: Dictionary = game.save.stats
 	v.add_child(UI.label("%d races      %d wins      %d podiums      $%s earned" % [st.races, st.wins, st.podiums, GameS.fmt_money(int(st.earned))], 13, UI.MUTED))
 	_inspect_btn()
+
+
+## What to race next with this car: {e, title, sub, button}, or {} when nothing fits.
+func _up_next(id: String) -> Dictionary:
+	for eid in game.save.champ:
+		var e: Dictionary = game.event(str(eid))
+		if e.is_empty() or not game.class_ok(id, e.cls):
+			continue
+		var cs: Dictionary = game.save.champ[eid]
+		var place: int = game._champ_place(game.champ_table(cs))
+		return {"e": e, "title": e.name, "sub": "Round %d of %d, you're P%d" % [int(cs.round) + 1, e.tracks.size(), place], "button": "Continue"}
+	var cid: String = game.cls(id).id
+	for e in game.events():
+		if e.cls == cid and not game.career_state(e.id).get("done", false):
+			var t: Dictionary = game.tracks.get(str(e.tracks[0]), {})
+			var where: String = t.get("name", "") if e.tracks.size() == 1 else "%d circuits" % e.tracks.size()
+			var pay := int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if e.type != "champ" else 1.0))
+			return {"e": e, "title": e.name, "sub": "%s  ·  up to $%s" % [where, GameS.fmt_money(pay)], "button": "Go"}
+	return {}
 
 
 ## "eligible", "too fast for this class" or "too slow for this class".
@@ -2444,6 +2483,17 @@ func _dealer_card(c: Dictionary) -> Control:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(158, 128)
 	UI.paint(b, sel, Color(1, 1, 1, 0.08), 14, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
+	# a dark backing, inset so the selected border shows: the showroom spotlight behind the
+	# strip used to wash the cards out (polish pass 5)
+	var back := Panel.new()
+	back.add_theme_stylebox_override("panel", UI.sb(Color(0.05, 0.06, 0.085, 0.8), Color(0, 0, 0, 0), 12))
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.offset_left = 2
+	back.offset_top = 2
+	back.offset_right = -2
+	back.offset_bottom = -2
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(back)
 	var tr := TextureRect.new()
 	tr.texture = _thumb(c.id)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

@@ -147,6 +147,10 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   so hot laps and practice show the live delta against the ghost from the first lap ("Ghost"
   replaces "Best" until a lap is set), and against whichever is faster after that.
   `APEX_GOAL=<n>` sets the goal of a test race.
+- **Polish pass 5: menus** (build 31): Home has an Up next card (a championship under way for
+  the car you drive, or the next unfinished career event in its class) that opens the event
+  in one tap. Dealer cards sit on a dark backing so the showroom spotlight behind the strip no
+  longer washes them out. The tilt sensitivity and invert rows only show with tilt steering.
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,
