@@ -32,7 +32,14 @@ var rng := RandomNumberGenerator.new()
 var active := false
 var boost := 1.0
 var respawns := 0
-var wrong_t := 0.0  # seconds facing against the track (turn round, then put back on the road)
+var rec := 0            # 1 while turning round after a spin or a hit (update 57)
+var rec_t := 0.0         # seconds spent turning round
+var rec_rev := false     # backing up, as in a three-point turn
+var rec_still := 0.0     # seconds pushing without moving (a wall or a car in the way)
+var rec_dir := 0         # which way the nose swings (+1 right, -1 left), chosen once
+var rec_phase_t := 0.0   # seconds in the current forward or backing-up leg
+var rec_wait := 0.0      # seconds spent waiting for traffic to pass
+var turnarounds := 0     # test stat
 var back_t := 0.0   # seconds spent facing backwards while moving (test stat)
 var _trace := OS.get_environment("APEX_AITRACE") != ""
 var _trace_a := int(OS.get_environment("APEX_AITRACE").get_slice(",", 0)) if OS.get_environment("APEX_AITRACE") != "" else 0
@@ -332,24 +339,161 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	car.in_handbrake = 0.0
 	if _trace and Engine.get_physics_frames() % 15 == 0 and idx >= _trace_a and idx <= _trace_b:
 		print("TR %s idx %d lat %+.1f line %+.1f off %+.1f latoff %+.1f wander %+.1f v %.0f vt %.0f steer %+.2f slip %+.2f wl %.1f wr %.1f" % [name, idx, lat, track.line[idx], off, lat_off, wander, v * 3.6, vt * 3.6, car.in_steer, slip_ang, wall_l, wall_r])
-	_recover(dt, v)
 	if race_on:
-		# facing against the track while moving (update 56: Jesse saw a rival race backwards)
+		# facing against the track while moving (test stat)
 		var fw: Vector3 = -car.global_transform.basis.z
-		var facing: float = fw.dot(track.fwd[track.idx(idx)])
-		if facing < -0.3 and car.linear_velocity.length() > 3.0:
+		if fw.dot(track.fwd[track.idx(idx)]) < -0.3 and car.linear_velocity.length() > 3.0:
 			back_t += dt
-		# still facing the wrong way after a few seconds of trying to turn: back on the road
-		if facing < -0.2:
-			wrong_t += dt
-			if wrong_t > 3.0:
-				wrong_t = 0.0
-				respawn()
-				return
-		else:
-			wrong_t = maxf(0.0, wrong_t - dt * 2.0)
 			if OS.get_environment("APEX_BACKDBG") != "" and Engine.get_physics_frames() % 30 == 0:
-				print("BACK %s t%.1f s%.0f v %.1f gear %d thr %.2f brk %.2f steer %.2f rev %s stuck %.1f prog %.1f" % [name, race_t, s, v, car.gear, car.in_throttle, car.in_brake, car.in_steer, car.force_reverse, stuck, fposmod(s - _prog_s, track.length)])
+				print("BACK %s t%.1f s%.0f v %.1f gear %d thr %.2f brk %.2f steer %.2f rev %s rec %d" % [name, race_t, s, v, car.gear, car.in_throttle, car.in_brake, car.in_steer, car.force_reverse, rec])
+		if car.pit_cap < 0.0 and _turn_round(dt, v, cars):
+			return
+	_recover(dt, v)
+
+
+## Turning round after a spin or a hit (update 57). Jesse wanted rivals that sort themselves out
+## the way a driver would, not ones put back on the road by a rule. A car pointing well away from
+## the way the race goes (more than about 65 degrees) does what a driver does:
+## - still rolling backwards fast: off the throttle, a little brake and the wheel turned so the
+##   nose swings round (the car turns the opposite way to its steering while rolling backwards);
+## - slow: a three-point turn. Forward on full lock while the road ahead has room, back up on the
+##   opposite lock when it runs out or something is in the way, and forward again;
+## - before pulling across the road it waits for cars coming up fast behind, and it won't back
+##   into a car.
+## It hands back to the normal driving once the nose points within 30 degrees of the road. Only a
+## car still pointing the wrong way after 20 seconds is put back on the road, as a last resort.
+func _turn_round(dt: float, v: float, cars: Array) -> bool:
+	var fw: Vector3 = -car.global_transform.basis.z
+	fw.y = 0.0
+	if fw.length() < 0.2:
+		return false
+	fw = fw.normalized()
+	var tf: Vector3 = track.fwd[track.idx(idx)]
+	var e := atan2(fw.cross(tf).dot(Vector3.UP), fw.dot(tf))   # > 0: the road goes off to the left
+	var ae := absf(e)
+	if rec == 0:
+		if ae > deg_to_rad(65.0) and (absf(v) < 12.0 or ae > deg_to_rad(110.0)):
+			rec = 1
+			rec_t = 0.0
+			rec_rev = false
+			rec_still = 0.0
+			rec_wait = 0.0
+			rec_dir = 0
+			rec_phase_t = 0.0
+			turnarounds += 1
+		else:
+			return false
+	if ae < deg_to_rad(30.0) and (v > -1.0 or not car.force_reverse):
+		rec = 0
+		car.force_reverse = false
+		_prog_t = 0.0
+		_prog_s = s
+		return false
+	rec_t += dt
+	# flipped, or still at it long after any driver would have managed: last resort
+	var up: Vector3 = car.global_transform.basis.y
+	flip_t = flip_t + dt if up.y < 0.35 else 0.0
+	if flip_t > 1.5 or rec_t > 20.0:
+		if OS.get_environment("APEX_AIDBG") != "":
+			print("RECFAIL %s t%.0f flip %.1f rec_t %.1f" % [name, race_t, flip_t, rec_t])
+		rec = 0
+		respawn()
+		return true
+	stuck = 0.0
+	_prog_t = 0.0
+	_prog_s = s
+	# which way to swing the nose, chosen once: the short way round, or, pointing nearly straight
+	# back, toward the side of the road with more room (a U-turn sweeps across the road)
+	var rt: Vector3 = track.right[idx]
+	var half_w: float = track.half[idx]
+	var c := fw.dot(rt)
+	if rec_dir == 0:
+		if ae < deg_to_rad(140.0):
+			rec_dir = -1 if e > 0.0 else 1
+		else:
+			var want_lat := -signf(lat) if absf(lat) > 0.3 else 1.0
+			var car_rt: Vector3 = car.global_transform.basis.x
+			rec_dir = 1 if car_rt.dot(rt) * want_lat > 0.0 else -1
+	var turn := float(rec_dir)   # forward steering that swings the nose round
+	car.in_handbrake = 0.0
+	if v < -4.0 and not car.force_reverse:
+		# rolling backwards from the spin: let it roll, wheel over, and swing round
+		car.in_throttle = 0.0
+		car.in_brake = 0.25
+		car.in_steer = -turn
+		return true
+	# what is around: a car close behind the tail, and traffic coming up the road
+	var car_behind := false
+	var traffic := false
+	var me: Vector3 = car.global_position
+	for o in cars:
+		if o == car:
+			continue
+		var d: Vector3 = o.global_position - me
+		if d.length() < 7.0 and d.dot(fw) < -1.0:
+			car_behind = true
+		var ds := _gap(o)
+		if ds < -4.0 and ds > -45.0 and float(o.speed) > 8.0:
+			var olat: float = track.lateral(o.global_position, track.idx(idx + int(ds / track.step)))
+			# heading for the part of the road we are about to cross
+			if absf(olat - lat) < 6.0 or float(o.speed) * 1.4 > -ds:
+				traffic = true
+	# pushing but not moving: a wall or a car is in the way, so go the other way
+	if absf(v) < 0.4 and car.in_throttle > 0.2 and rec_phase_t > 1.0:
+		rec_still += dt
+	else:
+		rec_still = maxf(0.0, rec_still - dt)
+	rec_phase_t += dt
+	# nose and tail against the road's edges: forward until the nose nears the edge it is heading
+	# for, back until the tail nears the other one
+	var edge := half_w - 1.1
+	var lat_nose := lat + c * 2.3
+	var lat_tail := lat - c * 2.3
+	if rec_phase_t > 0.5:
+		if rec_rev:
+			var tail_edge := (c < -0.1 and lat_tail > edge) or (c > 0.1 and lat_tail < -edge)
+			if tail_edge or car_behind or rec_still > 1.0 or ae < deg_to_rad(55.0) or rec_phase_t > 3.0:
+				rec_rev = false
+				rec_still = 0.0
+				rec_phase_t = 0.0
+		else:
+			var nose_edge := (c > 0.1 and lat_nose > edge) or (c < -0.1 and lat_nose < -edge)
+			if (nose_edge and ae > deg_to_rad(45.0)) or rec_still > 1.0:
+				if not car_behind:
+					rec_rev = true
+					rec_still = 0.0
+					rec_phase_t = 0.0
+	if OS.get_environment("APEX_RECDBG") != "" and int(rec_t * 2.0) != int((rec_t - dt) * 2.0):
+		print("REC %s t%.1f e %.0f v %.1f rev %s dir %d nose %.1f tail %.1f behind %s traffic %s wait %.1f still %.1f lat %.1f half %.1f" % [name, race_t, rad_to_deg(e), v, rec_rev, rec_dir, lat_nose, lat_tail, car_behind, traffic, rec_wait, rec_still, lat, half_w])
+	if traffic and rec_wait < 6.0 and v < 3.0:
+		# hold still and let them by
+		rec_wait += dt
+		car.force_reverse = false
+		car.in_throttle = 0.0
+		car.in_brake = 1.0
+		car.in_steer = turn if not rec_rev else -turn
+		return true
+	# still rolling the old way: stop first, wheel already over for the next leg
+	if (rec_rev and v > 0.6) or (not rec_rev and v < -0.6):
+		car.force_reverse = false
+		car.in_throttle = 0.0
+		car.in_brake = 1.0
+		car.in_steer = -turn if rec_rev else turn
+		rec_phase_t = minf(rec_phase_t, 0.3)
+		return true
+	# pointing well enough down the road with room ahead: the normal driving takes it from here
+	if not rec_rev and ae < deg_to_rad(50.0) and absf(lat_nose) < edge:
+		rec = 0
+		_prog_t = 0.0
+		_prog_s = s
+		return false
+	var limit := 3.5 if rec_rev else 6.0
+	var thr := 0.6 if absf(v) < limit else 0.0
+	car.force_reverse = rec_rev
+	car.in_throttle = thr
+	car.in_brake = 0.0 if absf(v) < limit + 1.5 else 0.4
+	car.in_steer = -turn if rec_rev else turn
+	return true
 
 
 func _gap(o) -> float:
@@ -462,27 +606,31 @@ func _recover(dt: float, v: float) -> void:
 		stuck += dt
 	elif v > 3.0:
 		stuck = maxf(0.0, stuck - dt * 2.0)
-	if stuck > 1.6 and stuck < 3.4:
+	# nose in a wall or a car: back out, steering away, then try forward again; each try takes 3.6 s
+	var cyc := fmod(stuck, 3.6)
+	if stuck > 1.6 and cyc > 1.6 and cyc < 3.4 or (stuck > 1.6 and stuck < 3.4):
 		# back out of the wall, steering away from it
 		car.force_reverse = true
 		car.in_throttle = 0.7
 		car.in_brake = 0.0
-		car.in_steer = signf(lat) * 0.9
+		car.in_steer = signf(lat) * 0.9 * (1.0 if int(stuck / 3.6) % 2 == 0 else -0.6)
 	else:
 		car.force_reverse = false
-	if stuck > 5.0 or flip_t > 1.5:
+	# put back on the road only after three tries at backing out (update 57: was after one)
+	if stuck > 12.0 or flip_t > 1.5:
 		respawn()
 		return
 	# whatever the cause (wedged in a pile-up, rocking between reverse and drive), a car that
-	# has gained under 25 m of track in 7 s goes back on the road just past the jam
+	# has gained under 15 m of track in 12 s goes back on the road just past the jam (update 57:
+	# was 25 m in 7 s; the car now gets longer to sort itself out first)
 	_prog_t += dt
-	if _prog_t >= 7.0:
+	if _prog_t >= 12.0:
 		var gained := fposmod(s - _prog_s, track.length)
 		if gained > track.length * 0.5:
 			gained = 0.0
 		if OS.get_environment("APEX_AIDBG") != "" and gained < 60.0 and race_t > 9.0:
 			print("AIDBG %s t%.0f s%.0f gained %.1f v %.1f thr %.2f brk %.2f steer %.2f rev %s stuck %.1f lat %.1f latoff %.1f up %.2f grounded %d slip %.2f" % [name, race_t, s, gained, car.speed, car.in_throttle, car.in_brake, car.in_steer, car.force_reverse, stuck, lat, lat_off, car.global_transform.basis.y.y, car.grounded, car.slip_max])
-		if race_t > 9.0 and gained < 25.0:
+		if race_t > 9.0 and gained < 15.0:
 			respawn(true)
 		_prog_t = 0.0
 		_prog_s = s

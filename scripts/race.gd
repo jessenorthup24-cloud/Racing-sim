@@ -170,6 +170,8 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/loading.png")
 	_build()
+	await _warm_up()
+	_reveal()
 	if OS.get_environment("APEX_PAUSESHOT") != "":
 		# a picture of the pause menu a few seconds into the race, then quit
 		await get_tree().create_timer(9.0, true, false, true).timeout
@@ -178,6 +180,97 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/pause.png")
 		get_tree().quit()
+
+
+## Take the loading screen away and start the fly-round.
+func _reveal() -> void:
+	var ld := loading
+	var lt := ld.create_tween()
+	lt.tween_property(ld, "modulate:a", 0.0, 0.45).set_trans(UI.TRANS).set_ease(UI.EASE)
+	lt.tween_callback(ld.queue_free)
+	phase = "intro"
+
+
+## Load-in warm-up (update 57; Jesse: the dips came "especially when first loading in"). The
+## first time the phone draws a material, a particle effect or a stretch of the circuit it has to
+## build the shader for it, and that showed as stutter in the first seconds of the fly-round and
+## the race. Now, still under the loading screen, a few frames are drawn with every effect showing
+## (tyre smoke, sparks, spray, the hit flash, speed lines, skid marks, lamps) and the camera looking
+## round the circuit, so the building happens here instead.
+func _warm_up() -> void:
+	if _headless or OS.get_environment("APEX_NOWARM") != "":
+		return
+	var t0 := Time.get_ticks_msec()
+	var shown: Array = []
+	var parts: Array = []
+	var stack: Array = [self]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.push_back(ch)
+		if n is GPUParticles3D or n is CPUParticles3D:
+			parts.append([n, n.emitting, n.visible])
+			n.visible = true
+			n.emitting = true
+		elif n is GeometryInstance3D and not n.visible:
+			shown.append(n)
+			n.visible = true
+	var lines_rect: CanvasItem = speed_lines.get_meta("rect") if speed_lines else null
+	if lines_rect:
+		lines_rect.visible = true
+		speed_lines.set_shader_parameter("amount", 0.6)
+	var skid_n := -1
+	if skids and skids.multimesh and skids.multimesh.instance_count > 0:
+		skid_n = skids.multimesh.visible_instance_count
+		skids.multimesh.visible_instance_count = 1
+	for c in cars:
+		if c.lamps:
+			c.lamps.update(1.0, true)
+	cam.set_physics_process(false)
+	var keep_xf := cam.global_transform
+	var keep_fov := cam.fov
+	cam.fov = 70.0
+	# two frames on the grid with everything going, then a look round the circuit both ways
+	var views: Array = [null, null]
+	var n_pts: int = track.pts.size()
+	for k in 8:
+		var i: int = int(float(k) / 8.0 * n_pts)
+		views.append([i, 1])
+		views.append([i, -1])
+	for v in views:
+		if v != null:
+			var i: int = v[0]
+			var p: Vector3 = track.pts[i] + Vector3.UP * 3.5
+			var ahead: Vector3 = track.pts[track.idx(i + v[1] * 25)] + Vector3.UP * 1.0
+			if p.distance_to(ahead) > 0.5:
+				cam.global_position = p
+				cam.look_at(ahead, Vector3.UP)
+		await RenderingServer.frame_post_draw
+	cam.global_transform = keep_xf
+	cam.fov = keep_fov
+	cam.set_physics_process(true)
+	for n in shown:
+		if is_instance_valid(n):
+			n.visible = false
+	for e in parts:
+		var pn = e[0]
+		if is_instance_valid(pn):
+			pn.emitting = e[1]
+			if not e[1]:
+				# clear what the warm-up put in the air
+				pn.restart()
+				pn.emitting = false
+			pn.visible = e[2]
+	if lines_rect:
+		lines_rect.visible = false
+		speed_lines.set_shader_parameter("amount", 0.0)
+	if skid_n >= 0:
+		skids.multimesh.visible_instance_count = skid_n
+	for c in cars:
+		if c.lamps:
+			c.lamps.update(0.0, false)
+	if autopilot:
+		print("WARMUP %d views, %d effects, %d hidden parts, %d ms" % [views.size(), parts.size(), shown.size(), Time.get_ticks_msec() - t0])
 
 
 func _show_loading() -> void:
@@ -357,11 +450,6 @@ func _build() -> void:
 		rewind.setup(self)
 	hud.rewind_pressed.connect(rewind_now)
 	hud.pit_pressed.connect(toggle_pit)
-	var ld := loading
-	var lt := ld.create_tween()
-	lt.tween_property(ld, "modulate:a", 0.0, 0.45).set_trans(UI.TRANS).set_ease(UI.EASE)
-	lt.tween_callback(ld.queue_free)
-	phase = "intro"
 	builder.set_start_lights(0)
 	var sfx := get_node_or_null("/root/Sfx")
 	if sfx:
@@ -789,7 +877,8 @@ func _physics_process(delta: float) -> void:
 				if c != player:
 					var lv: Vector3 = c.linear_velocity
 					c.global_transform = Transform3D(c.global_transform.basis.rotated(Vector3.UP, PI), c.global_transform.origin)
-					c.linear_velocity = lv
+					c.linear_velocity = Vector3.ZERO if OS.get_environment("APEX_SPIN_STOP") != "" else lv
+					c.angular_velocity = Vector3.ZERO
 			print("SPIN_AT t=%.2f" % race_time)
 		if results_ui == null:
 			replay.record()
@@ -1365,7 +1454,18 @@ var _fps_acc := 0.0
 var _fps_n := 0
 var _fps_t := 0.0
 var _fps_on := -1
+var _hitch_t := 0.0
+
+
 func _fps_log(delta: float) -> void:
+	if OS.get_environment("APEX_HITCH") != "" and phase != "loading":
+		# test: every long frame from the reveal on, then quit 15 s into the race
+		_hitch_t += delta
+		if delta > 0.05:
+			print("HITCH %.0f ms at %.2f s (%s)" % [delta * 1000.0, _hitch_t, phase])
+		if phase == "racing" and race_time > 15.0:
+			print("HITCH END total %.1f s" % _hitch_t)
+			get_tree().quit()
 	if _fps_on < 0:
 		_fps_on = 1 if OS.get_environment("APEX_FPSLOG") != "" else 0
 		if _fps_on == 1:
@@ -1651,7 +1751,7 @@ func _show_results() -> void:
 		print("PLAYER contacts ", contacts, " damage ", player.damage)
 		for c in cars:
 			var d = ais.get(c)
-			print("AISTAT %-14s %-28s hits %d car_hits %d respawns %d spins %d back %.1f" % [String(d.name) if d else "?", c.spec.name, c.get_meta("hits", 0), c.get_meta("car_hits", 0), d.respawns if d else -1, d.spins if d else -1, d.back_t if d else 0.0])
+			print("AISTAT %-14s %-28s hits %d car_hits %d respawns %d spins %d back %.1f turns %d" % [String(d.name) if d else "?", c.spec.name, c.get_meta("hits", 0), c.get_meta("car_hits", 0), d.respawns if d else -1, d.spins if d else -1, d.back_t if d else 0.0, d.turnarounds if d else 0])
 		if OS.get_environment("APEX_RESULTS") == "":
 			get_tree().quit()
 			return

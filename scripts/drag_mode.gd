@@ -138,6 +138,10 @@ func start(player_launch: String) -> void:
 	running = true
 	t = 0.0
 	launch_grade = player_launch
+	_green_f = Engine.get_physics_frames()
+	if OS.get_environment("APEX_DRAG_TAP") != "":
+		# test: a tap left over from revving, just after the green
+		get_tree().create_timer(0.15).timeout.connect(shift)
 	rival_launch = rival.launch()
 	rival.frozen_input = true
 	race.get_tree().create_timer(_rival_react).timeout.connect(func(): rival.frozen_input = false)
@@ -230,12 +234,22 @@ func _steer(c) -> void:
 	c.in_handbrake = 0.0
 
 
+const LAUNCH_GRACE := 0.9   # seconds after the green
+var _green_f := -100000
+
+
 ## Player's Shift button.
 func shift() -> void:
 	if not running or et.has(car) or car.shift_timer > 0.0 or car.gear >= car.spec.gears.size():
 		return
 	var x: float = car.rpm / maxf(float(car.spec.redline), 1.0)
 	var g := _grade(x)
+	# update 57 (Jesse: a tap left over from revving for the launch turned into an early shift
+	# right after a perfect start): in the first moment after the green a press that would be an
+	# early shift is taken as part of the launch, not a shift. A press with the needle up in the
+	# shift band still shifts, so a real quick shift is never lost.
+	if g == "early" and not _late_flag and float(Engine.get_physics_frames() - _green_f) / Engine.physics_ticks_per_second < LAUNCH_GRACE:
+		return
 	if _late_flag:
 		g = "late"
 	shifts.append(g)

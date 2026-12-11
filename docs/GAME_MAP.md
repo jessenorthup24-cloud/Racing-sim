@@ -30,7 +30,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 
 **How it works now.**
 - Each AI builds a speed plan from its own car's grip, power and downforce, then drives the racing line.
-- Traffic behaviour: follows, picks a side to pass, holds its line side by side, defends into braking zones, recovers from spins and respawns if stuck.
+- Traffic behaviour: follows, picks a side to pass, holds its line side by side, defends into braking zones, turns itself round after a spin (rolling J-turn or three-point turn, waiting for traffic); put back on the road only if flipped or truly stuck.
 - Skill set by the AI level (Easy, Medium, Hard, Pro). Harder levels pay more (80% to 155%).
 - Cars well behind the player get up to 2.5% extra pace so one good lap doesn't settle a race. Nobody ahead is slowed.
 - Rivals carry names and emblems (each name always gets the same emblem).
@@ -308,3 +308,4 @@ Second round, one update each:
 14. **Tilt calibration** (update 54, live): set straight and full lock, then try it.
 15. **Your cars as picture cards** (update 55, live): every "your cars that fit" suggestion shows the car, its name, class and PI.
 16. **Rivals turn round after a spin** (update 56, live): no more rivals racing backwards.
+17. **Rivals recover on their own, drag launch tap, smoother load-in** (update 57, live): three-point turns and waiting for traffic instead of resets; leftover launch taps no longer shift; shaders warmed under the loading screen.
