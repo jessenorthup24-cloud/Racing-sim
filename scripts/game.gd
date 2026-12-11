@@ -27,7 +27,7 @@ const DIFFS := [
 	{"name": "Hard", "skill": 0.95, "pay": 1.25},
 	{"name": "Pro", "skill": 0.99, "pay": 1.55},
 ]
-const DRIVERS := ["M. Varga", "L. Okafor", "S. Lindqvist", "K. Tanaka", "R. Moreau", "D. Alvarez", "E. Novak", "T. Brennan", "A. Rossi",
+const DRIVERS := ["M. Kerr", "L. Okafor", "S. Lindqvist", "K. Tanaka", "R. Moreau", "D. Alvarez", "E. Novak", "T. Brennan", "A. Rossi",
 	"J. Whitfield", "N. Haddad", "P. Kowalski", "C. Duarte", "H. Sato", "F. Lehmann", "B. Okonkwo", "V. Petrov", "G. Marchetti", "I. Costa",
 	"O. Fischer", "Y. Kim", "W. Ashford", "Z. Mendes", "Q. Laurent", "U. Bauer", "X. Ortega", "R. Nakamura", "L. Fontaine", "M. Reyes",
 	"S. Holloway", "D. Ivanova", "T. Achterberg", "E. Castillo", "K. Lund", "A. Mbeki", "J. Sorensen", "N. Vidal", "P. Hart", "C. Romano"]
@@ -1699,19 +1699,45 @@ func start_event(e: Dictionary) -> void:
 		if cs.has("field"):
 			field = cs.field
 		else:
-			field = opponents(car, e.field, diff.skill, hash(e.id), e.cls)
+			field = with_rival(opponents(car, e.field, diff.skill, hash(e.id), e.cls), e.cls)
 			save.champ[e.id] = {"round": 0, "points": {}, "field": field, "diff": di}
 	elif e.type == "duel":
 		field = opponents(car, 1, minf(1.0, diff.skill + 0.04), seed_v, e.cls)
 		field[0].name = RIVALS[e.cls]
 		field[0].aggression = 0.85
 	elif e.type != "tt":
-		field = opponents(car, e.field, diff.skill, seed_v, e.cls)
+		field = with_rival(opponents(car, e.field, diff.skill, seed_v, e.cls), e.cls)
 	pending = {"mode": e.type, "event": e.id, "track": track_id, "laps": e.laps, "car": car, "field": field,
 		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i, "diff": di,
 		"weather": event_weather(e, round_i), "time": event_time(e, round_i), "tyres": e.get("tyres", false)}
 	_set_variant()
 	_go_race()
+
+
+## The story's rival (build 50): from the amateur class up, M. Varga races in every career field,
+## as its quickest driver, a little sharper and more aggressive than the rest.
+const STORY_RIVAL := "M. Varga"
+
+func with_rival(field: Array, c: String) -> Array:
+	if field.is_empty() or Perf.class_index(c) < 1:
+		return field
+	var vi := -1
+	var best := 0
+	for i in field.size():
+		if str(field[i].get("name", "")) == STORY_RIVAL:
+			vi = i
+		if float(field[i].skill) > float(field[best].skill):
+			best = i
+	if vi < 0:
+		vi = best
+		field[vi].name = STORY_RIVAL
+	var top := 0.0
+	for i in field.size():
+		if i != vi:
+			top = maxf(top, float(field[i].skill))
+	field[vi].skill = minf(1.0, maxf(float(field[vi].skill), top) + 0.015)
+	field[vi].aggression = maxf(float(field[vi].get("aggression", 0.6)), 0.8)
+	return field
 
 
 ## A quick race on a track variant ("riviera_r@night-wet"; a plain layout id is its own time, dry).
@@ -2041,6 +2067,14 @@ func finish_race(r: Dictionary) -> Dictionary:
 			st0.clean = int(st0.get("clean", 0)) + 1
 		if fastest:
 			st0.fastest = int(st0.get("fastest", 0)) + 1
+		if str(p.get("event", "")) != "" and p.get("field") is Array and p.mode != "duel":
+			# the story's rival (build 50): say how you did against Varga
+			var vpos := 0
+			for row in r.get("order", []):
+				if row is Dictionary and str(row.get("name", "")) == STORY_RIVAL:
+					vpos = int(row.get("pos", 0))
+			if vpos > 0:
+				notes.append("Ahead of Varga" if pos < vpos else "Varga finished ahead")
 		if pos == 1:
 			var cw: Dictionary = st0.get("class_wins", {})
 			cw[p.cls] = int(cw.get(p.cls, 0)) + 1

@@ -37,7 +37,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 
 **Rough edges and gaps.**
 - Since update 45, each event remembers its own AI level, picked on the event card. A championship keeps the level it started on.
-- Rivals have no personality beyond pace and aggression (no grudges, no named rival per class outside duels and drag bosses).
+- Since update 50, the story's rival M. Varga races in every career field from the amateur class up, as its quickest driver, and results say whether you beat Varga. Other rivals have pace and aggression only.
 
 ## 3. Career
 
@@ -301,3 +301,4 @@ Second round, one update each:
 7. **Favourite songs** (update 47, live): Settings, Songs.
 8. **Career story** (update 48, live): one chapter per class.
 9. **Progress and feel** (update 49, live): done counts on Career tabs, a handling note per car.
+10. **The rival on track** (update 50, live): M. Varga in career fields from class C.

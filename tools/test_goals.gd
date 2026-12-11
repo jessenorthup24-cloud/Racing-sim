@@ -154,6 +154,28 @@ func _run() -> void:
 		if w in words:
 			bad.append(w)
 	check("story stays grounded", bad.is_empty(), bad)
+	# the story's rival in career fields (build 50)
+	g.start_event(g.event("D_sprint"))
+	check("no Varga in the club class", not g.pending.field.any(func(f): return f.name == "M. Varga"))
+	var ccar := ""
+	for c in g.cars:
+		if g.base(c.id).pi >= 430 and g.base(c.id).pi <= 480:
+			ccar = c.id
+			break
+	g.give_car(ccar)
+	g.set_current(ccar)
+	g.start_event(g.event("C_sprint"))
+	var vn: Array = g.pending.field.filter(func(f): return f.name == "M. Varga")
+	var top := 0.0
+	for f in g.pending.field:
+		if f.name != "M. Varga":
+			top = maxf(top, float(f.skill))
+	check("Varga races once in an amateur field, as its quickest", vn.size() == 1 and float(vn[0].skill) >= top, g.pending.field.map(func(f): return [f.name, f.skill]))
+	out = _finish(g, 1)
+	check("results say you beat Varga", "Ahead of Varga" in out.notes, out.notes)
+	g.start_event(g.event("C_sprint"))
+	out = _finish(g, g.pending.field.size() + 1)
+	check("results say Varga beat you", "Varga finished ahead" in out.notes, out.notes)
 	# favourite songs (build 47)
 	g.name = "Game"
 	await process_frame
