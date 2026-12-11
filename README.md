@@ -176,6 +176,12 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Winnings tally and driver profile** (build 39): the results card counts each line of pay
+  (prize, clean race, fastest lap, places gained, bonuses, level and goal cash) into a total, then
+  pours the total into your credits. A driver profile (tap your emblem at the top of the menu) sets
+  your name and emblem: 36 picture emblems and 46 word badges cut from Jesse's sheets, with
+  look-alikes and repeated words left out. Emblems show in race results, standings, drag results
+  and on name tags over nearby rivals during a race. Drag runs no longer log a negative distance.
 - **Win show and one speedometer** (build 38): finishing first (a circuit win or a drag win) fires
   three confetti cannons on each side of the road just past the line, in pairs one after another,
   each followed by a burst in the sky, with a big YOU WIN! banner before the results. The speed

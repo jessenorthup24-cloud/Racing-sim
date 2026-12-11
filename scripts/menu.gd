@@ -8,6 +8,7 @@ const Shaders = preload("res://scripts/shaders.gd")
 const CarPaint = preload("res://scripts/car_paint.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
 const GameS = preload("res://scripts/game.gd")
+const Emblems := preload("res://scripts/emblems.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Variants = preload("res://scripts/variants.gd")
 
@@ -61,6 +62,8 @@ var _cam_len := 0.0
 var _spin_vel := 0.22
 var _dragging := false
 var header_logo: TextureRect
+var profile_chip: Button   # build 39: your emblem and name, opens the driver profile
+var _emb_words := false
 var show_inst: Node3D
 var _title_start := Callable()
 var _titled := false
@@ -694,6 +697,15 @@ func _build_ui() -> void:
 		level_bar.draw_rect(Rect2(Vector2.ZERO, level_bar.size), Color(1, 1, 1, 0.12))
 		level_bar.draw_rect(Rect2(Vector2.ZERO, Vector2(level_bar.size.x * _level_shown, level_bar.size.y)), UI.ACCENT))
 	lv.add_child(level_bar)
+	profile_chip = Button.new()
+	profile_chip.flat = true
+	profile_chip.custom_minimum_size = Vector2(0, 50)
+	profile_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	profile_chip.pressed.connect(func():
+		UI._click()
+		_go("profile"))
+	header.add_child(profile_chip)
+	_fill_chip()
 	header.add_child(lv)
 	money_l = UI.money(game.money(), 30)
 	_money_shown = game.money()
@@ -1053,6 +1065,8 @@ func _go(p: String) -> void:
 			_page_daily()
 		"settings":
 			_page_settings()
+		"profile":
+			_page_profile()
 	if _refresh and keep > 0 and is_instance_valid(_page_sc):
 		_keep_scroll(_page_sc, keep)
 	_refresh = false
@@ -1081,6 +1095,121 @@ func _page_panel(w := 520.0) -> VBoxContainer:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
 	return v
+
+
+# ------------------------------------------------------------------ driver profile (build 39)
+func _fill_chip() -> void:
+	for ch in profile_chip.get_children():
+		ch.queue_free()
+	var h := UI.hbox(10)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.set_anchors_preset(Control.PRESET_FULL_RECT)
+	h.add_child(Emblems.icon(game.driver_emblem(), 46))
+	var n := UI.label(game.driver_name() if game.driver_name() != "You" else "Set up profile", 17, UI.TEXT, UI.body(600))
+	n.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(n)
+	profile_chip.add_child(h)
+	profile_chip.custom_minimum_size.x = 46 + 10 + UI.body(600).get_string_size(n.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x + 6
+
+
+func _page_profile() -> void:
+	var v := _page_panel(860)
+	var top := UI.hbox(22)
+	var big := Emblems.icon(game.driver_emblem(), 132)
+	top.add_child(big)
+	var tv := UI.vbox(4)
+	tv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tv.add_child(UI.caps("Driver profile", 13))
+	var nm := UI.heading(game.driver_name() if game.driver_name() != "You" else "No name yet", 46)
+	tv.add_child(nm)
+	var et := UI.label(Emblems.title(game.driver_emblem()), 16, UI.GOLD, UI.body(600))
+	tv.add_child(et)
+	var st: Dictionary = game.save.stats
+	tv.add_child(UI.label("Level %d  ·  %d races  ·  %d wins  ·  %d podiums  ·  $%s earned" % [game.level(), int(st.races), int(st.wins), int(st.podiums), GameS.fmt_money(int(st.earned))], 15, UI.MUTED, UI.body(600)))
+	top.add_child(tv)
+	v.add_child(top)
+	v.add_child(UI.rule())
+	v.add_child(UI.caps("Driver name", 12))
+	var nh := UI.hbox(12)
+	var le := LineEdit.new()
+	le.text = str(game.save.profile.get("name", ""))
+	le.placeholder_text = "Type your name"
+	le.max_length = GameS.PROFILE_NAME_MAX
+	le.custom_minimum_size = Vector2(0, 54)
+	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	le.add_theme_font_size_override("font_size", 22)
+	le.add_theme_font_override("font", UI.body(600))
+	nh.add_child(le)
+	var save_name := func(_t = ""):
+		game.set_profile(le.text, game.driver_emblem())
+		le.release_focus()
+		nm.text = game.driver_name() if game.driver_name() != "You" else "No name yet"
+		_fill_chip()
+		_toast("Name saved")
+	le.text_submitted.connect(save_name)
+	nh.add_child(UI.button("Save name", save_name, true, 180))
+	v.add_child(nh)
+	v.add_child(UI.label("Shown in race results and over your car to the other drivers.", 14, UI.MUTED))
+	var tabs := UI.hbox(10)
+	tabs.add_child(UI.caps("Emblem", 12))
+	tabs.add_child(UI.spacer(10, 0))
+	v.add_child(tabs)
+	var grid := GridContainer.new()
+	grid.columns = 8
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	v.add_child(grid)
+	var btns := {}
+	var paint := func():
+		for id in btns:
+			var on: bool = id == game.driver_emblem()
+			var b: Button = btns[id]
+			b.add_theme_stylebox_override("normal", UI.sb(Color(1, 1, 1, 0.1) if on else Color(1, 1, 1, 0.03), UI.ACCENT if on else Color(1, 1, 1, 0.06), 14, 3 if on else 1, Vector4(4, 4, 4, 4)))
+			b.add_theme_stylebox_override("hover", b.get_theme_stylebox("normal"))
+			b.add_theme_stylebox_override("pressed", b.get_theme_stylebox("normal"))
+			b.add_theme_stylebox_override("focus", b.get_theme_stylebox("normal"))
+	var tab_b := {}
+	var fill := func(words: bool):
+		_emb_words = words
+		for k in tab_b:
+			UI.paint(tab_b[k], k == words, Color(0, 0, 0, 0), 10, Vector4(14, 6, 14, 6), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
+		for ch in grid.get_children():
+			ch.queue_free()
+		btns.clear()
+		for e in (Emblems.WORDS if words else Emblems.PICS):
+			var id: String = e[0]
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(88, 88)
+			b.tooltip_text = str(e[1])
+			var ic := Emblems.icon(id, 80)
+			ic.set_anchors_preset(Control.PRESET_FULL_RECT)
+			ic.offset_left = 4
+			ic.offset_top = 4
+			ic.offset_right = -4
+			ic.offset_bottom = -4
+			b.add_child(ic)
+			b.pressed.connect(func():
+				UI._click()
+				game.set_profile(str(game.save.profile.get("name", "")), id)
+				big.texture = Emblems.tex(id)
+				et.text = Emblems.title(id)
+				_fill_chip()
+				paint.call())
+			grid.add_child(b)
+			btns[id] = b
+		paint.call()
+	for t in [[false, "Pictures"], [true, "Word badges"]]:
+		var w: bool = t[0]
+		var tb := Button.new()
+		tb.text = t[1]
+		tb.add_theme_font_override("font", UI.display(600))
+		tb.add_theme_font_size_override("font_size", 20)
+		tb.pressed.connect(func():
+			UI._click()
+			fill.call(w))
+		tabs.add_child(tb)
+		tab_b[w] = tb
+	fill.call(Emblems.is_words(game.driver_emblem()))
 
 
 # ------------------------------------------------------------------ home

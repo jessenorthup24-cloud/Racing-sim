@@ -3,6 +3,7 @@ extends CanvasLayer
 ## multi-touch driving controls (steer buttons or tilt, throttle and brake pedals).
 
 const UI = preload("res://scripts/ui.gd")
+const Emblems := preload("res://scripts/emblems.gd")
 const GameS = preload("res://scripts/game.gd")
 
 signal pause_pressed
@@ -26,6 +27,7 @@ var gear_l: Label
 var rpm_bar: Control
 var map: Control
 var lights: Control
+var tags: Control   # build 39: name and emblem over nearby rivals
 var dial: Control   # build 38: the one needle speedometer at the bottom, also the launch gauge
 var msg: Label
 var msg_sub: Label
@@ -88,6 +90,12 @@ func setup(r, c) -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = UI.theme()
 	add_child(root)
+	# rivals' name tags float over their cars as you close in (build 39, Jesse)
+	tags = Control.new()
+	tags.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tags.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tags.draw.connect(_draw_tags)
+	root.add_child(tags)
 	_build_top()
 	_build_bottom()
 	_build_pads()
@@ -543,6 +551,50 @@ func show_win(sub := "") -> void:
 	tw.tween_callback(w.queue_free)
 
 
+const TAG_NEAR := 18.0
+const TAG_FAR := 46.0
+
+## Each rival within reach gets a tag over the roof: emblem and name, fading in as you close in.
+func _draw_tags() -> void:
+	if drag or race.phase in ["replay", "intro"] or race.results_ui != null or not root.visible:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var font: Font = UI.display(600)
+	var game := get_node("/root/Game")
+	var mine: String = game.driver_emblem()
+	var cp := cam.global_position
+	for c in race.cars:
+		if c == car or not c.is_inside_tree() or not c.visible:
+			continue
+		var p: Vector3 = c.global_position + Vector3.UP * 1.75
+		var d := cp.distance_to(p)
+		if d > TAG_FAR or d < 2.5 or cam.is_position_behind(p):
+			continue
+		var a := clampf((TAG_FAR - d) / (TAG_FAR - TAG_NEAR), 0.0, 1.0)
+		a = a * a * (3.0 - 2.0 * a)
+		if a <= 0.02:
+			continue
+		var sp := cam.unproject_position(p)
+		if not c.has_meta("emblem"):
+			c.set_meta("emblem", Emblems.for_name(str(c.driver_name), mine))
+		var k := clampf(30.0 / d, 0.75, 1.05)
+		var es := 40.0 * k
+		var fs := int(round(17.0 * k))
+		var nm := str(c.driver_name)
+		var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		var w := es + 8.0 + tw + 14.0
+		var h := es + 4.0
+		var r := Rect2(sp.x - w * 0.5, sp.y - h, w, h)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.04, 0.045, 0.06, 0.62 * a)
+		sb.set_corner_radius_all(int(h * 0.5))
+		tags.draw_style_box(sb, r)
+		tags.draw_texture_rect(Emblems.tex(str(c.get_meta("emblem"))), Rect2(r.position + Vector2(2, 2), Vector2(es, es)), false, Color(1, 1, 1, a))
+		tags.draw_string(font, Vector2(r.position.x + es + 8.0, r.position.y + h * 0.5 + fs * 0.36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a))
+
+
 ## Flash the position number green or red when a place is won or lost.
 func position_changed(gained: bool) -> void:
 	pos_l.add_theme_color_override("font_color", UI.GOOD if gained else UI.BAD)
@@ -870,6 +922,8 @@ func recenter_tilt() -> void:
 func _process(delta: float) -> void:
 	if car == null or race == null:
 		return
+	if tags:
+		tags.queue_redraw()
 	if fps_l and fps_l.visible:
 		_fps_t -= delta
 		if _fps_t <= 0.0:

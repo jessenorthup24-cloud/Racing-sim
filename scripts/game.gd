@@ -185,13 +185,35 @@ func _ready() -> void:
 	apply_settings()
 
 
+# ------------------------------------------------------------------ driver profile (build 39)
+const Emblems := preload("res://scripts/emblems.gd")
+const PROFILE_NAME_MAX := 16
+
+
+## The name shown for the player in results, tags and standings ("You" until one is set).
+func driver_name() -> String:
+	var n := str(save.profile.get("name", "")).strip_edges()
+	return n if n != "" else "You"
+
+
+func driver_emblem() -> String:
+	return str(save.profile.get("emblem", "piston_skull"))
+
+
+func set_profile(name: String, emblem: String) -> void:
+	save.profile.name = name.strip_edges().left(PROFILE_NAME_MAX)
+	if Emblems.valid(emblem):
+		save.profile.emblem = emblem
+	save_game()
+
+
 # ------------------------------------------------------------------ save
 func default_save() -> Dictionary:
 	return {
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
 		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
-		"xp": 0, "goals_claimed": [], "ghosts_meta": {},
+		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "profile": {"name": "", "emblem": "piston_skull"},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -282,10 +304,17 @@ func _sanitize() -> void:
 			save[k] = def[k]
 	save.money = maxi(int(save.money), 0)
 	save.xp = maxi(int(save.xp), 0)
+	# drag runs before build 39 could log a negative distance
+	if save.stats.has("distance"):
+		save.stats.distance = maxf(float(save.stats.distance), 0.0)
 	for k in save.drag.keys():
 		if not save.drag[k] is Dictionary:
 			save.drag.erase(k)
 	save.current = str(save.current)
+	var pf: Dictionary = save.profile
+	pf.name = str(pf.get("name", "")).strip_edges().left(PROFILE_NAME_MAX)
+	if not Emblems.valid(str(pf.get("emblem", ""))):
+		pf.emblem = "piston_skull"
 	save.starter = bool(save.starter)
 	# look-alikes that were folded into one car per body: the owned one becomes its twin,
 	# paint, upgrades and record included. If the twin is already owned, pay the look-alike back.
@@ -1747,7 +1776,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 	var notes := []
 	var success := false
 	save.stats.races = int(save.stats.races) + 1
-	save.stats.distance = float(save.stats.distance) + float(r.get("distance", 0.0))
+	save.stats.distance = float(save.stats.distance) + maxf(float(r.get("distance", 0.0)), 0.0)
 	if save.owned.has(car):
 		save.owned[car].damage = r.get("damage", {})
 		save.owned[car].races = int(save.owned[car].get("races", 0)) + 1
@@ -1788,6 +1817,20 @@ func finish_race(r: Dictionary) -> Dictionary:
 			var gr := drag_result(p, r, mult, notes)
 			earned = int(gr.earned)
 			success = bool(gr.success)
+	# what this race paid, line by line, for the results card to count up (build 39)
+	var lines := []
+	if earned > 0:
+		var base_l := "Prize"
+		match p.mode:
+			"race", "quick", "champ":
+				base_l = "P%d prize" % pos
+			"overtake", "clean", "duel":
+				base_l = "Event prize" if success else "Prize"
+			"tt", "drift":
+				base_l = ["Prize", "Bronze prize", "Silver prize", "Gold prize"][clampi(int(r.get("medal", 0)), 0, 3)] if p.mode == "tt" else "Drift prize"
+			"drag":
+				base_l = "Win prize" if bool(r.get("drag_won", false)) else "Run prize"
+		lines.append([base_l, earned])
 	# racecraft bonuses on top of the prize: a clean race, the fastest lap, places made up
 	var st0: Dictionary = save.stats
 	var racing: bool = p.mode in ["race", "quick", "duel", "overtake", "clean", "champ"]
@@ -1803,14 +1846,17 @@ func finish_race(r: Dictionary) -> Dictionary:
 			var b := int(base_pay * 0.15)
 			earned += b
 			notes.append("Clean race +$%s" % fmt_money(b))
+			lines.append(["Clean race", b])
 		if fastest:
 			var b2 := int(base_pay * 0.1) + 300
 			earned += b2
 			notes.append("Fastest lap +$%s" % fmt_money(b2))
+			lines.append(["Fastest lap", b2])
 		if gained > 0 and p.mode != "overtake":
 			var b3 := int(base_pay * minf(0.06 * gained, 0.36))
 			earned += b3
 			notes.append("%d place%s gained +$%s" % [gained, "s" if gained > 1 else "", fmt_money(b3)])
+			lines.append(["%d place%s gained" % [gained, "s" if gained > 1 else ""], b3])
 		st0.overtakes = int(st0.get("overtakes", 0)) + gained
 		if clean_run:
 			st0.clean = int(st0.get("clean", 0)) + 1
@@ -1835,6 +1881,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 			var bonus := int(p.reward * 0.5 * mult)
 			earned += bonus
 			notes.append("First completion bonus")
+			lines.append(["First completion", bonus])
 		var best: int = st.get("best", 99)
 		if pos >= 1:
 			best = mini(best, pos)
@@ -1851,6 +1898,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 				var sb := int(series_bonus(sid) * mult)
 				earned += sb
 				notes.append("%s complete: bonus $%s" % [series_def(sid).get("name", "Series"), fmt_money(sb)])
+				lines.append(["%s complete" % series_def(sid).get("name", "Series"), sb])
 	# championship bookkeeping
 	var champ_info := {}
 	if p.mode == "champ":
@@ -1883,6 +1931,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 			var bonus := int(e.reward * [1.0, 0.6, 0.35, 0.15][mini(place - 1, 3)] * mult) if place <= 4 else 0
 			earned += bonus
 			notes.append("Championship P%d: bonus $%s" % [place, fmt_money(bonus)])
+			if bonus > 0:
+				lines.append(["Championship P%d" % place, bonus])
 			champ_info.final = place
 			if place == 1:
 				st0.titles = int(st0.get("titles", 0)) + 1
@@ -1901,6 +1951,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 			save.daily.done.append(p.daily)
 			earned += int(p.reward * mult)
 			notes.append("Daily challenge complete")
+			lines.append(["Daily challenge", int(p.reward * mult)])
 	# track variants: a podium (or a time-trial medal) opens the next ones on that circuit
 	var vid := str(p.get("variant", p.track))
 	var earned_variant: bool = (racing and pos >= 1 and pos <= 3 and p.field.size() > 0) or (p.mode == "tt" and int(r.get("medal", 0)) >= 1)
@@ -1930,11 +1981,12 @@ func finish_race(r: Dictionary) -> Dictionary:
 		var cut := int(earned * minf(0.15 * rw, 0.45))
 		earned -= cut
 		notes.append("%d rewind%s used -$%s" % [rw, "" if rw == 1 else "s", fmt_money(cut)])
+		lines.append(["%d rewind%s used" % [rw, "" if rw == 1 else "s"], -cut])
 	if earned > 0:
 		add_money(earned, false)
 	# driver XP: distance, result, clean driving and the fastest lap, more on harder AI
 	var lv0 := level()
-	var xp := 40 + int(float(r.get("distance", 0.0)) / 1000.0 * 30.0)
+	var xp := 40 + int(maxf(float(r.get("distance", 0.0)), 0.0) / 1000.0 * 30.0)
 	if racing and pos >= 1:
 		xp += [220, 160, 130, 110, 95, 80, 70, 60, 55, 50, 45, 40][mini(pos - 1, 11)]
 		xp += (50 if clean_run else 0) + (40 if fastest else 0) + 25 * gained
@@ -1953,12 +2005,14 @@ func finish_race(r: Dictionary) -> Dictionary:
 	if level_cash > 0:
 		add_money(level_cash, false)
 		notes.append("Driver level %d: +$%s" % [lv1, fmt_money(level_cash)])
+		lines.append(["Driver level %d" % lv1, level_cash])
 	var goals := claim_goals()
 	for g in goals:
 		notes.append("Goal: %s +$%s" % [g[0], fmt_money(g[1])])
+		lines.append(["Goal: %s" % g[0], int(g[1])])
 	save_game()
 	last_result = {"earned": earned, "notes": notes, "success": success, "champ": champ_info, "repair": repair_cost(car),
-		"xp": xp, "level": lv1, "level_up": lv1 > lv0, "level_cash": level_cash, "goals": goals}
+		"xp": xp, "level": lv1, "level_up": lv1 > lv0, "level_cash": level_cash, "goals": goals, "lines": lines}
 	return last_result
 
 

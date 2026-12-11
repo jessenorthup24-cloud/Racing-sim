@@ -4,6 +4,7 @@ extends Node3D
 
 const TrackData = preload("res://scripts/track_data.gd")
 const Builder = preload("res://scripts/track_builder.gd")
+const Emblems := preload("res://scripts/emblems.gd")
 const CarScript = preload("res://scripts/car.gd")
 const AI = preload("res://scripts/ai_driver.gd")
 const CarAudio = preload("res://scripts/car_audio.gd")
@@ -1605,6 +1606,7 @@ func _show_results() -> void:
 		res.drag_won = drag_mode.won
 		res.drag_et = float(drag_mode.et.get(player, 0.0))
 		res.drag_trap = float(drag_mode.trap.get(player, 0.0))
+		res.distance = clampf(float(drag_mode.travelled(player)), 0.0, float(drag_mode.dist))
 		res.fastest = false
 	if drift_mode:
 		res.position = 0
@@ -1637,7 +1639,8 @@ func _show_results() -> void:
 		get_tree().create_timer(0.6).timeout.connect(func(): get_node("/root/Sfx").ui("racing", "checkpoint", -6.0))
 	if OS.get_environment("APEX_RESULTS") != "":
 		print("RESULTS ", out)
-		await get_tree().create_timer(1.0).timeout
+		var rw_s := OS.get_environment("APEX_RESULTS_WAIT")
+		await get_tree().create_timer(float(rw_s) if rw_s != "" else 1.0).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/results.png")
 		if OS.get_environment("APEX_REPLAY") != "":
@@ -1666,8 +1669,8 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	bg.theme = UI.theme()
 	var p := UI.panel(Vector4(32, 26, 32, 26))
 	p.set_anchors_preset(Control.PRESET_CENTER)
-	p.custom_minimum_size = Vector2(860, 0)
-	p.position = Vector2(-430, -300)
+	p.custom_minimum_size = Vector2(1060, 0)
+	p.position = Vector2(-530, -300)
 	bg.add_child(p)
 	var v := UI.vbox(12)
 	p.add_child(v)
@@ -1696,18 +1699,29 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		hv.add_child(UI.label("Round %d of %d done. You're P%d in the championship%s." % [out.champ.round, out.champ.of, pl_now, move], 15, UI.GOLD))
 	head.add_child(hv)
 	head.add_child(UI.spacer(0, 0, true))
-	var mv := UI.vbox(0)
-	mv.add_child(UI.caps("Earned", 12))
-	var earned_l := UI.money(0, 40, UI.GOOD if out.earned > 0 else UI.MUTED)
-	mv.add_child(earned_l)
-	UI.count_to(earned_l, 0.0, float(out.earned), func(x: float): return "$" + GameS.fmt_money(int(round(x))), 1.1)
-	head.add_child(mv)
+	# the driver, with their emblem (build 39)
+	var me := UI.hbox(10)
+	me.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	me.add_child(Emblems.icon(game.driver_emblem(), 54))
+	var mev := UI.vbox(0)
+	mev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	mev.add_child(UI.caps("Driver", 11))
+	mev.add_child(UI.label(game.driver_name(), 20, UI.TEXT, UI.display(600)))
+	me.add_child(mev)
+	head.add_child(me)
 	v.add_child(head)
 	v.add_child(UI.rule())
+	# left: the race itself; right: what it paid, counted up line by line into your credits
+	var body := UI.hbox(26)
+	v.add_child(body)
+	var left := UI.vbox(12)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.add_child(left)
+	body.add_child(_winnings_box(out))
 	if drift_mode:
-		v.add_child(_drift_summary(out))
+		left.add_child(_drift_summary(out))
 	if drag_mode:
-		v.add_child(_drag_summary())
+		left.add_child(_drag_summary())
 	var sc := ScrollContainer.new()
 	sc.visible = drift_mode == null and drag_mode == null
 	sc.custom_minimum_size = Vector2(0, 300)
@@ -1718,7 +1732,7 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	holder.add_child(list)
 	sc.add_child(holder)
-	v.add_child(sc)
+	left.add_child(sc)
 	# championship standings after this round, one tap away from the race result (polish pass 3)
 	var slist: Control = null
 	if not champ_t.is_empty():
@@ -1733,8 +1747,10 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		var pl := UI.label(str(r.pos), 22, UI.ACCENT if r.player else UI.TEXT, UI.display(700))
 		pl.custom_minimum_size = Vector2(34, 0)
 		h.add_child(pl)
-		var nl := UI.label(r.name, 17, UI.TEXT, UI.body(600))
-		nl.custom_minimum_size = Vector2(170, 0)
+		h.add_child(Emblems.icon(_emblem_of(r.name, r.player), 30))
+		var nl := UI.label(game.driver_name() if r.player else r.name, 17, UI.TEXT, UI.body(600))
+		nl.custom_minimum_size = Vector2(150, 0)
+		nl.clip_text = true
 		h.add_child(nl)
 		var cl := UI.label(r.car, 15, UI.MUTED)
 		cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1751,9 +1767,13 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 22)
 	flow.add_theme_constant_override("v_separation", 2)
+	var shown_lines: bool = out.has("lines")
 	for n in out.notes:
+		# money lines are counted in the winnings column; the rest (unlocks, records) stay here
+		if shown_lines and (str(n).contains("$") or n in ["First completion bonus", "Daily challenge complete"]):
+			continue
 		flow.add_child(UI.label(n, 15, UI.GOLD))
-	v.add_child(flow)
+	left.add_child(flow)
 	UI.stagger(list, 0.045, 0.3, 0.15)
 	UI.stagger(flow, 0.08, 0.3, 0.15 + rows.size() * 0.045)
 	if out.has("xp"):
@@ -1802,6 +1822,98 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	return bg
 
 
+## A driver's emblem: the player's own pick, or the one a rival's name always gets.
+func _emblem_of(driver: String, is_player: bool) -> String:
+	return game.driver_emblem() if is_player else Emblems.for_name(driver, game.driver_emblem())
+
+
+## Winnings column (build 39, Jesse): each line of pay counts up in turn into the total, then
+## the total pours into your credits.
+func _winnings_box(out: Dictionary) -> Control:
+	var lines: Array = out.get("lines", [])
+	var total := 0
+	for l in lines:
+		total += int(l[1])
+	var after: int = game.money()
+	var before: int = after - total
+	var box := PanelContainer.new()
+	box.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.04), Color(1, 1, 1, 0.08), 12, 1, Vector4(18, 14, 18, 14)))
+	box.custom_minimum_size = Vector2(330, 0)
+	box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var v := UI.vbox(6)
+	box.add_child(v)
+	v.add_child(UI.caps("Winnings", 12))
+	var rows := []
+	var lb := UI.vbox(4)
+	v.add_child(lb)
+	for l in lines:
+		var h := UI.hbox(10)
+		var n := UI.label(str(l[0]), 15, UI.MUTED, UI.body(600))
+		n.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		n.clip_text = true
+		h.add_child(n)
+		var a := UI.label("", 18, UI.GOOD if int(l[1]) >= 0 else UI.BAD, UI.display(600))
+		a.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		h.add_child(a)
+		h.modulate.a = 0.0
+		lb.add_child(h)
+		rows.append([h, a, int(l[1])])
+	if lines.is_empty():
+		lb.add_child(UI.label("No prize this time", 15, UI.MUTED, UI.body(600)))
+	v.add_child(UI.rule())
+	var th := UI.hbox(10)
+	var tn := UI.label("Total", 17, UI.TEXT, UI.body(600))
+	tn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	th.add_child(tn)
+	var tl := UI.label("$0", 30, UI.GOOD if total > 0 else UI.MUTED, UI.display(700))
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	th.add_child(tl)
+	v.add_child(th)
+	var ch := UI.hbox(10)
+	var cn := UI.label("Credits", 15, UI.MUTED, UI.body(600))
+	cn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ch.add_child(cn)
+	var cl := UI.label("$" + GameS.fmt_money(before), 24, UI.TEXT, UI.display(600))
+	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ch.add_child(cl)
+	v.add_child(ch)
+	var money := func(x: float) -> String:
+		return ("-$" if x < -0.5 else "$") + GameS.fmt_money(absi(int(round(x))))
+	var sfx := get_node("/root/Sfx")
+	var run := {"sum": 0}
+	var tw := box.create_tween()
+	tw.tween_interval(0.55)
+	for r in rows:
+		var h: Control = r[0]
+		var a: Label = r[1]
+		var amt: int = r[2]
+		tw.tween_callback(func():
+			sfx.ui("racing", "cash_tick", -10.0, 1.0)
+			UI.fade_in(h, 0.15))
+		var from := float(run.sum)
+		tw.tween_method(func(x: float):
+			a.text = ("+" + money.call(x - from)) if amt >= 0 else money.call(x - from)
+			tl.text = money.call(x), from, from + amt, 0.45).set_trans(Tween.TRANS_QUART).set_ease(UI.EASE)
+		tw.tween_callback(func(): sfx.ui("racing", "cash_tick", -9.0, 1.25))
+		run.sum += amt
+		tw.tween_interval(0.08)
+	if total != 0:
+		tw.tween_interval(0.35)
+		tw.tween_method(func(x: float):
+			tl.text = money.call(total * (1.0 - x))
+			cl.text = "$" + GameS.fmt_money(int(round(before + total * x))), 0.0, 1.0, 1.0).set_trans(Tween.TRANS_QUART).set_ease(UI.EASE)
+		tw.tween_callback(func():
+			sfx.ui("racing", "cash_in", -6.0)
+			tl.text = money.call(total)
+			tl.modulate = Color(1, 1, 1, 0.55)
+			cl.add_theme_color_override("font_color", UI.GOLD)
+			cl.pivot_offset = cl.size * 0.5
+			cl.scale = Vector2.ONE * 1.18)
+		tw.tween_property(cl, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(UI.EASE)
+	return box
+
+
 ## Championship standings rows: place, driver, car, points from this round, total.
 func _standings_list(table: Array, rows: Array, gained: Dictionary) -> Control:
 	var cars_by := {}
@@ -1819,8 +1931,10 @@ func _standings_list(table: Array, rows: Array, gained: Dictionary) -> Control:
 		var pl := UI.label(str(i + 1), 22, UI.ACCENT if me else UI.TEXT, UI.display(700))
 		pl.custom_minimum_size = Vector2(34, 0)
 		h.add_child(pl)
-		var nl := UI.label(t.name, 17, UI.TEXT, UI.body(600))
-		nl.custom_minimum_size = Vector2(170, 0)
+		h.add_child(Emblems.icon(_emblem_of(t.name, me), 30))
+		var nl := UI.label(game.driver_name() if me else t.name, 17, UI.TEXT, UI.body(600))
+		nl.custom_minimum_size = Vector2(150, 0)
+		nl.clip_text = true
 		h.add_child(nl)
 		var cl := UI.label(cars_by.get(t.name, ""), 15, UI.MUTED)
 		cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1873,10 +1987,13 @@ func _drag_summary() -> Control:
 	var dm = drag_mode
 	var rv = dm.rival
 	var row := UI.hbox(30)
-	for who in [[player, "You", UI.ACCENT, game.pi(cfg.car)], [rv, dm.rival_name, UI.TEXT, int(cfg.field[0].get("pi", 0))]]:
+	for who in [[player, game.driver_name(), UI.ACCENT, game.pi(cfg.car)], [rv, dm.rival_name, UI.TEXT, int(cfg.field[0].get("pi", 0))]]:
 		var c = who[0]
 		var cv := UI.vbox(0)
-		cv.add_child(UI.caps("%s  ·  %s" % [who[1], c.display_name], 12, who[2]))
+		var nh := UI.hbox(8)
+		nh.add_child(Emblems.icon(_emblem_of(who[1], c == player), 26))
+		nh.add_child(UI.caps("%s  ·  %s" % [who[1], c.display_name], 12, who[2]))
+		cv.add_child(nh)
 		var e: float = float(dm.et.get(c, 0.0))
 		cv.add_child(UI.label(("%.3f s" % e) if e > 0.0 else "Did not finish", 40, UI.TEXT, UI.display(700)))
 		cv.add_child(UI.label("%s at the line  ·  PI %d" % [game.speed_text(float(dm.trap.get(c, 0.0))), int(who[3])], 15, UI.MUTED))
