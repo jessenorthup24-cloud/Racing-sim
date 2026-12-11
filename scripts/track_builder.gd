@@ -672,7 +672,7 @@ func _find_mesh(n: Node) -> MeshInstance3D:
 ## Horizontal reach (metres from the trunk) of prop `name` at scale s, counting only the parts
 ## below 5 m, where a car could run into them; a crown higher up may hang over the road.
 var _reach_cache := {}
-func _prop_radius(name: String, s: float) -> float:
+func _prop_radius(name: String, s: float, any_height := false) -> float:
 	if not _reach_cache.has(name):
 		var info := _prop(name)
 		var pts := PackedVector2Array()  # (distance from the base, height above it)
@@ -687,9 +687,31 @@ func _prop_radius(name: String, s: float) -> float:
 		_reach_cache[name] = pts
 	var r := 0.0
 	for p in _reach_cache[name]:
-		if p.y * s < 5.0:
+		if any_height or p.y * s < 5.0:
 			r = maxf(r, p.x * s)
 	return r
+
+
+## True when a plant of crown radius `reach` at pos stays wholly behind the barriers and catch
+## fence of every stretch of road nearby, at any height (build 21: crowns used to lean over the
+## fence and branches poked through it onto the kerbs).
+func _behind_fence(pos: Vector3, reach: float) -> bool:
+	var need := reach + 0.4
+	var cells := int(ceil((need + 30.0) / track._cell))
+	var k: Vector2i = track._key(pos)
+	for dx in range(-cells, cells + 1):
+		for dz in range(-cells, cells + 1):
+			var kk := Vector2i(k.x + dx, k.y + dz)
+			if not track._grid.has(kk):
+				continue
+			for j in track._grid[kk]:
+				var rel: Vector3 = pos - track.pts[j]
+				rel.y = 0.0
+				var lat: float = rel.dot(track.right[j])
+				var w: float = track.wall_r[j] if lat > 0.0 else track.wall_l[j]
+				if rel.length() < w + need:
+					return false
+	return true
 
 
 ## Queue an instance of prop `name` standing at `pos`, facing `facing` (the prop's +Z), scaled by s.
@@ -1146,7 +1168,8 @@ func _trees_and_lamps() -> void:
 		var s := rng.randf_range(0, gap)
 		while s < track.length:
 			var i: int = track.at_dist(s)
-			s += gap * rng.randf_range(0.7, 1.3)
+			# (build 21: the crown check lets more spots through, so space them out to keep the count)
+			s += gap * 1.4 * rng.randf_range(0.7, 1.3)
 			if _in_tunnel(i) or i < 25:
 				continue
 			var rdir: Vector3 = track.right[i] * side
@@ -1154,11 +1177,11 @@ func _trees_and_lamps() -> void:
 			var tname: String = trees[rng.randi() % trees.size()]
 			var tsc := ts * rng.randf_range(0.85, 1.2)
 			var face := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1))
-			# set the trunk back far enough that the crown stays off the road
-			var reach := _prop_radius(tname, tsc)
-			var off := maxf(wall + rng.randf_range(3.0, 4.5), track.half[i] + 0.5 + reach)
+			# set the trunk back far enough that the whole crown stays behind the fence
+			var reach := _prop_radius(tname, tsc, true)
+			var off := wall + reach + rng.randf_range(0.6, 2.2)
 			var pos: Vector3 = track.pts[i] + rdir * off
-			if not _clear(pos, -2.0) or is_water(pos) or not _off_road(pos, reach):
+			if not _clear(pos, -2.0) or is_water(pos) or not _behind_fence(pos, reach):
 				continue
 			pos.y = track.pts[i].y + 0.1
 			place(tname, pos, face, tsc)
@@ -1202,12 +1225,12 @@ func _trees_and_lamps() -> void:
 	var park: float = theme.park
 	if park > 0.0:
 		var b: Rect2 = track.bounds.grow(220)
-		var count := int(900 * park) if quality >= 1 else int(350 * park)
+		var count := int(720 * park) if quality >= 1 else int(280 * park)
 		for k in count:
 			var pos := Vector3(rng.randf_range(b.position.x, b.end.x), 0, rng.randf_range(b.position.y, b.end.y))
 			var tname: String = trees[rng.randi() % trees.size()]
 			var tsc := ts * rng.randf_range(0.8, 1.3)
-			if not _clear(pos, 1.5) or is_water(pos) or not _off_road(pos, _prop_radius(tname, tsc)):
+			if not _clear(pos, 1.5) or is_water(pos) or not _behind_fence(pos, _prop_radius(tname, tsc, true)):
 				continue
 			pos.y = ground_h(pos)
 			place(tname, pos, Vector3(rng.randf_range(-1, 1), 0, 1), tsc)
@@ -1216,15 +1239,17 @@ func _trees_and_lamps() -> void:
 		var s := 5.0
 		while s < track.length:
 			var i: int = track.at_dist(s)
-			s += rng.randf_range(16, 30)
+			s += rng.randf_range(16, 30) * 1.5
 			var side := 1.0 if rng.randf() < 0.5 else -1.0
 			var rdir: Vector3 = track.right[i] * side
 			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
-			var pos: Vector3 = track.pts[i] + rdir * (wall + 2.2)
+			var bname: String = ["Bush_1", "Bush_2", "Flowers", "Plant_3"][rng.randi() % 4]
+			var breach := _prop_radius(bname, 1.6, true)
+			var pos: Vector3 = track.pts[i] + rdir * (wall + maxf(2.2, breach + 0.5))
 			pos.y = track.pts[i].y + 0.12
-			if _in_tunnel(i) or not _clear(pos, -2.5) or not _strip_clear(pos, i):
+			if _in_tunnel(i) or not _behind_fence(pos, breach) or not _strip_clear(pos, i):
 				continue
-			place(["Bush_1", "Bush_2", "Flowers", "Plant_3"][rng.randi() % 4], pos, rdir, 1.6, false)
+			place(bname, pos, rdir, 1.6, false)
 
 
 # ------------------------------------------------------------------ landmarks

@@ -120,8 +120,42 @@ def audit(path):
     return len(groups)
 
 
+VEG = ("PalmTree", "CommonTree", "BirchTree", "Willow", "PineTree", "Bush", "Flowers", "Plant")
+
+
+def fence(path):
+    """Trees, bushes and plants must stay wholly behind the barrier and catch fence (build 21):
+    no vertex of theirs, at any height, may be inside the walls of the stretch it is nearest to."""
+    from scipy.spatial import cKDTree
+    tid = os.path.basename(path)[:-4]
+    s, tris, lab, labels = load(path)
+    veg = np.array([labels[l].startswith(VEG) for l in lab])
+    if not veg.any():
+        print(f"== {tid}: no plants")
+        return 0
+    v = tris[veg].reshape(-1, 3)
+    vl = np.repeat(lab[veg], 3)
+    kd = cKDTree(s[:, [0, 2]])
+    d, i = kd.query(v[:, [0, 2]])
+    rel = v - s[i, 0:3]
+    lat = (rel * s[i, 3:6]).sum(1)
+    wall = np.where(lat > 0, s[i, 8], s[i, 7])
+    inside = np.abs(lat) < wall - 0.05
+    lstr = np.array(labels, dtype=object)[vl]
+    bad = sorted(set(lstr[inside]))
+    print(f"== {tid}: {veg.sum() // 1} plant triangles, {len(bad)} plants reach inside the fence")
+    for g in bad[:12]:
+        m = inside & (lstr == g)
+        print(f"   {g:40s} {(wall[m] - np.abs(lat[m])).max():.1f} m past the fence")
+    return len(bad)
+
+
 if __name__ == "__main__":
-    ids = sys.argv[1:]
+    args = sys.argv[1:]
+    mode = audit
+    if args and args[0] == "--fence":
+        mode, args = fence, args[1:]
+    ids = args
     paths = [f"/tmp/audit/{i}.bin" for i in ids] if ids else sorted(glob.glob("/tmp/audit/*.bin"))
-    bad = sum(audit(p) for p in paths)
+    bad = sum(mode(p) for p in paths)
     sys.exit(1 if bad else 0)

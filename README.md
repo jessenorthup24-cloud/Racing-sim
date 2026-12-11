@@ -171,6 +171,9 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   the road surface for any wall, prop or scenery over it:
   `godot --headless --path . -s tools/audit_tracks.gd && python3 tools/audit_tracks.py`
   (exits 1 if anything is on the road; `TRACKS=riviera,...` limits it).
+  `python3 tools/audit_tracks.py --fence` checks that no tree, bush or plant reaches inside the
+  barriers and catch fence at any height (build 21: crowns used to lean over the fence; run the
+  dump with `AUDIT_TIME=day` so the daytime bushes are included).
   `wheel_axes.py <repo>` fits each wheel mesh's true axle and hub (the pack poses many front
   wheels pre-steered) into `cars.json` `axles`; rerun it after `gen_cars.py`.
   `wheel_anim.gd` renders side-on frames of a spinning wheel (`CAR=<id>`).
