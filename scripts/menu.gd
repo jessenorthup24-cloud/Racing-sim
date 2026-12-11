@@ -55,6 +55,8 @@ var _after_title: Array[Callable] = []
 func _ready() -> void:
 	game = get_node("/root/Game")
 	add_child(preload("res://scripts/touch_scroll.gd").new())
+	if game.music:
+		game.music.play("menu")
 	_showroom()
 	_build_ui()
 	_opening()

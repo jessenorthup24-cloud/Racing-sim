@@ -255,6 +255,10 @@ func _build() -> void:
 		trails = StyleFx.Trails.new()
 		add_child(trails)
 	hud.setup(self, player)
+	if game.music:
+		game.music.now_playing.connect(hud.music_toast)
+		game.music.play("race")
+		hud.music_toast(game.music.title())
 	hud.pause_pressed.connect(_pause)
 	hud.camera_pressed.connect(_cycle_cam)
 	hud.reset_pressed.connect(_reset_player)
@@ -1602,6 +1606,8 @@ func _pause() -> void:
 	if paused_ui or results_ui:
 		return
 	get_tree().paused = true
+	if game.music:
+		game.music.duck(true)
 	paused_ui = ColorRect.new()
 	(paused_ui as ColorRect).color = Color(0.02, 0.025, 0.035, 0.75)
 	paused_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1807,6 +1813,8 @@ func _resume() -> void:
 		_settings_seen = false
 		_apply_live_settings()
 	get_tree().paused = false
+	if game.music:
+		game.music.duck(false)
 	if paused_ui:
 		paused_ui.queue_free()
 		paused_ui = null

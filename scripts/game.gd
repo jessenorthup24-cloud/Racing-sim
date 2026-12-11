@@ -86,6 +86,11 @@ func _ready() -> void:
 				"length": d.length, "laps": d.laps, "reverse": d.get("reverse", false), "night": d.theme in ["marina", "neon"]}
 	load_game()
 	_build_events()
+	# the soundtrack player lives beside the other services; made here so it can arrive over the air
+	if get_tree().root.get_node_or_null("Music") == null:
+		music = load("res://scripts/music.gd").new()
+		music.name = "Music"
+		get_tree().root.add_child.call_deferred(music)
 	apply_settings()
 
 
@@ -98,7 +103,7 @@ func default_save() -> Dictionary:
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
-			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9,
+			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9, "music": 0.6,
 			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
 			"show_fps": false, "touch_layout": {},
@@ -119,6 +124,7 @@ var refund := {"total": 0, "names": []}   # paid back on this launch for retired
 var merged := {}             # look-alike cars folded into their twin: id -> {into, name, price}
 var merge_note := {"moved": [], "refunded": [], "total": 0}   # what happened to owned look-alikes on this launch
 var _save_due := -1.0
+var music: Node = null          # the soundtrack player (scripts/music.gd)
 
 
 static func _read_json(path: String):
@@ -534,6 +540,8 @@ func set_setting(key: String, value) -> void:
 
 
 func apply_settings() -> void:
+	if music and music.is_inside_tree():
+		music.refresh()
 	Toon.on = bool(save.settings.get("toon", true)) and OS.get_environment("APEX_TOONOFF") == ""
 	Engine.max_fps = int(save.settings.fps)
 	var vp := get_viewport()

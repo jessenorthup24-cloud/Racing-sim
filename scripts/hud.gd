@@ -571,6 +571,50 @@ func set_lights(n: int, green := false) -> void:
 	lights.queue_redraw()
 
 
+## A small card under the minimap naming the song that just started (build 20).
+var _music_card: Control
+
+func music_toast(title: String) -> void:
+	if title == "":
+		return
+	if is_instance_valid(_music_card):
+		_music_card.queue_free()
+	var pc := _corner_panel()
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.anchor_left = 1.0
+	pc.anchor_right = 1.0
+	pc.offset_left = -20
+	pc.offset_right = -20
+	pc.offset_top = 262
+	pc.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	var h := UI.hbox(10)
+	var icon := Control.new()
+	icon.custom_minimum_size = Vector2(22, 26)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.draw.connect(func():
+		# two quavers joined by a beam
+		var c := UI.ACCENT
+		icon.draw_circle(Vector2(5, 21), 4.0, c)
+		icon.draw_circle(Vector2(17, 18), 4.0, c)
+		icon.draw_line(Vector2(8.5, 21), Vector2(8.5, 4), c, 2.0)
+		icon.draw_line(Vector2(20.5, 18), Vector2(20.5, 1), c, 2.0)
+		icon.draw_line(Vector2(8.5, 4), Vector2(20.5, 1), c, 4.0))
+	h.add_child(icon)
+	var v := UI.vbox(0)
+	v.add_child(UI.caps("Now playing", 10))
+	v.add_child(UI.label(title, 16, UI.TEXT, UI.body(600)))
+	h.add_child(v)
+	pc.add_child(h)
+	root.add_child(pc)
+	_music_card = pc
+	pc.modulate.a = 0.0
+	var tw := pc.create_tween()
+	tw.tween_property(pc, "modulate:a", 1.0, 0.3)
+	tw.tween_interval(4.0)
+	tw.tween_property(pc, "modulate:a", 0.0, 0.6)
+	tw.tween_callback(pc.queue_free)
+
+
 func show_message(text: String, sub := "", t := 2.0, color := UI.TEXT) -> void:
 	msg.text = text.to_upper()
 	msg.add_theme_color_override("font_color", color)

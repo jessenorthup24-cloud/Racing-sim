@@ -127,6 +127,17 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   side from `assets/fx/scuff.png`, stronger as it builds up), shown until the car is repaired;
   solid hits also dent the body. A repair costs at most 12% of the car's price, and light
   damage far less.
+- **Music** (build 20, `scripts/music.gd`, `assets/music/*.ogg`): six original tracks made for
+  the game, about two minutes each: Night Shift (trap, 140 BPM), Riviera Rush (Euro house, 126),
+  Boulevard (boom bap hip hop, 92), Neon Drift (drift phonk, 130), Corniche (UK drill, 142) and
+  Harbour Lights (synthwave, 118). They are shuffled and crossfaded, a new one starts with each
+  race and in the menus, a card under the minimap names it, and pausing turns it down. Settings
+  has a Music volume slider (0 turns it off). `Game` creates the `Music` node so it can change
+  over the air. `APEX_NOMUSIC=1` keeps tests silent.
+  **License:** every note, beat and sound is written and synthesised by `tools/music/tracks.py`
+  and `tools/music/synth.py` (numpy/scipy, rendered with ffmpeg's Vorbis encoder); no samples,
+  loops or outside recordings are used, so the tracks belong to this project like its code.
+  Rebuild them with `python3 tools/music/tracks.py [name ...]`.
 - **Tyres and pit stops**: Endurance events (and races of 5+ laps) wear tyres (up to 18% grip
   lost); a pit stop at the line (pit lane limit, ~4 s stop, cars pass through each other) fits
   new ones. AI pick their own stop lap.
@@ -150,7 +161,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   is on in the export.
 
 ## Layout
-- `scenes/` boot, menu, race. `boot.gd` loads an OTA pack, then creates the Game/Sfx/Ota nodes.
+- `scenes/` boot, menu, race. `boot.gd` loads an OTA pack, then creates the Game/Sfx/Ota nodes (Game adds Music).
 - `scripts/` game code. `data/cars.json` (rated roster), `data/tracks/*.json` (circuits).
 - `assets/` cars (glTF, wheels named Wheel_FL/FR/RL/RR, car faces -Z), thumbs, props, sfx, fonts.
 - `tools/` pipeline: `gen_tracks.py`, `gen_cars.py`, `rate_cars.gd`, `thumbs.gd`, physics tests.
