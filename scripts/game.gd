@@ -1682,6 +1682,20 @@ func start_daily(d: Dictionary) -> void:
 	var car := current()
 	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
 	var field := []
+	if d.type == "drift":
+		pending = {"mode": "drift", "event": "", "daily": d.id, "track": d.track, "laps": 99, "car": car, "field": [],
+			"grid": "mid", "reward": d.reward, "cls": cls(car).id, "goal": 0, "round": 0, "secs": d.secs, "targets": d.targets,
+			"weather": d.weather, "time": d.time, "tyres": false}
+		_set_variant()
+		_go_race()
+		return
+	if d.type == "drag":
+		pending = {"mode": "drag", "event": "", "daily": d.id, "track": "dragway", "laps": 1, "car": car,
+			"field": [drag_rival(d, car)], "grid": "mid", "reward": d.reward, "cls": cls(car).id, "goal": 0, "round": 0,
+			"dist": d.dist, "weather": "dry", "time": d.time, "tyres": false}
+		_set_variant()
+		_go_race()
+		return
 	if d.type != "tt":
 		field = opponents(car, d.field, diff.skill, hash(d.id))
 	pending = {"mode": d.type, "event": "", "daily": d.id, "track": d.track, "laps": d.laps, "car": car, "field": field,
@@ -1830,13 +1844,23 @@ func finish_race(r: Dictionary) -> Dictionary:
 			earned = int(p.reward * [0.0, 0.35, 0.6, 1.0][medal] * mult)
 			success = medal >= (2 if p.has("daily") else 1)
 		"drift":
-			var dr := drift_result(p, r, mult, notes)
-			earned = int(dr.earned)
-			success = bool(dr.success)
+			if p.has("daily"):
+				# a daily run keeps the campaign's medals and ghosts out of it (update 43)
+				var dm := int(r.get("medal", 0))
+				earned = int(p.reward * DRIFT_PAY[clampi(dm, 0, 3)] * 0.25 * mult)
+				success = dm >= 2
+			else:
+				var dr := drift_result(p, r, mult, notes)
+				earned = int(dr.earned)
+				success = bool(dr.success)
 		"drag":
-			var gr := drag_result(p, r, mult, notes)
-			earned = int(gr.earned)
-			success = bool(gr.success)
+			if p.has("daily"):
+				success = bool(r.get("drag_won", false))
+				earned = int(p.reward * 0.2 * mult) if success else 0
+			else:
+				var gr := drag_result(p, r, mult, notes)
+				earned = int(gr.earned)
+				success = bool(gr.success)
 	# what this race paid, line by line, for the results card to count up (build 39)
 	var lines := []
 	if earned > 0:
@@ -2192,7 +2216,30 @@ func dailies() -> Array:
 			d.weather = "dry"
 		d.time = Variants.TIMES[rng.randi() % Variants.TIMES.size()]
 		d.variant = Variants.make(d.track, d.time, d.weather)
-
+	# polish pass (update 43): a fourth challenge that takes turns, a drift run one day and a drag
+	# race the next, from the campaign tier that matches your car's class
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = hash(date + "_side")
+	var ti := clampi(Perf.class_index(c), 0, DRIFT_TIERS.size() - 1)
+	var day_n := int(Time.get_unix_time_from_system() / 86400.0 - 7.0 / 24.0)   # Arizona days
+	if day_n % 2 == 0:
+		var tier: Dictionary = DRIFT_TIERS[ti]
+		var row: Array = tier.events[rng2.randi() % tier.events.size()]
+		var did := "drift_%s_%d" % [tier.cls, tier.events.find(row) + 1]
+		var tg := drift_targets(did, tier.cls, int(row[3]))
+		if c == "R":
+			tg = tg.map(func(x): return int(snappedf(float(x) * 1.12, 50.0)))
+		out.append({"id": date + "_drift", "type": "drift", "name": "Daily Drift", "track": row[0], "laps": 99, "field": 0,
+			"reward": int(pay * 1.4), "secs": int(row[3]), "targets": tg, "time": row[1], "weather": row[2],
+			"desc": "Score silver or better in a %d-second drift run." % int(row[3]), "done": (date + "_drift") in save.daily.done})
+	else:
+		var tier: Dictionary = DRAG_TIERS[ti]
+		var row: Array = tier.events[1 + rng2.randi() % 2]
+		out.append({"id": date + "_drag", "type": "drag", "name": "Daily Drag", "track": "dragway", "laps": 1, "field": 1, "cls": c,
+			"reward": int(pay * 1.4), "dist": float(row[0]), "spot": float(row[3]), "sharp": float(row[4]), "tier": ti, "boss": false,
+			"time": row[1], "weather": "dry", "desc": "Beat a rival over a quarter mile.", "done": (date + "_drag") in save.daily.done})
+	var last: Dictionary = out[out.size() - 1]
+	last.variant = Variants.make(last.track, last.time, last.weather)
 	return out
 
 

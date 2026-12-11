@@ -280,7 +280,7 @@ func _build() -> void:
 		ghost = Ghost.new()
 		add_child(ghost)
 		ghost.setup(cfg.variant, game.cls(cfg.car).id)
-	elif cfg.mode == "drift":
+	elif cfg.mode == "drift" and not cfg.has("daily"):
 		ghost = Ghost.new()
 		add_child(ghost)
 		ghost.setup_key(str(cfg.get("drift", "drift_test")))

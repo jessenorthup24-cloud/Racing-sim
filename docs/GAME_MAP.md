@@ -96,8 +96,10 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Daily Sprint (win a 2-lap race), Daily Hot Lap (silver or better), Daily Comeback (start last of ten, finish on the podium).
 - Pay scales with your car's class. Countdown to the next set.
 
+- Since update 43, a fourth challenge takes turns: a Daily Drift run one day, a Daily Drag race the next.
+
 **Rough edges and gaps.**
-- Always the same three types. No daily drift or drag run.
+- None major.
 
 ## 8. Drift campaign
 

@@ -3,6 +3,7 @@ extends SceneTree
 ## so runs done before the update count too, and each pays once.
 
 const GameS = preload("res://scripts/game.gd")
+const Variants = preload("res://scripts/variants.gd")
 const FILES := ["user://save.json", "user://save.bak.json", "user://save.tmp.json"]
 var stash := {}
 var fails := 0
@@ -64,6 +65,29 @@ func _run() -> void:
 	g.start_event(g.event("D_sprint"))
 	out = _finish(g, 1)
 	check("tier banner only once", not out.has("tier_done"))
+	# the fourth daily: a drift run or a drag race, kept out of the campaigns (update 43)
+	var ds: Array = g.dailies()
+	check("four dailies", ds.size() == 4, ds.size())
+	var side: Dictionary = ds[3]
+	check("fourth is drift or drag", side.type in ["drift", "drag"] and Variants.valid(side.variant), [side.type, side.variant])
+	var drift_d := {"id": "t_drift", "type": "drift", "track": "lakeside", "secs": 75, "targets": [1000, 2000, 3000], "reward": 5000, "time": "day", "weather": "dry"}
+	var drag_d := {"id": "t_drag", "type": "drag", "track": "dragway", "dist": 402.34, "spot": 0.5, "sharp": 0.6, "tier": 0, "boss": false, "cls": "D", "reward": 5000, "time": "dusk", "weather": "dry"}
+	var drift_before: Dictionary = g.save.drift.duplicate(true)
+	var drag_before: Dictionary = g.save.drag.duplicate(true)
+	g.start_daily(drift_d)
+	check("daily drift starts a drift run", g.pending.mode == "drift" and g.pending.daily == "t_drift" and int(g.pending.secs) == 75 and not g.pending.has("drift"))
+	var m1: int = g.money()
+	out = g.finish_race({"position": 0, "best_lap": 0.0, "damage": {}, "contacts": 0, "medal": 1, "order": [], "distance": 900.0, "drift_score": 1200})
+	check("bronze is not enough", not out.success and not "t_drift" in g.save.daily.done)
+	g.start_daily(drift_d)
+	out = g.finish_race({"position": 0, "best_lap": 0.0, "damage": {}, "contacts": 0, "medal": 2, "order": [], "distance": 900.0, "drift_score": 2200})
+	check("silver completes it and pays", out.success and "t_drift" in g.save.daily.done and g.money() > m1)
+	check("drift campaign untouched", g.save.drift == drift_before)
+	g.start_daily(drag_d)
+	check("daily drag starts a drag run with a rival", g.pending.mode == "drag" and g.pending.field.size() == 1 and float(g.pending.dist) > 400.0)
+	out = g.finish_race({"position": 1, "best_lap": 0.0, "damage": {}, "contacts": 0, "medal": 0, "order": [], "distance": 402.0, "drag_won": true, "drag_et": 14.2})
+	check("a drag win completes it", out.success and "t_drag" in g.save.daily.done)
+	check("drag campaign untouched", g.save.drag == drag_before)
 	print("GOALS TESTS ", "OK" if fails == 0 else "%d FAILED" % fails)
 	g.queue_free()
 	for p in FILES:
