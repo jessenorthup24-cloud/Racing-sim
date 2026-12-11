@@ -1688,18 +1688,11 @@ func _series_modal(e: Dictionary) -> void:
 	var others: Array = mine.filter(func(id): return id != cur)
 	if not others.is_empty():
 		v.add_child(UI.caps("Your cars that fit", 12))
-		var strip := ScrollContainer.new()
-		strip.custom_minimum_size = Vector2(0, 92)
-		strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		var sh := UI.hbox(8)
-		strip.add_child(sh)
-		for oid in others:
-			sh.add_child(_thumb_button(oid, false, func():
-				game.set_current(oid)
-				show_car(oid)
-				_close_modal()
-				_series_modal(e)))
-		v.add_child(strip)
+		v.add_child(_fit_strip(others, func(oid: String):
+			game.set_current(oid)
+			show_car(oid)
+			_close_modal()
+			_series_modal(e)))
 	# cars of this type that its class would take stock, but upgrades have moved out of it
 	# (build 35, Jesse: the dealer showed his car as owned but the round didn't offer it)
 	var near: Array = game.series_cars_near(e)
@@ -1710,16 +1703,12 @@ func _series_modal(e: Dictionary) -> void:
 		var nl := UI.label("Your %s is a %s, but its upgrades put it at %s %d, %s this class. Take parts off in the Garage to bring it to PI %d or less." % [nn, bn.to_lower(), game.cls(nid).id, game.pi(nid), why, int(c.max)] if why == "over" else "Your %s is a %s at %s %d, under this class. Upgrade it in the Garage to at least PI %d." % [nn, bn.to_lower(), game.cls(nid).id, game.pi(nid), int(c.min)], 14, UI.GOLD)
 		nl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		v.add_child(nl)
-		var gh := UI.hbox(8)
-		for oid in near.slice(0, 3):
-			var gid: String = oid
-			gh.add_child(_thumb_button(gid, false, func():
-				game.set_current(gid)
-				show_car(gid)
-				_close_modal()
-				garage_tab = "upgrades"
-				_go("garage")))
-		v.add_child(gh)
+		v.add_child(_fit_strip(near, func(gid: String):
+			game.set_current(gid)
+			show_car(gid)
+			_close_modal()
+			garage_tab = "upgrades"
+			_go("garage")))
 	var dmg: float = game.damage_level(cur)
 	if ok and dmg > 0.3:
 		v.add_child(UI.label("Your car is %d%% damaged. Repair it in the garage for full performance." % int(dmg * 100), 15, UI.BAD))
@@ -1872,18 +1861,11 @@ func _drift_modal(e: Dictionary) -> void:
 	var others: Array = mine.filter(func(id): return id != cur)
 	if not others.is_empty():
 		v.add_child(UI.caps("Your cars that fit", 12))
-		var strip := ScrollContainer.new()
-		strip.custom_minimum_size = Vector2(0, 92)
-		strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		var sh := UI.hbox(8)
-		strip.add_child(sh)
-		for oid in others:
-			sh.add_child(_thumb_button(oid, false, func():
-				game.set_current(oid)
-				show_car(oid)
-				_close_modal()
-				_drift_modal(e)))
-		v.add_child(strip)
+		v.add_child(_fit_strip(others, func(oid: String):
+			game.set_current(oid)
+			show_car(oid)
+			_close_modal()
+			_drift_modal(e)))
 	var tip := UI.label("Tip: the Drift preset in Garage, Tuning makes long slides easier to hold.", 14, UI.MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(tip)
@@ -2045,18 +2027,11 @@ func _drag_modal(e: Dictionary) -> void:
 	var others: Array = mine.filter(func(id): return id != cur)
 	if not others.is_empty():
 		v.add_child(UI.caps("Your cars that fit", 12))
-		var strip := ScrollContainer.new()
-		strip.custom_minimum_size = Vector2(0, 92)
-		strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		var sh := UI.hbox(8)
-		strip.add_child(sh)
-		for oid in others:
-			sh.add_child(_thumb_button(oid, false, func():
-				game.set_current(oid)
-				show_car(oid)
-				_close_modal()
-				_drag_modal(e)))
-		v.add_child(strip)
+		v.add_child(_fit_strip(others, func(oid: String):
+			game.set_current(oid)
+			show_car(oid)
+			_close_modal()
+			_drag_modal(e)))
 	var tip := UI.label("On the strip, power and weight count for more than grip: engine and weight upgrades in the Garage do the most here, within the class limit.", 14, UI.MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(tip)
@@ -2191,16 +2166,12 @@ func _event_modal(e: Dictionary) -> void:
 		v.add_child(lb)
 		if not fits.is_empty():
 			v.add_child(UI.label("Switch to one of yours that fits:", 14, UI.MUTED))
-			var strip := UI.hbox(8)
-			for fid in fits.slice(0, 4):
-				var id: String = fid
-				var fb := UI.button("%s  %s %d" % [game.base(id).name.trim_prefix(game.base(id).make + " "), game.cls(id).id, game.pi(id)], func():
-					game.set_current(id)
-					_close_modal()
-					_go("career")
-					_event_modal(e), false, 0, 44)
-				strip.add_child(fb)
-			v.add_child(strip)
+			v.add_child(_fit_strip(fits, func(id: String):
+				game.set_current(id)
+				show_car(id)
+				_close_modal()
+				_go("career")
+				_event_modal(e)))
 	elif dmg > 0.3:
 		v.add_child(UI.label("Your car is %d%% damaged. Repair it in the garage for full performance." % int(dmg * 100), 15, UI.BAD))
 	var bh := UI.hbox(10)
@@ -2246,7 +2217,36 @@ func _pop_in(p: Control) -> void:
 	p.scale = Vector2.ONE * 0.96
 	UI.fade_in(p, 0.22)
 	var tw := p.create_tween()
+	p.set_meta("pop", tw)
 	tw.tween_property(p, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(UI.EASE)
+	_keep_on_screen(p)
+
+
+## A tall dialog (car picture cards, update 55) moves up to stay on screen: its top sits where it
+## always did unless the bottom would go past the edge. Rechecked whenever its size settles.
+func _keep_on_screen(p: Control) -> void:
+	var base_y: float = p.position.y
+	var busy := {"on": false}
+	var fix := func():
+		if not is_instance_valid(p) or busy.on:
+			return
+		busy.on = true
+		# wrapped text measures tall before it has a width; once settled, shrink to the content
+		var h: float = p.get_combined_minimum_size().y
+		if p.size.y > h + 0.5:
+			p.size = Vector2(p.size.x, h)
+		var par := p.get_parent_control()
+		var vh: float = par.size.y if par else get_viewport().get_visible_rect().size.y
+		var y := base_y   # position is in the parent's coordinates (top of the dialog)
+		if y + h > vh - 14.0:
+			y = maxf(vh - 14.0 - h, 10.0)
+		p.position.y = y
+		p.pivot_offset = p.size * 0.5
+		busy.on = false
+	p.resized.connect(func(): fix.call_deferred())
+	p.minimum_size_changed.connect(func(): fix.call_deferred())
+	fix.call()
+	get_tree().create_timer(0.25).timeout.connect(fix)
 
 
 func _close_modal() -> void:
@@ -2564,6 +2564,60 @@ func _thumb_button(id: String, selected: bool, cb: Callable) -> Control:
 		UI._click()
 		cb.call())
 	return b
+
+
+## One of your cars that fits an event, as a picture card to switch to with a tap (update 55,
+## Jesse: the career card offered the car as plain text). The car's picture, its name, and its
+## class and PI, all in one button.
+func _fit_card(id: String, cb: Callable) -> Control:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(196, 128)
+	b.clip_contents = true
+	UI.paint(b, false, Color(1, 1, 1, 0.07), 12, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.05), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
+	var tr := TextureRect.new()
+	tr.texture = _thumb(id)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# the thumbnails have air round the car: draw larger, above the name row
+	tr.offset_left = -16
+	tr.offset_right = 16
+	tr.offset_top = -18
+	tr.offset_bottom = -26
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(tr)
+	var badge := UI.class_badge(game.cls(id), game.pi(id), 13)
+	badge.position = Vector2(8, 6)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(badge)
+	var bs: Dictionary = game.base(id)
+	var nl := UI.label(str(bs.name).trim_prefix(str(bs.get("make", "")) + " "), 14, UI.TEXT, UI.body(600))
+	nl.clip_text = true
+	nl.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	nl.offset_left = 10
+	nl.offset_right = -10
+	nl.offset_top = -28
+	nl.offset_bottom = -6
+	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(nl)
+	b.tooltip_text = "Drive the " + str(bs.name)
+	b.pressed.connect(func():
+		UI._click()
+		cb.call())
+	return b
+
+
+## A row of fit cards that scrolls sideways when there are more than fit the panel.
+func _fit_strip(ids: Array, cb: Callable) -> Control:
+	var strip := ScrollContainer.new()
+	strip.custom_minimum_size = Vector2(0, 136)
+	strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var sh := UI.hbox(10)
+	strip.add_child(sh)
+	for fid in ids:
+		var id: String = fid
+		sh.add_child(_fit_card(id, func(): cb.call(id)))
+	return strip
 
 
 func _thumb(id: String) -> Texture2D:

@@ -176,6 +176,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Your cars as picture cards** (build 55): wherever an event suggests one of your cars that fits (career events and championships, Series rounds, drift and drag runs), each shows as a picture card with its name, class and PI; tap to switch. Tall dialogs now move up to stay on screen.
 - **Tilt calibration** (build 54): Settings, Calibrate tilt (shown with Tilt steering, also in the pause menu): set straight, turn to where you want full lock, then try it on a live wheel and bar. Sets Tilt sensitivity and, if the phone reports the other way round, Invert tilt.
 - **Save photo** (build 53): photo mode in the replay has a Save photo button (gamepad A) that saves the shot, without the button or hint, to Pictures/Apex GT so the phone gallery finds it. If the phone refuses, it says so.
 - **Championship title moment** (build 52): the last round of a championship opens a season card before the results: a trophy in gold, silver or bronze, CHAMPION / RUNNER-UP / THIRD OVERALL, points, wins and the margin, your finish in every round, the season bonus and your title count, with gold confetti for a title.
