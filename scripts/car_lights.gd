@@ -9,6 +9,7 @@ const REV := 2
 
 var mats: Array = [null, null, null]
 var has_lamp := [false, false, false]
+var tail_pts := []  # centres of the left and right tail lamps, in this node's space (light trails)
 var night := false
 var _brake := -1.0
 var _rev := -1.0
@@ -34,6 +35,16 @@ static func make(id: String):
 		v.resize(nv)
 		for i in nv:
 			v[i] = Vector3(fl[i * 3], fl[i * 3 + 1], fl[i * 3 + 2])
+		if k == TAIL:
+			var sums := [Vector3.ZERO, Vector3.ZERO]
+			var cnt := [0, 0]
+			for p in v:
+				var sd := 0 if p.x < 0.0 else 1
+				sums[sd] += p
+				cnt[sd] += 1
+			for sd in 2:
+				if cnt[sd] > 0:
+					node.tail_pts.append(sums[sd] / cnt[sd])
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = v
@@ -69,6 +80,10 @@ func set_night(on: bool) -> void:
 
 
 ## brake: 0..1 pedal, reversing: whether the car is going backwards in reverse gear.
+func brake_level() -> float:
+	return maxf(_brake, 0.0)
+
+
 func update(brake: float, reversing: bool) -> void:
 	var b := clampf(brake, 0.0, 1.0)
 	if mats[TAIL] and absf(b - _brake) > 0.02:

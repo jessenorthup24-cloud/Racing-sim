@@ -26,6 +26,8 @@ var _spin := 0.0
 var dealer_cls := "D"
 var career_cls := "D"
 var garage_tab := "upgrades"
+var _refresh := false
+var _page_sc: ScrollContainer
 var dealer_sel := ""
 var q_track := "riviera"
 var q_var := "riviera"   # the chosen track variant on q_track
@@ -666,16 +668,25 @@ func _move_marker(p: String) -> void:
 ## Page entrance: glide in from a little to the right. The very first page waits for the
 ## opening sequence.
 func _enter(c: Control) -> void:
+	# a refresh of the page already on screen (a garage tab, a sticker, an upgrade) swaps the
+	# contents in place: no slide, and the list stays scrolled where it was
+	if _refresh:
+		return
 	UI.slide_in(c, Vector2(22, 0), 0.34, 0.25 if _first_page else 0.0)
 	_first_page = false
 
 
 func _clear() -> void:
 	for c in content.get_children():
+		content.remove_child(c)
 		c.queue_free()
 
 
 func _go(p: String) -> void:
+	_refresh = p == page and content.get_child_count() > 0
+	var keep := 0
+	if _refresh and is_instance_valid(_page_sc):
+		keep = _page_sc.scroll_vertical
 	page = p
 	for k in nav_buttons:
 		var b: Button = nav_buttons[k]
@@ -698,6 +709,16 @@ func _go(p: String) -> void:
 			_page_daily()
 		"settings":
 			_page_settings()
+	if _refresh and keep > 0 and is_instance_valid(_page_sc):
+		_keep_scroll(_page_sc, keep)
+	_refresh = false
+
+
+func _keep_scroll(sc: ScrollContainer, y: int) -> void:
+	# the new list has its size only after layout
+	await get_tree().process_frame
+	if is_instance_valid(sc):
+		sc.scroll_vertical = y
 
 
 func _page_panel(w := 520.0) -> VBoxContainer:
@@ -711,6 +732,7 @@ func _page_panel(w := 520.0) -> VBoxContainer:
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	p.add_child(sc)
+	_page_sc = sc
 	var v := UI.vbox(14)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
@@ -1270,7 +1292,7 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 			var cost := Perf.upgrade_cost(price, cat, lv + 1)
 			var up: Dictionary = game.entry(id).get("upgrades", {}).duplicate()
 			up[cat] = lv + 1
-			var new_pi := Perf.pi(Perf.build(game.base(id), up, game.entry(id).get("tune", {})))
+			var new_pi: int = game.pi_with(id, up)
 			var nc := Perf.pi_class(new_pi)
 			var info := UI.vbox(0)
 			info.add_child(UI.label(u.levels[lv + 1], 14, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_RIGHT))
@@ -1544,7 +1566,9 @@ func _decal_editor(v: VBoxContainer, id: String, arr: Array) -> void:
 			show.call(x)
 			arr[decal_sel][key] = x
 			game.set_decals(id, arr)
-			_restick(id))
+			# move the sticker in place while the finger drags; rebuild only if that cannot be done
+			if show_inst == null or not is_instance_valid(show_inst) or show_id != id or not CarDecals.move(show_inst, game.decals(id), decal_sel):
+				_restick(id))
 		box.add_child(s)
 		v.add_child(box)
 	var bh := UI.hbox(10)

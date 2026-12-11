@@ -103,16 +103,50 @@ static func apply(model: Node3D, decals: Array) -> void:
 	root.name = "Decals"
 	model.add_child(root)
 	root.position.y = lift
-	for e in decals:
+	root.set_meta("box", box)
+	for i in decals.size():
+		var e: Dictionary = decals[i]
 		var tex := texture(str(e.t))
 		if tex == null:
 			continue
 		var sides: Array = ["left", "right"] if e.side == "both" else [e.side]
 		for side in sides:
-			root.add_child(_decal(box, e, side, tex))
+			var d := _decal(box, e, side, tex)
+			d.set_meta("ei", i)
+			d.set_meta("side", side)
+			root.add_child(d)
+
+
+## Move, resize or turn one sticker that is already on the car (a slider in the garage), without
+## rebuilding the rest. Returns false when the car has to be stuck again from scratch.
+static func move(model: Node3D, decals: Array, i: int) -> bool:
+	var root := model.get_node_or_null("Decals") if model else null
+	if root == null or not root.has_meta("box") or i < 0 or i >= decals.size():
+		return false
+	var e: Dictionary = decals[i]
+	var found := 0
+	for d in root.get_children():
+		if d is Decal and int(d.get_meta("ei", -1)) == i:
+			if str(d.get_meta("side")) != e.side and e.side != "both":
+				return false
+			_place(d, root.get_meta("box"), e, str(d.get_meta("side")))
+			found += 1
+	return found == (2 if e.side == "both" else 1)
 
 
 static func _decal(box: AABB, e: Dictionary, side: String, tex: Texture2D) -> Decal:
+	var d := Decal.new()
+	d.texture_albedo = tex
+	d.cull_mask = LAYER
+	d.normal_fade = 0.35
+	d.upper_fade = 0.0
+	d.lower_fade = 0.0
+	d.albedo_mix = 1.0
+	_place(d, box, e, side)
+	return d
+
+
+static func _place(d: Decal, box: AABB, e: Dictionary, side: String) -> void:
 	var c := box.get_center()
 	var hs := box.size * 0.5
 	var w: float = e.s
@@ -154,16 +188,8 @@ static func _decal(box: AABB, e: Dictionary, side: String, tex: Texture2D) -> De
 	var b := Basis(xr, n, zd)
 	# the mirror pair keeps the same tilt as seen from each side
 	b = Basis(n, deg_to_rad(-float(e.r))) * b
-	var d := Decal.new()
-	d.texture_albedo = tex
 	d.size = Vector3(w, depth, h)
 	d.transform = Transform3D(b, pos)
-	d.cull_mask = LAYER
-	d.normal_fade = 0.35
-	d.upper_fade = 0.0
-	d.lower_fade = 0.0
-	d.albedo_mix = 1.0
-	return d
 
 
 ## Bounds of the body (wheels left out) in the model's own space.

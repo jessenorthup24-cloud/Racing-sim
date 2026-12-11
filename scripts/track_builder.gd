@@ -3,6 +3,7 @@ extends Node3D
 ## catch fencing, city blocks, trees, lamps, grandstands, start gantry, water, sky and lighting.
 
 const Shaders = preload("res://scripts/shaders.gd")
+const Toon = preload("res://scripts/toon.gd")
 
 const THEMES := {
 	"riviera": {
@@ -148,7 +149,8 @@ func build(t, q: int = 2, at_time := "") -> void:
 # ------------------------------------------------------------------ materials & environment
 func _shader_mat(code: String, params: Dictionary = {}) -> ShaderMaterial:
 	var sh := Shader.new()
-	sh.code = code
+	# the toon look: cel-shaded light on the world too; the road keeps a soft sheen
+	sh.code = Toon.code(code, code != Shaders.ROAD)
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	for k in params:
@@ -184,6 +186,8 @@ func _materials() -> void:
 	white.albedo_color = Color(0.92, 0.92, 0.9)
 	white.roughness = 0.7
 	mats.white = white
+	for m in [dark, retain, white]:
+		Toon.std(m, false)
 	var check := _shader_mat("""shader_type spatial;
 void fragment(){ vec2 g = floor(UV * vec2(40.0, 2.0)); float c = mod(g.x + g.y, 2.0); ALBEDO = vec3(mix(0.05, 0.92, c)); ROUGHNESS = 0.7; }""")
 	mats.check = check
@@ -287,6 +291,11 @@ func set_wet() -> void:
 	mats.runoff.set_shader_parameter("wet", 0.8)
 	if mats.has("curb"):
 		mats.curb.set_shader_parameter("wet", 1.0)
+	if night or dusk:
+		# the wet road reflects the street lamps and the city glow
+		var sheen := Color(0.95, 0.8, 0.62).lerp(Color(theme.glow), 0.3) * (0.7 if night else 0.35)
+		mats.road.set_shader_parameter("sheen_col", sheen)
+		mats.runoff.set_shader_parameter("sheen_col", sheen * 0.6)
 	var grey := Color(0.46, 0.5, 0.55) if not night else Color(0.06, 0.07, 0.09)
 	sky_mat.set_shader_parameter("top", Color(theme.sky_top).lerp(grey * 0.8, 0.8))
 	sky_mat.set_shader_parameter("horizon", Color(theme.sky_hor).lerp(grey * 1.15, 0.8))
@@ -624,10 +633,24 @@ func _prop(name: String) -> Dictionary:
 	var info := {}
 	if mi:
 		var aabb := mi.get_aabb()
-		info = {"mesh": mi.mesh, "aabb": aabb, "base": Vector3(aabb.position.x + aabb.size.x * 0.5, aabb.position.y, aabb.position.z + aabb.size.z * 0.5), "xf": mi.transform}
+		info = {"mesh": _toon_mesh(mi.mesh), "aabb": aabb, "base": Vector3(aabb.position.x + aabb.size.x * 0.5, aabb.position.y, aabb.position.z + aabb.size.z * 0.5), "xf": mi.transform}
 	inst.free()
 	_props[name] = info
 	return info
+
+
+## A prop's mesh with cel-shaded materials (the original is shared with other scenes).
+func _toon_mesh(mesh: Mesh) -> Mesh:
+	if not Toon.on or not (mesh is ArrayMesh):
+		return mesh
+	var m := mesh.duplicate() as ArrayMesh
+	for i in m.get_surface_count():
+		var mat := m.surface_get_material(i)
+		if mat is BaseMaterial3D:
+			var t := (mat as BaseMaterial3D).duplicate() as BaseMaterial3D
+			Toon.std(t, false)
+			m.surface_set_material(i, t)
+	return m
 
 
 func _find_mesh(n: Node) -> MeshInstance3D:
@@ -1354,3 +1377,34 @@ func _yacht(p: Vector3, dir: Vector3, length: float) -> void:
 	glass.material_override = mats.dark
 	glass.transform = Transform3D(b, p + Vector3(0, 3.0, 0) - dir.normalized() * length * 0.05)
 	add_child(glass)
+
+
+## The toon look's colour grade and sky (build 14), set once the weather is known.
+func apply_look() -> void:
+	if not Toon.on:
+		return
+	var mood := "fog" if fog else ("night" if night else ("dusk" if dusk else ("rain" if wet else "day")))
+	Toon.grade(env, mood)
+	sky_mat.set_shader_parameter("toon", 1.0)
+	var cov: float = {"day": 0.75, "dusk": 0.7, "night": 0.45, "rain": 0.95, "fog": 0.0}[mood]
+	var lit := Color(1.0, 1.0, 1.0)
+	var dark := Color(0.68, 0.76, 0.9)
+	match mood:
+		"dusk":
+			lit = Color(1.0, 0.74, 0.52)
+			dark = Color(0.42, 0.34, 0.52)
+		"night":
+			lit = Color(0.16, 0.18, 0.27)
+			dark = Color(0.05, 0.06, 0.1)
+			if wet:
+				cov = 0.8
+		"rain":
+			lit = Color(0.62, 0.66, 0.72)
+			dark = Color(0.4, 0.43, 0.5)
+	if wet and mood == "dusk":
+		cov = 0.85
+		lit = lit.lerp(Color(0.55, 0.52, 0.55), 0.5)
+		dark = dark.lerp(Color(0.3, 0.3, 0.36), 0.5)
+	sky_mat.set_shader_parameter("clouds", cov)
+	sky_mat.set_shader_parameter("cloud_lit", lit)
+	sky_mat.set_shader_parameter("cloud_dark", dark)

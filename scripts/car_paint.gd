@@ -1,4 +1,5 @@
 extends RefCounted
+const Toon = preload("res://scripts/toon.gd")
 ## Turns the pack's matte atlas materials into glossy car paint: a lower roughness under a
 ## clear coat on the body (glass and trim come along, which reads as polished), satin rims,
 ## plain rubber on the tyres. Each surface gets its own copy so damage and lights stay per car.
@@ -40,6 +41,9 @@ static func apply(n: Node, lights: Array = []) -> Array:
 				sm.clearcoat_enabled = true
 				sm.clearcoat = COAT
 				sm.clearcoat_roughness = COAT_ROUGH
+			Toon.std(sm, not nm.contains("light"))
+			if not nm.contains("light") and not nm.contains("glass"):
+				Toon.add_outline(sm)
 			mi.set_surface_override_material(i, sm)
 	for c in n.get_children():
 		apply(c, lights)
@@ -116,6 +120,7 @@ void fragment(){
 
 static var _keys := {}
 static var _shader: Shader
+static var _shader_toon := false
 
 
 static func keys() -> Dictionary:
@@ -158,11 +163,13 @@ static func _repaint(n: Node, k: Dictionary, hex: String, fin: String) -> void:
 			var sm: StandardMaterial3D = cur as StandardMaterial3D if cur is StandardMaterial3D else orig as StandardMaterial3D
 			if sm == null:
 				continue
-			if _shader == null:
+			if _shader == null or _shader_toon != Toon.on:
 				_shader = Shader.new()
-				_shader.code = SHADER
+				_shader.code = Toon.code(SHADER)
+				_shader_toon = Toon.on
 			var m := ShaderMaterial.new()
 			m.shader = _shader
+			Toon.add_outline(m)
 			var key: Array = k.key
 			var key_c := Color(key[0], key[1], key[2])
 			m.set_shader_parameter("albedo_tex", sm.albedo_texture)

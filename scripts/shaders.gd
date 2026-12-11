@@ -7,6 +7,7 @@ render_mode cull_back;
 uniform vec3 base_col : source_color = vec3(0.17, 0.175, 0.18);
 uniform vec3 line_col : source_color = vec3(0.9, 0.9, 0.88);
 uniform float wet = 0.0;
+uniform vec3 sheen_col : source_color = vec3(0.0);
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
@@ -19,23 +20,44 @@ void fragment() {
 	float w = UV2.y;
 	float n1 = noise(wpos.xz * 0.25) * 0.5 + noise(wpos.xz * 1.7) * 0.3 + noise(wpos.xz * 11.0) * 0.2;
 	vec3 c = base_col * (0.82 + 0.34 * n1);
+	// asphalt grain (build 14): stone chips in the binder, light and dark, ~2 cm across.
+	// Faded out with distance so the far road does not shimmer.
+	vec2 gp = wpos.xz * 48.0;
+	float fw = length(fwidth(gp));
+	float near = 1.0 - smoothstep(0.35, 1.1, fw);
+	float g1 = hash(floor(gp));
+	float g2 = hash(floor(gp * 0.53 + 17.0));
+	float chip = smoothstep(0.86, 0.95, g1);
+	float pit = smoothstep(0.9, 0.98, g2);
+	c *= 1.0 + near * (chip * 0.32 - pit * 0.3 + (noise(gp * 0.5) - 0.5) * 0.18);
 	// patches of repaired tarmac
 	float patch = smoothstep(0.72, 0.74, noise(wpos.xz * 0.06 + 3.1));
 	c = mix(c, c * 0.78, patch * 0.6);
-	// rubbered-in racing line
+	// rubbered-in racing line: darker and polished smooth by the tyres
 	float d = abs(u - UV2.x) * w;
-	c *= mix(0.68, 1.0, smoothstep(0.5, 1.7, d));
+	float line = 1.0 - smoothstep(0.5, 1.7, d);
+	c *= mix(1.0, 0.68, line);
 	// white edge lines 0.2 m in from each edge
 	float e = min(u, 1.0 - u) * w;
 	float el = smoothstep(0.12, 0.16, e) * (1.0 - smoothstep(0.42, 0.46, e));
 	c = mix(c, line_col * (0.9 + 0.1 * n1), el);
 	// rain: darker tarmac, a glassy film and standing water in the dips
 	float puddle = smoothstep(0.58, 0.68, noise(wpos.xz * 0.11 + 7.3)) * smoothstep(0.3, 0.6, noise(wpos.xz * 0.5 + 1.7)) * wet;
-	c *= mix(1.0, 0.58, wet);
+	c *= mix(1.0, 0.55, wet);
 	c = mix(c, c * 0.7, puddle);
 	ALBEDO = c;
-	ROUGHNESS = mix(0.86 - 0.12 * n1, mix(0.2 + 0.1 * n1, 0.03, puddle), wet);
-	SPECULAR = mix(0.4, 0.62, wet);
+	// the sheen: the stone chips catch the light, the rubbered line has a dull polish
+	float dry_r = 0.8 - 0.1 * n1 - 0.22 * line - 0.35 * chip * near;
+	ROUGHNESS = mix(dry_r, mix(0.2 + 0.1 * n1, 0.05, puddle), wet);
+	SPECULAR = mix(0.5 + 0.2 * line, 0.7, wet);
+	// tiny bumps from the chips so headlights and lamps glint off the surface
+	vec3 bump = vec3((g1 - 0.5) * chip, (g2 - 0.5) * chip, 0.0) * near * (1.0 - wet * 0.7) * 0.8;
+	NORMAL_MAP = vec3(0.5 + bump.x * 0.5, 0.5 + bump.y * 0.5, 1.0);
+	NORMAL_MAP_DEPTH = 1.0 - puddle;
+	// after dark the wet film mirrors the lit city: a streaky glow that grows toward the horizon
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
+	float streak = smoothstep(0.3, 0.75, noise(vec2(wpos.x * 0.6, wpos.z * 0.6)));
+	EMISSION = sheen_col * fres * (wet * 0.3 * streak + puddle * 1.2);
 }
 """
 
@@ -247,11 +269,25 @@ uniform vec3 sun_col : source_color = vec3(1.0, 0.95, 0.85);
 uniform float sun_size = 0.02;
 uniform float stars = 0.0;
 uniform vec3 glow : source_color = vec3(0.0);
+// the toon sky (build 14): the gradient in soft-edged bands and flat two-tone clouds
+uniform float toon = 0.0;
+uniform float clouds = 0.0;
+uniform vec3 cloud_lit : source_color = vec3(1.0);
+uniform vec3 cloud_dark : source_color = vec3(0.7, 0.76, 0.88);
 float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fbm(vec2 p) { return n2(p) * 0.55 + n2(p * 2.1 + 5.2) * 0.3 + n2(p * 4.3 + 1.7) * 0.15; }
 void sky() {
 	vec3 d = EYEDIR;
 	float h = d.y;
-	vec3 c = mix(horizon, top, pow(clamp(h, 0.0, 1.0), 0.55));
+	float hh = pow(clamp(h, 0.0, 1.0), 0.55);
+	float bands = hh * 5.0;
+	hh = mix(hh, (floor(bands) + smoothstep(0.8, 1.0, fract(bands))) / 5.0, toon);
+	vec3 c = mix(horizon, top, hh);
 	c = mix(c, bottom, clamp(-h * 6.0, 0.0, 1.0));
 	c += glow * exp(-abs(h) * 14.0);
 	vec3 sd = LIGHT0_DIRECTION;
@@ -262,6 +298,17 @@ void sky() {
 		vec3 q = floor(d * 380.0);
 		float s = step(0.9975, hash(q));
 		c += vec3(s) * stars * smoothstep(0.0, 0.3, h);
+	}
+	if (clouds > 0.0 && h > 0.0) {
+		vec2 uv = d.xz / (h + 0.12) * 0.7;
+		float dn = fbm(uv);
+		float t = 1.0 - clouds * 0.5;
+		float m = smoothstep(t, t + 0.015, dn) * smoothstep(0.02, 0.14, h);
+		// the side facing the sun is lit, the rest in flat shade
+		vec2 toward = normalize(LIGHT0_DIRECTION.xz + vec2(0.0001));
+		float lit = 1.0 - smoothstep(t + 0.03, t + 0.045, fbm(uv + toward * 0.09));
+		vec3 cc = mix(cloud_dark, cloud_lit, lit);
+		c = mix(c, cc, m);
 	}
 	COLOR = c;
 }

@@ -6,6 +6,7 @@ const Perf = preload("res://scripts/perf.gd")
 const UI = preload("res://scripts/ui.gd")
 const Variants = preload("res://scripts/variants.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
+const Toon = preload("res://scripts/toon.gd")
 const SAVE_PATH := "user://save.json"
 const VERSION := "0.2.0"
 ## Layout revision of the circuits. Build 10 moved apart road sections that overlapped on these
@@ -99,7 +100,7 @@ func default_save() -> Dictionary:
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9,
 			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
-			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false,
+			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
 		},
 	}
 
@@ -523,6 +524,7 @@ func set_setting(key: String, value) -> void:
 
 
 func apply_settings() -> void:
+	Toon.on = bool(save.settings.get("toon", true))
 	Engine.max_fps = int(save.settings.fps)
 	var vp := get_viewport()
 	if vp:
@@ -573,6 +575,15 @@ func entry(id: String) -> Dictionary:
 func spec(id: String, with_damage := true) -> Dictionary:
 	var e := entry(id)
 	return Perf.build(base(id), e.get("upgrades", {}), e.get("tune", {}), e.get("damage", {}) if with_damage else {})
+
+
+## PI with a different set of parts (the garage's upgrade previews), cached like pi().
+func pi_with(id: String, up: Dictionary) -> int:
+	var e := entry(id)
+	var key := id + JSON.stringify(up) + JSON.stringify(e.get("tune", {}))
+	if not _pi_cache.has(key):
+		_pi_cache[key] = Perf.pi(Perf.build(base(id), up, e.get("tune", {})))
+	return _pi_cache[key]
 
 
 func pi(id: String) -> int:

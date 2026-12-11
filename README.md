@@ -58,6 +58,16 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
 - **Ride height** (build 13): a tuning slider, -50 to +50 mm. Moves the suspension mounts (and the
   body in the showroom); lower drops the centre of gravity and adds downforce on cars with aero,
   but leaves less travel; higher does the reverse.
+- **Toon look** (build 14, `toon.gd`, `style_fx.gd`; Settings > Toon look, on by default): cel
+  shading (toon diffuse and highlights) on cars and the world, an ink outline pass on car bodies,
+  a colour grade per time of day (3D lookup table: day, dusk, night, rain, fog) and a banded sky
+  with flat two-tone clouds. Also chunky shaded tyre smoke, bright sparks with a star flash on
+  hard hits, and taillight trails after dark (one mesh for the field, faded near the camera).
+  Off gives the build 13 look. Speed lines at the screen edges from about 140 km/h have their
+  own switch (Settings > Speed lines).
+- **Asphalt** (build 14, `Shaders.ROAD`): stone-chip grain with small bumps that catch the light,
+  faded with distance so it does not shimmer, a darker polished racing line, and in the wet a
+  glassy film and puddles; after dark the wet road also mirrors the lamp-lit city in streaks.
 - **Tyres and pit stops**: Endurance events (and races of 5+ laps) wear tyres (up to 18% grip
   lost); a pit stop at the line (pit lane limit, ~4 s stop, cars pass through each other) fits
   new ones. AI pick their own stop lap.
@@ -127,6 +137,8 @@ real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race 
 `tools/test_scroll.gd` swipes the dealer, quick race and career lists. `APEX_MENU_SHOTS=dealer,car:<id>`
 captures the showroom swap part way through. `python3 tools/career_sim.py` models a whole career (time and money per class).
 `tools/test_decals.gd` checks sticker data and that stickers land on the car models;
-`tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers.
+`tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers;
+`tools/shot_fx.gd` renders the toon smoke, sparks and impact flash. `APEX_SHOTS=start:end:step` in a
+test race (with a display and Vulkan) saves screenshots to /tmp/shots.
 `godot --headless --path . -s tools/test_save.gd` runs the save/load tests (round trip,
 interrupted writes, damaged and old files) and restores any existing save afterwards.

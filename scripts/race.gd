@@ -16,6 +16,8 @@ const RaceFx = preload("res://scripts/race_fx.gd")
 const Ghost = preload("res://scripts/ghost.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Variants = preload("res://scripts/variants.gd")
+const StyleFx = preload("res://scripts/style_fx.gd")
+const Toon = preload("res://scripts/toon.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
@@ -65,6 +67,8 @@ var _order: Array = []
 var ghost: Node3D
 var wet := false
 var rain: GPUParticles3D
+var speed_lines: ShaderMaterial
+var trails = null
 var _q := 1
 var _wlog: FileAccess
 var _wlog_on := OS.get_environment("APEX_WLOG") != ""
@@ -197,6 +201,7 @@ func _build() -> void:
 		builder.set_wet()
 	elif str(cfg.get("weather", "dry")) == "fog":
 		builder.set_fog()
+	builder.apply_look()
 	_make_street_lights(q)
 	if autopilot:
 		print("TIMING track data %d ms, build %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
@@ -234,6 +239,10 @@ func _build() -> void:
 		RaceFx.make_rain_audio(self)
 	hud = Hud.new()
 	add_child(hud)
+	speed_lines = StyleFx.make_speed_lines(self)
+	if Toon.on and (builder.night or builder.dusk):
+		trails = StyleFx.Trails.new()
+		add_child(trails)
 	hud.setup(self, player)
 	hud.pause_pressed.connect(_pause)
 	hud.camera_pressed.connect(_cycle_cam)
@@ -358,6 +367,9 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	if wet:
 		c.curb_grip = 0.72
 	RaceFx.add_car_fx(c, builder.night, wet, _q)
+	if Toon.on:
+		StyleFx.toon_smoke(c.get_meta("smoke"))
+		StyleFx.toon_sparks(c, c.get_meta("sparks"))
 	c.impact.connect(_count_hit)
 	return c
 
@@ -370,6 +382,8 @@ func _count_hit(c, strength: float, p, _o) -> void:
 		c.scrape_t = 0.18
 		c.scrape_point = p
 		c.scrape_v = c.speed_abs
+		if strength > 0.15:
+			StyleFx.flash(c, p)
 
 
 func _add_smoke(c) -> void:
@@ -1033,6 +1047,10 @@ func _process(delta: float) -> void:
 		RaceFx.update_car_fx(c)
 	if rain:
 		RaceFx.update_rain(rain, cam, cam.target if cam else player)
+	if speed_lines and player:
+		StyleFx.update_speed_lines(speed_lines, player.speed_abs, phase == "racing" and cam.target == player and bool(game.setting("speed_lines")))
+	if trails:
+		trails.step(cars, cam, delta)
 	# smoke, skids, nearest engines
 	for c in cars:
 		var sm: GPUParticles3D = c.get_meta("smoke")

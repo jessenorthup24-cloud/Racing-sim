@@ -35,11 +35,17 @@ static func font(name: String) -> FontFile:
 	return f
 
 
+static var _display := {}
+
+
+## One shared font per weight, so a page rebuilt many times reuses it rather than making more.
 static func display(weight := 700) -> FontVariation:
-	var fv := FontVariation.new()
-	fv.base_font = font("barlow-condensed-latin-%d-normal" % weight)
-	fv.spacing_glyph = 1
-	return fv
+	if not _display.has(weight):
+		var fv := FontVariation.new()
+		fv.base_font = font("barlow-condensed-latin-%d-normal" % weight)
+		fv.spacing_glyph = 1
+		_display[weight] = fv
+	return _display[weight]
 
 
 static func body(weight := 500) -> FontFile:
