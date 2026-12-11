@@ -2257,6 +2257,18 @@ func _pause_menu() -> void:
 			_resume()))
 	var line := "Assists: %s%s%s" % ["ABS " if player.abs_on else "", "TC " if player.tc_on else "", "Steer" if player.steer_assist else ""]
 	v.add_child(UI.label(line, 14, UI.MUTED))
+	# the song playing, and a way past it (polish pass, update 44)
+	if game.music and game.music.level() > 0.001 and game.music.title() != "":
+		var mh := UI.hbox(10)
+		var ml := UI.label("Music: " + game.music.title(), 14, UI.MUTED)
+		ml.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ml.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ml.clip_text = true
+		mh.add_child(ml)
+		mh.add_child(UI.button("Next song", func():
+			game.music.skip()
+			ml.text = "Music: " + game.music.title(), false, 130, 40))
+		v.add_child(mh)
 	if cfg.mode == "test":
 		_test_presets()
 	if cfg.mode == "champ" and phase in ["intro", "lights", "racing"]:

@@ -22,7 +22,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **Rough edges and gaps.**
 - No per-car "feel" note in the garage (which cars are tail-happy or planted is only learned by driving).
 - Tilt has no calibration screen beyond re-centering.
-- Manual gears have no shift cue on the needle dial (the green zone only shows at the start).
+- Manual gears now get an amber shift band on the dial (update 42).
 
 ## 2. AI drivers
 
@@ -50,7 +50,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - First completion bonus, plus racecraft bonuses (clean race, fastest lap, places gained).
 
 **Rough edges and gaps.**
-- No sense of a "season" or story between tiers; finishing a class doesn't celebrate moving up.
+- No sense of a "season" or story between tiers (finishing a class now shows a tier complete banner, update 42).
 - Career page lists events in a grid; it doesn't show at a glance how many are done per class.
 
 ## 4. Series
@@ -63,7 +63,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - A podium opens the next round. All six on the podium pays a bonus.
 
 **Rough edges and gaps.**
-- Finished series don't count toward any goal.
+- None major (finished Series count toward goals since update 41).
 
 ## 5. Quick race
 
@@ -111,7 +111,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Bronze, silver and gold targets. Best run comes back as a ghost.
 
 **Rough edges and gaps.**
-- Drift medals don't count toward any goal (the gold medal goals only count hot laps).
+- None major (drift medals count toward goals since update 41).
 
 ## 9. Drag campaign
 
@@ -123,7 +123,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Rival PI shown on every card so you can see how close your car is.
 
 **Rough edges and gaps.**
-- Drag wins don't count toward any goal.
+- None major (drag wins count toward goals since update 41).
 
 ## 10. Garage, tuning and customization
 
@@ -164,8 +164,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Results card counts each pay line up, then pours the total into your credits (update 39).
 
 **Rough edges and gaps.**
-- The header shows "Level N" with a thin bar but not how much XP is left to the next level.
-- No goals for drift, drag or series.
+- None major (XP to next level and drift, drag and Series goals added in update 41).
 
 ## 13. Classes and PI
 
@@ -199,7 +198,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Shown in results, standings, the profile page and on name tags over nearby rivals.
 
 **Rough edges and gaps.**
-- On the profile page the side menu still highlights the page you came from.
+- None major (side menu highlight fixed in update 41).
 
 ## 16. HUD and gauges
 
@@ -209,7 +208,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Position, lap, lap times, gap, minimap, single needle speedometer at the bottom, gear, event goal that turns green when met, next medal time on hot laps, name tags over rivals, YOU WIN! with confetti on a win, music toast, optional frame rate readout.
 
 **Rough edges and gaps.**
-- No shift cue for manual gears.
+- None major (manual-gear shift cue added in update 42).
 
 ## 17. Cameras
 
@@ -231,8 +230,10 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Engine sound per car type, tyre squeal, impacts, menu sounds, cash count-up and fireworks sounds.
 - Music shuffles: Night Shift, Riviera Rush, Boulevard, Neon Drift, Corniche, Harbour Lights. Ducks under race sounds. Volumes for effects, engine and music.
 
+- Since update 44, the pause menu shows the song playing with a Next song button.
+
 **Rough edges and gaps.**
-- No way to skip a song or pick favourites.
+- No way to pick favourites.
 
 ## 19. Visuals, tracks, variants and weather
 
@@ -280,14 +281,13 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Pause menu in race with settings.
 
 **Rough edges and gaps.**
-- The Goals page is headed "Daily challenges" though the menu calls it Goals.
-- Home's stats line is small and hard to read.
+- None major (Goals heading and Home stats fixed in update 41).
 
 ---
 
 ## Polish plan
 
-Shipped as small updates, area by area, with the frame rate checked each time.
+Shipped as small updates, area by area: updates 41, 42, 43 and 44, all live.
 
 1. **Menus and goals:** fix the side menu highlight on the profile page, head the Goals page "Goals", show XP to the next level, larger Home stats, and new goals for drift medals, drag wins and finished series (counting what you've already done).
 2. **Race and results:** shift cue on the dial for manual gears, and a "class complete" moment in career.

@@ -117,6 +117,13 @@ func refresh() -> void:
 	p.volume_db = _target_db()
 
 
+## Move on to the next song now (update 43+: the Next song button in the pause menu).
+func skip() -> void:
+	if _mode == "" or level() <= 0.001:
+		return
+	_next()
+
+
 func _cur() -> AudioStreamPlayer:
 	return _a if _a.has_meta("cur") else (_b if _b.has_meta("cur") else null)
 
