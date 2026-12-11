@@ -105,6 +105,7 @@ var vis_steer := 0.0   # front wheel angle shown on the model (centre of the axl
 var mass_static := 1200.0
 var half_track := 0.8
 var wheelbase := 2.6
+var _rear_roll_trim := 1.0
 var misalign := 0.0
 var lights_mat: Array = []
 var lamps = null  # CarLights: headlights, tail and brake lights, reversing lights
@@ -219,6 +220,9 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 		else:
 			zr = w.pos.z
 	wheelbase = absf(zr - zf)
+	_rear_roll_trim = 1.0
+	if not spec.get("race", false):
+		_rear_roll_trim = 1.0 - 0.45 * clampf((float(spec.cog_height) - 0.55) / 0.15, 0.0, 1.0)
 	half_track = absf(wheels[0].pos.x)
 	# centre of mass from weight distribution and cog height
 	var wf: float = spec.weight_front
@@ -377,7 +381,11 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			_:
 				w.grip = 1.0
 	# springs, dampers, bump stops, anti-roll bars
-	var arb_k := [spec.arb_f, spec.arb_r]
+	# a tall road car with a stiff rear bar lifts its inside rear wheel in a long bend and then
+	# slowly turns around on the one rear tyre left; real makers soften the rear on cars this
+	# tall, so the rear bar counts for less the higher the weight sits (polish pass, build 27).
+	# Tuned bars still move the balance the same way, just from a safer start.
+	var arb_k := [spec.arb_f, spec.arb_r * _rear_roll_trim]
 	for axle in 2:
 		var wl: Wheel = wheels[axle * 2]
 		var wr: Wheel = wheels[axle * 2 + 1]
@@ -802,10 +810,14 @@ func _brakes() -> void:
 			var sy_w := absf(tan(w.alpha)) / ap
 			var lim := -kp * clampf(1.0 - 0.5 * sy_w, 0.45, 0.95)
 			if w.kappa < lim:
-				w.abs_cut = maxf(0.25, w.abs_cut - 0.25)
+				# down to almost nothing: on a tall or short car hard braking takes most of the
+				# weight off the rear wheels, and a floor of a quarter of the brake still locked them
+				# and turned the car sideways (polish pass, build 27)
+				w.abs_cut = maxf(0.04, w.abs_cut - clampf((lim - w.kappa) / kp * 1.2, 0.06, 0.3))
 				abs_active = true
 			else:
-				w.abs_cut = minf(1.0, w.abs_cut + 0.12)
+				# come back fast when the tyre is well under its peak, gently close to it
+				w.abs_cut = minf(1.0, w.abs_cut + (0.05 if w.kappa < lim * 0.75 else 0.14))
 			b *= w.abs_cut
 		else:
 			w.abs_cut = 1.0
@@ -904,10 +916,42 @@ func _update_controls(dt: float) -> void:
 		# counter-steer help when the rear steps out
 		var vel_local := global_transform.basis.inverse() * linear_velocity
 		var slip_ang := atan2(vel_local.x, maxf(-vel_local.z, 1.0))
-		# only when the rear is stepping out (slip against the steering), never to add lock
-		var oversteer := absf(in_steer) < 0.15 or signf(slip_ang) != signf(in_steer)
-		if oversteer and absf(slip_ang) > 0.08 and speed > 6.0:
-			target += clampf(slip_ang * 1.2, -0.6, 0.6) * (1.0 - absf(in_steer) * 0.5)
+		# only when the rear is really stepping out, never to add lock. A car cornering hard on
+		# grip runs a few degrees of body slip too, so in a bend it takes the rear tyres sliding
+		# more than the fronts, or a slide past 7.5 degrees, to call it oversteer (polish pass, build
+		# 27: the old test read a fast sweeper as a slide and pulsed the steering about once a
+		# second). Easing in over a few degrees keeps it from switching on and off.
+		var os_amt := 0.0
+		if speed > 6.0:
+			if absf(in_steer) < 0.15:
+				os_amt = clampf((absf(slip_ang) - 0.07) / 0.05, 0.0, 1.0)
+			elif signf(slip_ang) != signf(in_steer):
+				# average slip angles over wheels on the ground only: a lifted inside wheel keeps its
+				# last slip angle, which made a tall hatchback look planted while it was rotating
+				var a_f := 0.0
+				var a_r := 0.0
+				var n_f := 0
+				var n_r := 0
+				for w in wheels:
+					if not w.contact:
+						continue
+					if w.front:
+						a_f += absf(w.alpha)
+						n_f += 1
+					else:
+						a_r += absf(w.alpha)
+						n_r += 1
+				a_f /= maxf(n_f, 1)
+				a_r /= maxf(n_r, 1)
+				var rear_out := clampf((a_r - a_f - deg_to_rad(1.0)) / deg_to_rad(3.0), 0.0, 1.0)
+				var big := clampf((absf(slip_ang) - deg_to_rad(7.5)) / deg_to_rad(4.0), 0.0, 1.0)
+				# yaw rate well above what the steering asks for is the earliest sign of a slide
+				var yaw := (global_transform.basis.inverse() * angular_velocity).y
+				var want := absf(speed * tan(steer_angle) / maxf(wheelbase, 1.0))
+				var yaw_x := clampf((absf(yaw) - want * 1.15 - 0.05) / maxf(want * 0.3, 0.1), 0.0, 1.0)
+				os_amt = maxf(maxf(rear_out, yaw_x) * clampf((absf(slip_ang) - 0.06) / 0.04, 0.0, 1.0), big)
+		if os_amt > 0.0:
+			target += clampf(slip_ang * 1.2, -0.6, 0.6) * (1.0 - absf(in_steer) * 0.5) * os_amt
 	if drift > 0.05 and lock > 0.01:
 		# in a drift the front wheels point along the slide (opposite lock), with the input on top
 		var along := clampf(drift_beta * 0.85 / lock, -1.0, 1.0) + in_steer * 0.25

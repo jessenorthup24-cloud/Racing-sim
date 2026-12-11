@@ -21,6 +21,9 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   braking keeps the rear tyres loaded, and an always-on recovery aid that eases a spin once the
   car is clearly sideways. Each car keeps its own grip, power, weight and balance.
   `tools/test_handling.gd` drives brake-and-turn, lift-off and flick tests on a flat plane.
+  `tools/audit_handling.gd` measures every car type (or `CARS=id,id`) for 0-100, quarter mile,
+  braking, a full-lock circle, a half-lock step at 120 km/h, a flick, a slalom and wall hits;
+  `TESTS=` picks tests and `TRACE=1` prints per-wheel traces.
 - **Racing line** (`tools/min_curv.py`, build 12): minimum curvature inside the track edges, so
   every bend is taken wide on entry, tight at the apex and wide on exit. The drawn line, its
   braking colours and the AI all use it.
@@ -104,6 +107,14 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   opens with medals in three runs of the one before. The best run is kept as a ghost
   (`user://ghosts/<event>.ghost`, timed from the green light) that drives with you on later runs
   and in the replay. Scoring and readout: `scripts/drift_mode.gd`.
+- **Polish pass 1: handling** (build 27): the counter-steer help only steps in when the rear
+  tyres slide more than the fronts, the yaw rate runs well past what the steering asks for, or
+  the car is past 7.5 degrees sideways (it used to read a fast sweeper as a slide and pulse the
+  steering), and it ignores a wheel in the air. ABS can cut a locking wheel almost to nothing and
+  comes back fast below the tyre's peak, so tall and short cars no longer lock the rears and turn
+  sideways under hard braking. On tall road cars the rear anti-roll bar counts for less, so they
+  stop lifting the inside rear wheel and slowly spinning in long bends; tuned bars still move the
+  balance the same way.
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,
