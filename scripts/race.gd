@@ -1693,6 +1693,10 @@ func _show_results() -> void:
 			await get_tree().create_timer(3.5).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("/tmp/replay_photo.png")
+			await replay._save_photo()
+			await get_tree().create_timer(0.4).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/replay_saved.png")
 			replay.stop()
 			await get_tree().create_timer(0.6).timeout
 			await RenderingServer.frame_post_draw

@@ -220,7 +220,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Replay: TV cameras, speeds from quarter to 4x, switch cars, photo mode.
 
 **Rough edges and gaps.**
-- Photo mode hides the UI and asks you to take a phone screenshot; there's no in-game save button.
+- Since update 53, photo mode has a Save photo button that saves to Pictures, Apex GT (your gallery). Not yet confirmed on the phone.
 
 ## 18. Audio and music
 
@@ -304,3 +304,4 @@ Second round, one update each:
 10. **The rival on track** (update 50, live): M. Varga in career fields from class C.
 11. **High quality, lighter** (update 51, live): cheaper shadows and spectators, smarter frame watch order.
 12. **Championship title moment** (update 52, live): a season card with a trophy before the results.
+13. **Save photo** (update 53, live): photo mode saves to your gallery.

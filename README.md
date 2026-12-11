@@ -176,6 +176,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Save photo** (build 53): photo mode in the replay has a Save photo button (gamepad A) that saves the shot, without the button or hint, to Pictures/Apex GT so the phone gallery finds it. If the phone refuses, it says so.
 - **Championship title moment** (build 52): the last round of a championship opens a season card before the results: a trophy in gold, silver or bronze, CHAMPION / RUNNER-UP / THIRD OVERALL, points, wins and the margin, your finish in every round, the season bonus and your title count, with gold confetti for a title.
 - **High quality, lighter** (build 51): High uses a 2048 shadow map (was 4096) with a tighter near cascade, so shadows stay as sharp; full-detail spectators to 26 m and slightly wider spacing. When the frame rate falls short, the 3D size drops only to 85% before spectators, prop shadows and shadow reach are trimmed, then the size goes on down.
 - **The rival on track** (build 50): from the amateur class up, the story's rival M. Varga races in every career field as its quickest, most aggressive driver, and results say whether you finished ahead.

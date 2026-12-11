@@ -36,6 +36,8 @@ var _speed_b: Button
 var _cam_b: Button
 var _photo := false
 var _photo_hint: Label
+var _save_b: Button   # photo mode: saves the shot to the phone's Pictures (update 53)
+var last_photo := ""
 var _drag := false
 var _drag_d := 0.0
 var _back_cb: Callable
@@ -331,7 +333,7 @@ func _build_ui() -> void:
 	h.add_child(_cam_b)
 	h.add_child(UI.button("Photo", _photo_mode, false, 96, 48))
 	h.add_child(UI.button("Done", stop, false, 96, 48))
-	_photo_hint = UI.label("Photo mode: use your phone's screenshot. Drag to look around, tap to show the controls.", 16, UI.TEXT, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
+	_photo_hint = UI.label("Photo mode: drag to look around, Save photo keeps it, tap anywhere else for the controls.", 16, UI.TEXT, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
 	_photo_hint.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_photo_hint.position = Vector2(-400, 24)
 	_photo_hint.size = Vector2(800, 30)
@@ -339,6 +341,14 @@ func _build_ui() -> void:
 	_photo_hint.add_theme_constant_override("shadow_offset_y", 2)
 	_photo_hint.modulate.a = 0.0
 	_layer.add_child(_photo_hint)
+	_save_b = UI.button("Save photo", _save_photo, true, 190, 54)
+	_save_b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_save_b.offset_left = -214
+	_save_b.offset_top = -78
+	_save_b.offset_right = -24
+	_save_b.offset_bottom = -24
+	_save_b.visible = false
+	_layer.add_child(_save_b)
 	UI.fade_in(_ui, 0.25)
 	_refresh_ui()
 	if race.game.pad_mode:
@@ -366,10 +376,57 @@ func _photo_mode() -> void:
 	if cam_mode == 0:
 		_set_cam(2)
 	_ui.visible = false
+	_save_b.visible = true
+	_flash_hint("Photo mode: drag to look around, Save photo keeps it, tap anywhere else for the controls.")
+
+
+func _leave_photo() -> void:
+	_photo = false
+	_ui.visible = true
+	_save_b.visible = false
+
+
+func _flash_hint(text: String) -> void:
+	_photo_hint.text = text
 	_photo_hint.modulate.a = 1.0
 	var tw := _photo_hint.create_tween()
 	tw.tween_interval(2.4)
 	tw.tween_property(_photo_hint, "modulate:a", 0.0, 0.6)
+
+
+## Save the shot without the button or the hint in it: into Pictures/Apex GT, where the phone's
+## gallery finds it; if the phone won't allow that, say so (a screenshot still works).
+func _save_photo() -> void:
+	if not _photo:
+		return
+	_save_b.visible = false
+	var hint_a := _photo_hint.modulate.a
+	_photo_hint.modulate.a = 0.0
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	if not is_instance_valid(_save_b):
+		return   # replay closed while the shot was taken
+	var img := get_viewport().get_texture().get_image()
+	_save_b.visible = _photo
+	_photo_hint.modulate.a = hint_a
+	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
+	var name := "ApexGT_%s.png" % stamp
+	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	var ok := false
+	if dir != "" and OS.get_environment("APEX_PHOTO_LOCAL") == "":
+		dir = dir.path_join("Apex GT")
+		if DirAccess.make_dir_recursive_absolute(dir) in [OK, ERR_ALREADY_EXISTS]:
+			ok = img.save_png(dir.path_join(name)) == OK and FileAccess.file_exists(dir.path_join(name))
+	if ok:
+		last_photo = dir.path_join(name)
+		_flash_hint("Saved to your gallery, in Pictures, Apex GT")
+	else:
+		last_photo = ""
+		_flash_hint("Your phone didn't let the game save there. Your phone's screenshot still works.")
+	print("PHOTO SAVED ", last_photo)
+	var sfx := get_node_or_null("/root/Sfx")
+	if sfx and last_photo != "":
+		sfx.ui("racing", "checkpoint", -8.0)
 
 
 func _surface_input(ev: InputEvent) -> void:
@@ -391,8 +448,7 @@ func _surface_input(ev: InputEvent) -> void:
 			_drag_d = 0.0
 		else:
 			if not _drag and _photo:
-				_photo = false
-				_ui.visible = true
+				_leave_photo()
 			_drag = false
 			_drag_d = 0.0
 
@@ -406,8 +462,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 		match ev.button_index:
 			JOY_BUTTON_B:
 				if _photo:
-					_photo = false
-					_ui.visible = true
+					_leave_photo()
 				else:
 					stop()
 			JOY_BUTTON_LEFT_SHOULDER:
@@ -418,6 +473,9 @@ func _unhandled_input(ev: InputEvent) -> void:
 				_set_cam((cam_mode + 1) % 3)
 			JOY_BUTTON_X:
 				_photo_mode()
+			JOY_BUTTON_A:
+				if _photo:
+					_save_photo()
 		get_viewport().set_input_as_handled()
 	# right stick orbits
 	for j in Input.get_connected_joypads():
