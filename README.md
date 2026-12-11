@@ -176,6 +176,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **AI level per event** (build 45): each career, Series and quick race event remembers its own AI level (Easy to Pro), picked on the event card; pay follows it. A championship keeps the level it started on.
 - **Polish 4: next song** (build 44): the pause menu shows the song playing and a Next song button.
 - **Polish 3: daily drift and drag** (build 43): a fourth daily challenge that takes turns, a Daily Drift run (silver or
   better) one day and a Daily Drag race the next, from the campaign tier matching your car's class; it leaves the

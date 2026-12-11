@@ -157,7 +157,7 @@ func _run() -> void:
 	check("retired season is last", out.champ.get("final", 0) == e.field + 1 and int(g.save.stats.titles) == t0, out.champ)
 	# dailies
 	var dl: Array = g.dailies()
-	check("three dailies", dl.size() == 3)
+	check("four dailies", dl.size() == 4 and ["drift", "drag"].has(str(dl[3].type)))
 	m0 = g.money()
 	g.start_daily(dl[0])
 	out = _finish(1)

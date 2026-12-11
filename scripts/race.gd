@@ -461,7 +461,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		var ai := AI.new()
 		ai.name = driver
 		# the AI level setting also sets how hard they race: Easy drivers give way, Pro ones fight
-		var lvl := clampi(int(game.setting("difficulty")), 0, 3) if game else 1
+		var lvl := clampi(int(cfg.get("diff", game.setting("difficulty"))), 0, 3) if game else 1
 		var aggr_eff := clampf(aggr * [0.7, 1.0, 1.15, 1.3][lvl], 0.1, 1.2)
 		ai.setup(c, track, skill, aggr_eff, hash(driver + str(cars.size())))
 		ais[c] = ai

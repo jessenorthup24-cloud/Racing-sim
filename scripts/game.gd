@@ -213,7 +213,7 @@ func default_save() -> Dictionary:
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
 		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
-		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "profile": {"name": "", "emblem": "piston_skull"},
+		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "profile": {"name": "", "emblem": "piston_skull"},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -313,6 +313,12 @@ func _sanitize() -> void:
 	for k in save.drift.keys():
 		if not save.drift[k] is Dictionary:
 			save.drift.erase(k)
+	for k in save.event_diff.keys():
+		var dv = save.event_diff[k]
+		if dv is int or dv is float:
+			save.event_diff[k] = clampi(int(dv), 0, DIFFS.size() - 1)
+		else:
+			save.event_diff.erase(k)
 	save.current = str(save.current)
 	var pf: Dictionary = save.profile
 	pf.name = str(pf.get("name", "")).strip_edges().left(PROFILE_NAME_MAX)
@@ -1182,16 +1188,31 @@ func series_field(e: Dictionary, car_id: String, skill: float, seed_v: int) -> A
 	return out
 
 
+## The AI level for one event (update 45): the player can set it on the event's card; until
+## then it follows the AI level setting. A championship keeps the level it was started on.
+func event_diff(id: String) -> int:
+	var cs = save.champ.get(id)
+	if cs is Dictionary and cs.has("diff"):
+		return clampi(int(cs.diff), 0, DIFFS.size() - 1)
+	return clampi(int(save.event_diff.get(id, setting("difficulty"))), 0, DIFFS.size() - 1)
+
+
+func set_event_diff(id: String, i: int) -> void:
+	save.event_diff[id] = clampi(i, 0, DIFFS.size() - 1)
+	save_soon()
+
+
 func start_series(e: Dictionary) -> void:
 	var car := current()
 	if not series_eligible(car, e) or not series_open(e):
 		push_warning("start_series: %s is not a class %s %s, or the round is shut" % [car, e.cls, e.body])
 		return
 	return_page = "series"
-	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
+	var di := event_diff(e.id)
+	var diff: Dictionary = DIFFS[di]
 	var field := series_field(e, car, diff.skill, hash(e.id) + Time.get_ticks_msec())
 	pending = {"mode": "race", "event": e.id, "series": e.series, "track": e.tracks[0], "laps": e.laps, "car": car, "field": field,
-		"grid": "mid", "reward": e.reward, "cls": e.cls, "goal": 0, "round": 0,
+		"grid": "mid", "reward": e.reward, "cls": e.cls, "goal": 0, "round": 0, "diff": di,
 		"weather": event_weather(e), "time": event_time(e), "tyres": false}
 	_set_variant()
 	_go_race()
@@ -1586,7 +1607,8 @@ func start_event(e: Dictionary) -> void:
 		push_warning("start_event: %s (PI %d) is not class %s" % [car, pi(car), e.cls])
 		return
 	return_page = "career"
-	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
+	var di := event_diff(e.id)
+	var diff: Dictionary = DIFFS[di]
 	var round_i := 0
 	if e.type == "champ":
 		var cs: Dictionary = save.champ.get(e.id, {})
@@ -1600,7 +1622,7 @@ func start_event(e: Dictionary) -> void:
 			field = cs.field
 		else:
 			field = opponents(car, e.field, diff.skill, hash(e.id), e.cls)
-			save.champ[e.id] = {"round": 0, "points": {}, "field": field}
+			save.champ[e.id] = {"round": 0, "points": {}, "field": field, "diff": di}
 	elif e.type == "duel":
 		field = opponents(car, 1, minf(1.0, diff.skill + 0.04), seed_v, e.cls)
 		field[0].name = RIVALS[e.cls]
@@ -1608,7 +1630,7 @@ func start_event(e: Dictionary) -> void:
 	elif e.type != "tt":
 		field = opponents(car, e.field, diff.skill, seed_v, e.cls)
 	pending = {"mode": e.type, "event": e.id, "track": track_id, "laps": e.laps, "car": car, "field": field,
-		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i,
+		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i, "diff": di,
 		"weather": event_weather(e, round_i), "time": event_time(e, round_i), "tyres": e.get("tyres", false)}
 	_set_variant()
 	_go_race()
@@ -1625,7 +1647,7 @@ func start_quick(vid: String, laps: int, n_opp: int, diff_i: int) -> void:
 	var v := Variants.parse(vid)
 	pending = {"mode": "quick" if n_opp > 0 else "practice", "event": "", "track": v.layout, "laps": laps, "car": car, "field": field,
 		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.7 * (0.55 + 0.15 * laps)), "cls": cls(car).id, "goal": 0, "round": 0,
-		"weather": v.weather, "time": v.time}
+		"diff": diff_i, "weather": v.weather, "time": v.time}
 	_set_variant()
 	_go_race()
 
@@ -1804,7 +1826,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 	var tier_c: String = str(p.get("cls", "")) if str(p.get("event", "")) != "" and TIER_NAMES.has(str(p.get("cls", ""))) else ""
 	var tier_before := tier_c != "" and career_tier_done(tier_c)
 	var car: String = p.car
-	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
+	# the level the race was run on (quick races and events carry their own; update 45)
+	var diff: Dictionary = DIFFS[clampi(int(p.get("diff", setting("difficulty"))), 0, DIFFS.size() - 1)]
 	var pos: int = r.get("position", 0)  # 1-based, 0 = dnf/tt
 	var earned := 0
 	var notes := []

@@ -1320,7 +1320,7 @@ func _up_next(id: String) -> Dictionary:
 		if e.cls == cid and not game.career_state(e.id).get("done", false):
 			var t: Dictionary = game.tracks.get(str(e.tracks[0]), {})
 			var where: String = t.get("name", "") if e.tracks.size() == 1 else "%d circuits" % e.tracks.size()
-			var pay := int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if e.type != "champ" else 1.0))
+			var pay := int(e.reward * GameS.DIFFS[game.event_diff(e.id)].pay * (1.5 if e.type != "champ" else 1.0))
 			return {"e": e, "title": e.name, "sub": "%s  ·  up to $%s" % [where, GameS.fmt_money(pay)], "button": "Go"}
 	return {}
 
@@ -1613,8 +1613,13 @@ func _series_modal(e: Dictionary) -> void:
 	var row := UI.hbox(10)
 	row.add_child(UI.label("Reward up to", 14, UI.MUTED))
 	var first: bool = not game.career_state(e.id).get("done", false)
-	row.add_child(UI.money(int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if first else 1.0)), 24, UI.GOLD))
+	var sdi: int = game.event_diff(e.id)
+	var srl := UI.money(int(e.reward * GameS.DIFFS[sdi].pay * (1.5 if first else 1.0)), 24, UI.GOLD)
+	row.add_child(srl)
+	var sonl := UI.label("on %s" % GameS.DIFFS[sdi].name, 14, UI.MUTED)
+	row.add_child(sonl)
 	v.add_child(row)
+	_ai_level_row(v, e, srl, sonl, e.reward * (1.5 if first else 1.0))
 	var cur: String = game.current()
 	var ok: bool = game.series_eligible(cur, e)
 	var mine: Array = game.series_cars_owned(e)
@@ -2068,6 +2073,23 @@ func _event_card(e: Dictionary) -> Control:
 	return p
 
 
+## The AI level for this one event (update 45). A championship under way keeps the level it
+## started on, so the card just says which.
+func _ai_level_row(v: Control, e: Dictionary, pay_l: Label, on_l: Label, base_pay: float) -> void:
+	var di: int = game.event_diff(e.id)
+	if game.save.champ.has(e.id):
+		v.add_child(UI.label("AI level: %s for this whole championship." % GameS.DIFFS[di].name, 14, UI.MUTED))
+		return
+	var names := []
+	for d in GameS.DIFFS:
+		names.append(d.name)
+	var id: String = e.id
+	v.add_child(_choice_row("AI level", names, di, func(i):
+		game.set_event_diff(id, i)
+		pay_l.text = "$" + GameS.fmt_money(int(base_pay * GameS.DIFFS[i].pay))
+		on_l.text = "on %s" % GameS.DIFFS[i].name))
+
+
 func _event_modal(e: Dictionary) -> void:
 	var v := _modal(560)
 	var ec: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
@@ -2103,9 +2125,13 @@ func _event_modal(e: Dictionary) -> void:
 	var row := UI.hbox(10)
 	row.add_child(UI.label("Reward up to", 14, UI.MUTED))
 	var first: bool = e.type != "champ" and not game.career_state(e.id).get("done", false)
-	row.add_child(UI.money(int(e.reward * GameS.DIFFS[int(game.setting("difficulty"))].pay * (1.5 if first else 1.0)), 24, UI.GOLD))
-	row.add_child(UI.label("on %s" % GameS.DIFFS[int(game.setting("difficulty"))].name, 14, UI.MUTED))
+	var di: int = game.event_diff(e.id)
+	var rl := UI.money(int(e.reward * GameS.DIFFS[di].pay * (1.5 if first else 1.0)), 24, UI.GOLD)
+	row.add_child(rl)
+	var onl := UI.label("on %s" % GameS.DIFFS[di].name, 14, UI.MUTED)
+	row.add_child(onl)
 	v.add_child(row)
+	_ai_level_row(v, e, rl, onl, e.reward * (1.5 if first else 1.0))
 	var fits: Array = game.cars_in_class(e.cls)
 	if not ok:
 		var why := "over" if game.pi(cur) > int(ec.max) else "under"
