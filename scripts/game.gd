@@ -1770,8 +1770,25 @@ func _champ_place(table: Array) -> int:
 	return table.size() + 1
 
 
+## Whether every career event of a class is done (update 42: finishing a tier gets its moment).
+func career_tier_done(c: String) -> bool:
+	var any := false
+	for e in _events:
+		if e.cls != c:
+			continue
+		any = true
+		if not bool(save.career.get(e.id, {}).get("done", false)):
+			return false
+	return any
+
+
+const TIER_NAMES := {"D": "Club", "C": "Amateur", "B": "National", "A": "Pro", "S": "Elite", "R": "Legends"}
+
+
 func finish_race(r: Dictionary) -> Dictionary:
 	var p: Dictionary = pending
+	var tier_c: String = str(p.get("cls", "")) if str(p.get("event", "")) != "" and TIER_NAMES.has(str(p.get("cls", ""))) else ""
+	var tier_before := tier_c != "" and career_tier_done(tier_c)
 	var car: String = p.car
 	var diff: Dictionary = DIFFS[int(setting("difficulty"))]
 	var pos: int = r.get("position", 0)  # 1-based, 0 = dnf/tt
@@ -2016,6 +2033,13 @@ func finish_race(r: Dictionary) -> Dictionary:
 	save_game()
 	last_result = {"earned": earned, "notes": notes, "success": success, "champ": champ_info, "repair": repair_cost(car),
 		"xp": xp, "level": lv1, "level_up": lv1 > lv0, "level_cash": level_cash, "goals": goals, "lines": lines}
+	if tier_c != "" and not tier_before and career_tier_done(tier_c):
+		var ci := Perf.class_index(tier_c)
+		var nxt := ""
+		if ci + 1 < Perf.CLASSES.size():
+			var nc: String = Perf.CLASSES[ci + 1].id
+			nxt = "%s (class %s) events are next." % [TIER_NAMES[nc], nc]
+		last_result["tier_done"] = {"title": "%s tier complete" % TIER_NAMES[tier_c], "sub": nxt if nxt != "" else "Every career event is done."}
 	return last_result
 
 

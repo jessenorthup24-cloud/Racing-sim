@@ -1630,10 +1630,12 @@ func _show_results() -> void:
 		get_tree().quit()
 		return
 	var out: Dictionary = game.finish_race(res) if not cfg.mode in ["practice", "test"] else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
+	if OS.get_environment("APEX_TIERSHOT") != "":   # test hook: show the tier banner
+		out["tier_done"] = {"title": "Club tier complete", "sub": "Amateur (class C) events are next."}
 	results_ui = _results_panel(rows, out)
 	overlay.add_child(results_ui)
 	_pad_focus_in.call_deferred(results_ui)
-	if out.get("level_up", false) or "New class record" in out.get("notes", []):
+	if out.get("level_up", false) or out.has("tier_done") or "New class record" in out.get("notes", []):
 		get_tree().create_timer(0.6).timeout.connect(func(): get_node("/root/Sfx").ui("racing", "new_record", -6.0))
 	elif not out.get("goals", []).is_empty():
 		get_tree().create_timer(0.6).timeout.connect(func(): get_node("/root/Sfx").ui("racing", "checkpoint", -6.0))
@@ -1697,6 +1699,21 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		if was <= champ_t.size() and int(out.champ.round) > 1 and was != pl_now:
 			move = ", up from P%d" % was if pl_now < was else ", down from P%d" % was
 		hv.add_child(UI.label("Round %d of %d done. You're P%d in the championship%s." % [out.champ.round, out.champ.of, pl_now, move], 15, UI.GOLD))
+	# the last career event of a class (update 42): say so, and what opens next
+	if out.has("tier_done"):
+		var tb := UI.hbox(10)
+		var tt := UI.label(str(out.tier_done.title).to_upper(), 22, UI.GOLD, UI.display(700))
+		tb.add_child(tt)
+		if str(out.tier_done.sub) != "":
+			var ts := UI.label(str(out.tier_done.sub), 15, UI.TEXT, UI.body(500))
+			ts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			tb.add_child(ts)
+		hv.add_child(tb)
+		tt.pivot_offset = Vector2(60, 14)
+		tt.scale = Vector2(0.6, 0.6)
+		var tw := tt.create_tween()
+		tw.tween_interval(0.5)
+		tw.tween_property(tt, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	head.add_child(hv)
 	head.add_child(UI.spacer(0, 0, true))
 	# the driver, with their emblem (build 39)

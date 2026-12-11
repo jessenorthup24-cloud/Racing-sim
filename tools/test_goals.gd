@@ -47,6 +47,23 @@ func _run() -> void:
 	g.save.drift["junk"] = 5
 	g._sanitize()
 	check("bad drift entry dropped", not g.save.drift.has("junk"))
+	# finishing the last career event of a class says so, once (update 42)
+	g.set_meta("test_no_race", true)
+	g.give_car(g.starter_choices()[0])
+	g.save.starter = true
+	for e in g.events():
+		if e.cls == "D" and e.id != "D_sprint":
+			g.save.career[e.id] = {"done": true, "best": 1}
+	check("tier not done with one left", not g.career_tier_done("D"))
+	g.start_event(g.event("D_sprint"))
+	var out: Dictionary = _finish(g, 2)
+	check("no tier banner when the last event is not won", not out.has("tier_done"))
+	g.start_event(g.event("D_sprint"))
+	out = _finish(g, 1)
+	check("tier banner on the last event", out.has("tier_done") and str(out.tier_done.title) == "Club tier complete" and str(out.tier_done.sub).contains("Amateur"), out.get("tier_done"))
+	g.start_event(g.event("D_sprint"))
+	out = _finish(g, 1)
+	check("tier banner only once", not out.has("tier_done"))
 	print("GOALS TESTS ", "OK" if fails == 0 else "%d FAILED" % fails)
 	g.queue_free()
 	for p in FILES:
@@ -56,3 +73,18 @@ func _run() -> void:
 		w.store_string(stash[p])
 		w.close()
 	quit()
+
+
+func _finish(g, pos: int) -> Dictionary:
+	var names := []
+	for f in g.pending.field:
+		names.append(f.name)
+	var rows := []
+	var k := 0
+	for p in range(1, names.size() + 2):
+		if p == pos:
+			rows.append({"name": "You", "pos": p, "player": true})
+		elif k < names.size():
+			rows.append({"name": names[k], "pos": p, "player": false})
+			k += 1
+	return g.finish_race({"position": pos, "best_lap": 150.0, "damage": {}, "contacts": 0, "medal": 0, "order": rows, "distance": 6000.0, "grid": 5, "fastest": false})

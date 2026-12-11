@@ -176,6 +176,9 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Polish 2: race and results** (build 42): with manual gears an amber band near the red on the dial shows when to change
+  up, and the gear badge flashes while the needle is in it; finishing the last career event of a class puts
+  "Club tier complete" (and what opens next) on the results card.
 - **Polish 1: menus and goals** (build 41): a game map in docs/GAME_MAP.md; nine new goals for drift medals, drag wins
   and finished Series (counted from what is already done, paid on the Goals page); the Goals page is headed Goals;
   the header shows XP to the next level; the side menu lights nothing on the profile page; brighter Home stats.

@@ -658,6 +658,12 @@ func _draw_speedo() -> void:
 		var tw := fb.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(c.x - tw * 0.5 - 14.0, 6.0, tw + 28.0, 26.0))
 		g.draw_string(fb, Vector2(c.x - tw * 0.5, 24.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.GOOD if hot else UI.TEXT)
+	# manual gears (update 42): an amber band before the red tells you when to change up, and
+	# the gear badge flashes while the needle is in it
+	var shift_now := false
+	if not car.prestart and manual and not car.spec.electric and car.gear > 0 and car.gear < car.spec.gears.size():
+		shift_now = x >= 0.86
+		zones.append([0.86, 0.955, Color(UI.GOLD, 0.9 if shift_now else 0.4)])
 	draw_dial(g, c, r, x, red, zones, hot)
 	# the number in the gap at the bottom of the dial: revs on the line, then the speed
 	var big := ("%d" % int(round(car.rpm / 10.0) * 10.0)) if car.prestart else speed_l.text
@@ -668,11 +674,12 @@ func _draw_speedo() -> void:
 	g.draw_string(fb, Vector2(c.x - us * 0.5, c.y + 70.0), unit, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.MUTED)
 	# the gear in a badge on the dial's lower right
 	var gc := c + Vector2(r * 0.86, r * 0.86)
-	g.draw_circle(gc, 21.0, Color(0.03, 0.03, 0.04, 0.92))
-	g.draw_arc(gc, 21.0, 0.0, TAU, 32, Color(UI.ACCENT, 0.9), 2.0, true)
+	var flash := shift_now and fmod(Time.get_ticks_msec() / 1000.0, 0.24) < 0.14
+	g.draw_circle(gc, 21.0, UI.GOLD if flash else Color(0.03, 0.03, 0.04, 0.92))
+	g.draw_arc(gc, 21.0, 0.0, TAU, 32, UI.GOLD if shift_now else Color(UI.ACCENT, 0.9), 2.0, true)
 	var gt := gear_l.text
 	var gs := f.get_string_size(gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-	g.draw_string(f, gc + Vector2(-gs * 0.5, 9.0), gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, UI.ACCENT)
+	g.draw_string(f, gc + Vector2(-gs * 0.5, 9.0), gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.05, 0.05, 0.06) if flash else (UI.GOLD if shift_now else UI.ACCENT))
 
 
 ## A round tachometer (build 33/34): 270 degrees from 0 to the redline, ticks every 1000 rpm,
