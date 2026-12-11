@@ -27,6 +27,45 @@ const UPGRADES := {
 	"gearbox": {"name": "Gearbox", "desc": "Faster shifts and closer ratios", "levels": ["Stock", "Street", "Sport", "Sequential"], "cost": [0.0, 0.04, 0.09, 0.15]},
 }
 
+## Tuning presets (build 15): each moves the sliders from the car's own stock values, so a preset
+## suits every car. "d" values are added to stock; plain values are set outright.
+const PRESETS := [
+	{"name": "Stock", "desc": "The car as it left the factory."},
+	{"name": "Agile", "desc": "Turns in sharper and rotates more through bends. Easier to slide, so go gently on the throttle.", "d": {"arb_f": -0.2, "arb_r": 0.1, "bias": -0.05, "steer": 4.0}, "diff_m": 0.6},
+	{"name": "Stable", "desc": "Planted and forgiving, with more traction out of bends. Slower to turn in.", "d": {"arb_f": 0.2, "arb_r": -0.25, "bias": 0.04}, "diff_add": 0.2, "aero": 1.25},
+	{"name": "Drift", "desc": "Loose rear, locked diff and full steering lock. Steer the slide with the throttle.", "set": {"arb_f": 0.15, "arb_r": 0.85, "diff": 1.0, "steer": 40.0, "bias": 0.55}, "final": 1.06},
+	{"name": "Top speed", "desc": "Taller gearing and less downforce for long straights. Biggest gain on cars with wings.", "final": 0.88, "aero": 0.7},
+]
+
+
+## The tune a preset gives on this car (base spec). Keeps the car's ride height unless the preset sets one.
+static func preset_tune(base: Dictionary, i: int, ride: float = 0.0) -> Dictionary:
+	var p: Dictionary = PRESETS[clampi(i, 0, PRESETS.size() - 1)]
+	var t := {}
+	if i <= 0:
+		if absf(ride) > 0.0001:
+			t["ride"] = ride
+		return t
+	var stock := {"arb_f": float(base.arb_f), "arb_r": float(base.arb_r), "bias": float(base.brake_bias), "steer": float(base.steer_lock)}
+	var lims := {"arb_f": [0.0, 1.0], "arb_r": [0.0, 1.0], "bias": [0.5, 0.78], "steer": [18.0, 40.0], "diff": [0.0, 1.0]}
+	for k in p.get("d", {}):
+		t[k] = clampf(stock[k] + float(p.d[k]), lims[k][0], lims[k][1])
+	for k in p.get("set", {}):
+		t[k] = float(p.set[k])
+	var lsd0: float = float(base.lsd) if base.diff == "lsd" else 0.0
+	if p.has("diff_m"):
+		t["diff"] = clampf(lsd0 * float(p.diff_m), 0.0, 1.0)
+	if p.has("diff_add"):
+		t["diff"] = clampf(lsd0 + float(p.diff_add), 0.0, 1.0)
+	if p.has("final"):
+		t["final"] = float(p.final)
+	if p.has("aero") and float(base.cl_a) > 0.05:
+		t["aero"] = float(p.aero)
+	t["ride"] = float(p.get("ride", ride))
+	t["preset"] = float(i)
+	return t
+
+
 const TUNE_DEFAULT := {"final": 1.0, "bias": -1.0, "arb_f": -1.0, "arb_r": -1.0, "aero": 1.0, "diff": -1.0, "steer": -1.0, "ride": 0.0}
 
 
@@ -69,7 +108,16 @@ static func build(base: Dictionary, upg: Dictionary = {}, tune: Dictionary = {},
 	var ar: float = tune.get("arb_r", -1.0)
 	if ar >= 0.0:
 		s.arb_r = ar
+	# less wing also means less drag from it (and more wing, more drag)
+	s.cd_a = s.cd_a + 0.08 * s.cl_a * (float(tune.get("aero", 1.0)) - 1.0)
 	s.cl_a = s.cl_a * tune.get("aero", 1.0)
+	# balance (build 15): a stiffer bar at one end costs that end grip, the way load transfer does
+	# on a real car. The tyre model alone made the bars almost invisible, so the presets and
+	# sliders felt the same; this makes a stiffer front push and a stiffer rear rotate.
+	# Only the balance moves: softer bars at both ends give no free grip.
+	var shift := clampf(0.1 * ((float(s.arb_f) - float(base.arb_f)) - (float(s.arb_r) - float(base.arb_r))), -0.1, 0.1)
+	s.grip_f = 1.0 - shift
+	s.grip_r = 1.0 + shift
 	var df: float = tune.get("diff", -1.0)
 	if df >= 0.0:
 		s.lsd = df

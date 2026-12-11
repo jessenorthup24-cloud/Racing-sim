@@ -23,7 +23,7 @@ func _initialize() -> void:
 	for car in cars.slice(0, 40):
 		var m: Node3D = (load("res://assets/cars/" + car.file) as PackedScene).instantiate()
 		get_root().add_child(m)
-		CarDecals.apply(m, [{"t": "words_00", "side": "both", "x": 0, "y": 0, "s": 1, "r": 0}, {"t": "iconsa_03", "side": "top", "x": 0.5, "y": 0, "s": 0.5, "r": 0}])
+		CarDecals.apply(m, [{"t": "words_00", "side": "both", "x": 0, "y": 0, "s": 1, "r": 0}, {"t": "iconsa_03", "side": "hood", "x": 0.0, "y": 0, "s": 0.5, "r": 0}])
 		var n := m.get_node_or_null("Decals")
 		if n == null or n.get_child_count() != 3:
 			all_ok = false
@@ -33,5 +33,28 @@ func _initialize() -> void:
 			all_ok = false
 		m.queue_free()
 	ok(all_ok, "stickers land on 40 car models and come off again")
+	var old := CarDecals.clean([{"t": "iconsa_03", "side": "top", "x": 0.6}, {"t": "iconsa_03", "side": "top", "x": -0.2}])
+	ok(old[0].side == "hood" and old[1].side == "roof" and old[0].x == 0.0, "build 13 top stickers move to the hood or roof")
+	ok(CarDecals.default_entry("swoosh_00").m == true and CarDecals.default_entry("words_00").m == false, "flames start mirrored, words do not")
+	var ft := CarDecals.flipped("words_00")
+	var a: Image = CarDecals.texture("words_00").get_image()
+	var b: Image = ft.get_image()
+	if a.is_compressed():
+		a.decompress()
+	ok(b.get_width() == a.get_width() and b.get_pixel(1, a.get_height() / 2).is_equal_approx(a.get_pixel(a.get_width() - 2, a.get_height() / 2)), "mirrored picture is flipped left to right")
+	# roof and hood found on every car: hood ahead of the roof (cars face -z) and lower
+	var bad_shape := []
+	for car in cars:
+		var m: Node3D = (load("res://assets/cars/" + car.file) as PackedScene).instantiate()
+		get_root().add_child(m)
+		var box := CarDecals.body_aabb(m)
+		var sh := CarDecals.shape(m, box)
+		var okk: bool = sh.hood.z < sh.roof.z and sh.hood.y <= sh.roof.y + 0.01 and sh.roof.y > box.position.y + box.size.y * 0.5
+		if not okk:
+			bad_shape.append("%s hood z%.2f y%.2f roof z%.2f y%.2f" % [car.id, sh.hood.z, sh.hood.y, sh.roof.z, sh.roof.y])
+		m.queue_free()
+	for l in bad_shape.slice(0, 10):
+		print("  ", l)
+	ok(bad_shape.size() == 0, "roof and hood found on all %d cars (%d odd)" % [cars.size(), bad_shape.size()])
 	print("DECAL TESTS OK" if fails == 0 else "DECAL TESTS FAILED %d" % fails)
 	quit()

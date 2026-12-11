@@ -117,6 +117,44 @@ func _run() -> void:
 			continue
 		await _swipe(l.get_global_rect().get_center() + Vector2(0, 120), -240.0)
 		check("swipe scrolls " + pg, l.scroll_vertical > 100, l.scroll_vertical)
+	# build 15: the mirror buttons and the tuning presets in the garage
+	var cid: String = g.current()
+	g.set_decals(cid, [{"t": "swoosh_00", "side": "both", "x": 0.0, "y": 0.0, "s": 1.0, "r": 0.0, "m": true}])
+	menu.garage_tab = "decals"
+	menu.decal_sel = 0
+	menu._go("garage")
+	await _frames(20)
+	var same: Button = null
+	for b in menu.find_children("*", "Button", true, false):
+		if b.text == "Same way" and b.is_visible_in_tree():
+			same = b
+	check("mirror buttons show for a sticker on both sides", same != null, "")
+	if same:
+		same.pressed.emit()
+		await _frames(20)
+		check("Same way turns the mirror off", g.decals(cid)[0].m == false, g.decals(cid))
+	menu.garage_tab = "tuning"
+	menu._go("garage")
+	await _frames(20)
+	var drift: Button = null
+	for b in menu.find_children("*", "Button", true, false):
+		if b.text == "Drift" and b.is_visible_in_tree():
+			drift = b
+	check("presets show on the tuning tab", drift != null, "")
+	if drift:
+		drift.pressed.emit()
+		await _frames(20)
+		var tn: Dictionary = g.entry(cid).tune
+		check("Drift preset sets the tune", int(tn.get("preset", -1)) == 3 and absf(tn.get("arb_r", 0.0) - 0.85) < 0.001 and absf(tn.get("diff", 0.0) - 1.0) < 0.001, tn)
+		check("the tune changes the grip balance", g.spec(cid).grip_r < 0.97 and g.spec(cid).grip_f > 1.03, [g.spec(cid).grip_f, g.spec(cid).grip_r])
+		var sl: HSlider = null
+		for c in menu.find_children("*", "HSlider", true, false):
+			if c.is_visible_in_tree():
+				sl = c
+				break
+		sl.value = sl.value + sl.step * 3
+		await _frames(5)
+		check("moving a slider makes it a custom tune", not g.entry(cid).tune.has("preset"), g.entry(cid).tune)
 	print("SCROLL TESTS ", "OK" if fails == 0 else "%d FAILED" % fails)
 	for p in FILES:
 		DirAccess.remove_absolute(p)

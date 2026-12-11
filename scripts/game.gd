@@ -947,6 +947,17 @@ func start_quick(vid: String, laps: int, n_opp: int, diff_i: int) -> void:
 	_go_race()
 
 
+## A test drive (build 15): the current car, as tuned, alone on a circuit with nothing at stake.
+## No money, damage, records, ghosts or stats change, and the pause menu has the tuning presets.
+func start_test(track_id: String) -> void:
+	return_page = "garage"
+	var car := current()
+	pending = {"mode": "test", "event": "", "track": track_id, "laps": 99, "car": car, "field": [],
+		"grid": "mid", "reward": 0, "cls": cls(car).id, "goal": 0, "round": 0, "weather": "dry", "time": "day"}
+	_set_variant()
+	_go_race()
+
+
 ## Fill in the race's time of day (the circuit's own unless chosen) and its variant id.
 func _set_variant() -> void:
 	var base := str(pending.track).trim_suffix("_r")

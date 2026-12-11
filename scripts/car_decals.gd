@@ -2,18 +2,22 @@ extends RefCounted
 ## Stickers on a car (build 13). Each one is a Decal projected onto the body only (its meshes carry
 ## an extra render layer the decal is limited to, so tyres, the road and other cars stay clean).
 ## A sticker in the save: {"t": decal id, "side": one of SIDES, "x": -1..1, "y": -1..1,
-## "s": width in metres, "r": rotation in degrees}. "both" puts a mirror pair on the two sides.
+## "s": width in metres, "r": rotation in degrees, "m": mirrored}. "both" puts a pair on the two
+## sides; with "m" the left one is the right one's mirror image (flames run back on both sides).
+## "roof" and "hood" (build 15) find those panels on each model from its shape.
 
 const LAYER := 1 << 10
 const MAX := 8
 const MAX_NODES := 8      # the mobile renderer draws up to 8 decals on one mesh; "both" uses 2
-const SIDES := [["both", "Both sides"], ["left", "Left"], ["right", "Right"], ["top", "Top"], ["front", "Front"], ["rear", "Rear"]]
+const SIDES := [["both", "Both sides"], ["left", "Left"], ["right", "Right"], ["roof", "Roof"], ["hood", "Hood"], ["front", "Front"], ["rear", "Rear"]]
 const SIZE_MIN := 0.2
 const SIZE_MAX := 2.0
 
 static var _list: Array = []
 static var _by_id: Dictionary = {}
 static var _tex: Dictionary = {}
+static var _flip: Dictionary = {}
+static var _shape: Dictionary = {}
 
 
 static func list() -> Array:
@@ -47,7 +51,7 @@ static func texture(id: String) -> Texture2D:
 
 static func default_entry(id: String) -> Dictionary:
 	var g := str(_by_id.get(id, {}).get("g", "icons"))
-	return {"t": id, "side": "both", "x": 0.0, "y": 0.1 if g != "icons" else 0.0, "s": 1.1 if g == "swoosh" else (0.9 if g == "words" else 0.5), "r": 0.0}
+	return {"t": id, "side": "both", "x": 0.0, "y": 0.1 if g != "icons" else 0.0, "s": 1.1 if g == "swoosh" else (0.9 if g == "words" else 0.5), "r": 0.0, "m": g == "swoosh"}
 
 
 ## A save entry made safe: unknown stickers dropped, numbers clamped.
@@ -65,6 +69,11 @@ static func clean(arr) -> Array:
 		if not (e is Dictionary) or not has(str(e.get("t", ""))):
 			continue
 		var side := str(e.get("side", "both"))
+		var x := clampf(float(e.get("x", 0.0)), -1.0, 1.0)
+		if side == "top":
+			# build 13's one top spot: a sticker well forward goes on the hood, the rest on the roof
+			side = "hood" if x > 0.35 else "roof"
+			x = 0.0
 		if not (side in sides):
 			side = "both"
 		var need := 2 if side == "both" else 1
@@ -72,8 +81,9 @@ static func clean(arr) -> Array:
 			continue
 		nodes += need
 		out.append({"t": str(e.t), "side": side,
-			"x": clampf(float(e.get("x", 0.0)), -1.0, 1.0), "y": clampf(float(e.get("y", 0.0)), -1.0, 1.0),
-			"s": clampf(float(e.get("s", 0.8)), SIZE_MIN, SIZE_MAX), "r": wrapf(float(e.get("r", 0.0)), -180.0, 180.0)})
+			"x": x, "y": clampf(float(e.get("y", 0.0)), -1.0, 1.0),
+			"s": clampf(float(e.get("s", 0.8)), SIZE_MIN, SIZE_MAX), "r": wrapf(float(e.get("r", 0.0)), -180.0, 180.0),
+			"m": bool(e.get("m", false))})
 	return out
 
 
@@ -104,6 +114,7 @@ static func apply(model: Node3D, decals: Array) -> void:
 	model.add_child(root)
 	root.position.y = lift
 	root.set_meta("box", box)
+	root.set_meta("shape", shape(model, box, lift))
 	for i in decals.size():
 		var e: Dictionary = decals[i]
 		var tex := texture(str(e.t))
@@ -111,7 +122,8 @@ static func apply(model: Node3D, decals: Array) -> void:
 			continue
 		var sides: Array = ["left", "right"] if e.side == "both" else [e.side]
 		for side in sides:
-			var d := _decal(box, e, side, tex)
+			var mirrored: bool = side == "left" and e.side == "both" and bool(e.get("m", false))
+			var d := _decal(box, e, side, flipped(str(e.t)) if mirrored else tex, root.get_meta("shape"))
 			d.set_meta("ei", i)
 			d.set_meta("side", side)
 			root.add_child(d)
@@ -129,12 +141,12 @@ static func move(model: Node3D, decals: Array, i: int) -> bool:
 		if d is Decal and int(d.get_meta("ei", -1)) == i:
 			if str(d.get_meta("side")) != e.side and e.side != "both":
 				return false
-			_place(d, root.get_meta("box"), e, str(d.get_meta("side")))
+			_place(d, root.get_meta("box"), e, str(d.get_meta("side")), root.get_meta("shape"))
 			found += 1
 	return found == (2 if e.side == "both" else 1)
 
 
-static func _decal(box: AABB, e: Dictionary, side: String, tex: Texture2D) -> Decal:
+static func _decal(box: AABB, e: Dictionary, side: String, tex: Texture2D, shp: Dictionary) -> Decal:
 	var d := Decal.new()
 	d.texture_albedo = tex
 	d.cull_mask = LAYER
@@ -142,11 +154,11 @@ static func _decal(box: AABB, e: Dictionary, side: String, tex: Texture2D) -> De
 	d.upper_fade = 0.0
 	d.lower_fade = 0.0
 	d.albedo_mix = 1.0
-	_place(d, box, e, side)
+	_place(d, box, e, side, shp)
 	return d
 
 
-static func _place(d: Decal, box: AABB, e: Dictionary, side: String) -> void:
+static func _place(d: Decal, box: AABB, e: Dictionary, side: String, shp: Dictionary) -> void:
 	var c := box.get_center()
 	var hs := box.size * 0.5
 	var w: float = e.s
@@ -169,11 +181,14 @@ static func _place(d: Decal, box: AABB, e: Dictionary, side: String) -> void:
 			xr = Vector3.BACK
 			pos = Vector3(box.position.x, c.y + up * hs.y * 0.7, c.z - along * hs.z * 0.85)
 			depth = box.size.x * 0.55
-		"top":
+		"roof", "hood":
+			# the panel's middle and length come from the model's shape; the box reaches from above
+			# the car down past the panel, and only faces that look up take the sticker
+			var p: Dictionary = shp[side]
 			n = Vector3.UP
 			xr = Vector3.RIGHT            # reads left to right from behind the car
-			pos = Vector3(c.x + up * hs.x * 0.8, box.end.y, c.z - along * hs.z * 0.85)
-			depth = box.size.y * 1.1
+			pos = Vector3(c.x + up * hs.x * 0.7, box.end.y + 0.05, float(p.z) - along * float(p.len) * 0.5)
+			depth = 2.0 * (box.end.y + 0.05 - float(p.y)) + 0.3
 		"front":
 			n = Vector3.FORWARD
 			xr = Vector3.LEFT
@@ -187,9 +202,104 @@ static func _place(d: Decal, box: AABB, e: Dictionary, side: String) -> void:
 	var zd := xr.cross(n)
 	var b := Basis(xr, n, zd)
 	# the mirror pair keeps the same tilt as seen from each side
-	b = Basis(n, deg_to_rad(-float(e.r))) * b
+	var turn := -float(e.r)
+	if side == "left" and e.side == "both" and bool(e.get("m", false)):
+		turn = -turn                  # a mirror image turns the other way
+	b = Basis(n, deg_to_rad(turn)) * b
 	d.size = Vector3(w, depth, h)
 	d.transform = Transform3D(b, pos)
+
+
+## The sticker's picture flipped left to right, for the mirrored side of a pair.
+static func flipped(id: String) -> Texture2D:
+	if not _flip.has(id):
+		var t := texture(id)
+		var img: Image = t.get_image() if t else null
+		if img == null:
+			_flip[id] = t
+		else:
+			img = img.duplicate()
+			if img.is_compressed():
+				img.decompress()
+			img.clear_mipmaps()
+			img.flip_x()
+			img.generate_mipmaps()
+			_flip[id] = ImageTexture.create_from_image(img)
+	return _flip[id]
+
+
+## Where the roof and the hood are on a model, from the height of its body along its length
+## (the middle strip, so mirrors and wheel arches do not count): {"roof": {z, len, y}, "hood": ...}.
+static func shape(model: Node3D, box: AABB, lift := 0.0) -> Dictionary:
+	var key := str(model.scene_file_path)
+	if key != "" and _shape.has(key):
+		return _shape[key]
+	const NB := 32
+	var top := PackedFloat32Array()
+	top.resize(NB)
+	top.fill(-INF)
+	var z0 := box.position.z
+	var L := maxf(box.size.z, 0.1)
+	var cx := box.get_center().x
+	var strip := box.size.x * 0.3
+	var inv := model.global_transform.affine_inverse() if model.is_inside_tree() else Transform3D()
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		if String(mi.name).begins_with("Wheel") or mi.mesh == null or not (mi as MeshInstance3D).visible:
+			continue
+		var t: Transform3D = (inv * mi.global_transform) if model.is_inside_tree() else _rel(model, mi)
+		var mesh: Mesh = mi.mesh
+		for si in mesh.get_surface_count():
+			var arrs := mesh.surface_get_arrays(si)
+			if arrs.is_empty():
+				continue
+			var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+			for vv in verts:
+				var p: Vector3 = t * vv
+				p.y -= lift
+				if absf(p.x - cx) > strip:
+					continue
+				var bi := clampi(int((p.z - z0) / L * NB), 0, NB - 1)
+				if p.y > top[bi]:
+					top[bi] = p.y
+	# fill gaps from neighbours
+	for i in NB:
+		if top[i] == -INF:
+			top[i] = box.position.y + box.size.y * 0.5
+	var bz := func(i: float) -> float: return z0 + (i + 0.5) / NB * L
+	# roof: the highest stretch in the middle of the car (front 12% and back 22% left out, where
+	# wings and roof racks would fool it)
+	var hi := -INF
+	for i in range(int(NB * 0.12), int(NB * 0.78)):
+		hi = maxf(hi, top[i])
+	var H := maxf(box.size.y, 0.1)
+	var r0 := -1
+	var r1 := -1
+	for i in range(int(NB * 0.12), int(NB * 0.78)):
+		if top[i] >= hi - H * 0.05:
+			if r0 < 0:
+				r0 = i
+			r1 = i
+	var roof := {"z": (bz.call(r0) + bz.call(r1)) * 0.5, "len": maxf((r1 - r0 + 1) * L / NB, 0.6), "y": hi}
+	# hood: from just behind the nose to where the windscreen starts to climb
+	var h0 := int(NB * 0.06)
+	var samp := []
+	for i in range(h0, maxi(h0 + 1, int(NB * 0.22))):
+		samp.append(top[i])
+	samp.sort()
+	var hood_y: float = samp[samp.size() / 2]
+	var h1 := r0
+	for i in range(h0, r0):
+		if top[i] > hood_y + (hi - hood_y) * 0.3:
+			h1 = i
+			break
+	var hood := {"z": (bz.call(h0) + bz.call(maxi(h1 - 1, h0))) * 0.5, "len": maxf((h1 - h0) * L / NB, 0.4), "y": hood_y}
+	if h1 - h0 < 2:
+		# no real bonnet (a van or a cab-over truck): the front of the top instead
+		hood = {"z": z0 + L * 0.18, "len": L * 0.2, "y": top[int(NB * 0.18)]}
+	var out := {"roof": roof, "hood": hood}
+	if key != "":
+		_shape[key] = out
+	return out
 
 
 ## Bounds of the body (wheels left out) in the model's own space.

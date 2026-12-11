@@ -666,7 +666,7 @@ func _process(delta: float) -> void:
 	gap_l.text = "    ".join(gt)
 	gap_l.visible = gap_l.text != ""
 	pos_l.get_parent().get_parent().visible = info.count > 1
-	lap_l.text = "%d/%d" % [mini(info.lap, info.laps), info.laps]
+	lap_l.text = ("%d/%d" % [mini(info.lap, info.laps), info.laps]) if info.laps < 99 else str(info.lap)
 	time_l.text = GameS.fmt_time(info.lap_time) if info.lap_time > 0.0 else "0:00.000"
 	best_l.text = "Best " + GameS.fmt_time(info.best)
 	if info.delta_valid:

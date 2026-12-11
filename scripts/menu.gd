@@ -83,6 +83,8 @@ func _ready() -> void:
 			q_var = str(pd.get("variant", pd.track))
 			q_laps = clampi(int(pd.get("laps", 3)), 1, 5)
 			q_opp = int(pd.field.size()) if pd.get("field") is Array else 9
+		elif game.return_page == "garage":
+			garage_tab = "tuning"
 		_go(game.return_page)
 		game.return_page = "home"
 	if int(game.refund.total) > 0 and not game.get_meta("refund_note", false):
@@ -166,6 +168,16 @@ func _menu_shots(pages: PackedStringArray) -> void:
 				await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_car_%s_f%02d.png" % [n, parts[1], k])
 			n += 1
+			continue
+		if parts[0] == "testdrive":
+			_go("garage")
+			_test_drive_pick()
+			for i in 15:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_testdrive.png" % n)
+			n += 1
+			_close_modal()
 			continue
 		if parts[0] == "event":
 			_event_modal(game.event(parts[1]))
@@ -1214,6 +1226,13 @@ func _page_garage() -> void:
 			_go("garage"))
 		tabs.add_child(tb)
 	v.add_child(tabs)
+	# test drive (build 15): feel the car as tuned on a circuit, with nothing at stake
+	var th := UI.hbox(10)
+	var tl := UI.label("Feel the setup on track. Nothing is saved.", 14, UI.MUTED)
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	th.add_child(tl)
+	th.add_child(UI.button("Test drive", _test_drive_pick, false, 160, 44))
+	v.add_child(th)
 	var dmg: float = game.damage_level(id)
 	if dmg > 0.01:
 		var rh := UI.hbox(10)
@@ -1238,6 +1257,36 @@ func _page_garage() -> void:
 			_decals(v, id)
 		"info":
 			_info(v, id)
+
+
+## Pick a circuit for the test drive. Day, dry, the normal way round, no opponents.
+func _test_drive_pick() -> void:
+	var mv := _modal(560)
+	mv.add_child(UI.heading("Test drive", 34))
+	var ml := UI.label("Drive the %s alone, as long as you like. No money, damage, records or stats change. Switch presets from the pause menu." % game.base(game.current()).name, 15, UI.MUTED)
+	ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ml.custom_minimum_size = Vector2(496, 0)
+	mv.add_child(ml)
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	for tid in GameS.TRACK_IDS:
+		var b := Button.new()
+		b.text = game.tracks[tid].name
+		b.custom_minimum_size = Vector2(243, 52)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var t_id: String = tid
+		b.pressed.connect(func():
+			UI._click()
+			_close_modal()
+			game.start_test(t_id))
+		g.add_child(b)
+	mv.add_child(g)
+	var ch := UI.hbox(10)
+	ch.alignment = BoxContainer.ALIGNMENT_END
+	ch.add_child(UI.button("Cancel", _close_modal, false, 140, 44))
+	mv.add_child(ch)
 
 
 func _thumb_button(id: String, selected: bool, cb: Callable) -> Control:
@@ -1501,9 +1550,9 @@ func _decal_picker(v: VBoxContainer, id: String, arr: Array) -> void:
 
 func _decal_editor(v: VBoxContainer, id: String, arr: Array) -> void:
 	var e: Dictionary = arr[decal_sel]
-	# side: a 3 x 2 block of choices
+	# side: a 4 x 2 block of choices
 	var sides := GridContainer.new()
-	sides.columns = 3
+	sides.columns = 4
 	sides.add_theme_constant_override("h_separation", 6)
 	sides.add_theme_constant_override("v_separation", 6)
 	var side_btns := []
@@ -1531,9 +1580,31 @@ func _decal_editor(v: VBoxContainer, id: String, arr: Array) -> void:
 	sides.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sh.add_child(sides)
 	v.add_child(sh)
-	var top_side: bool = e.side == "top"
+	if e.side == "both":
+		# a mirrored pair: the left one is the right one's mirror image, so flames and stripes run
+		# the same way on both sides; off, both read the right way round (for words)
+		var mh := UI.hbox(12)
+		var ml := UI.label("Mirror", 16, UI.MUTED, UI.body(500))
+		ml.custom_minimum_size = Vector2(90, 0)
+		mh.add_child(ml)
+		for opt in [[true, "Mirrored"], [false, "Same way"]]:
+			var mb := Button.new()
+			mb.text = opt[1]
+			mb.custom_minimum_size = Vector2(0, 40)
+			mb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var want: bool = opt[0]
+			UI.paint(mb, bool(e.get("m", false)) == want, UI.CTA, 9, Vector4(12, 4, 12, 4), UI.CTA_TEXT)
+			mb.pressed.connect(func():
+				UI._click()
+				arr[decal_sel].m = want
+				game.set_decals(id, arr)
+				_restick(id)
+				_go("garage"))
+			mh.add_child(mb)
+		v.add_child(mh)
+	var top_side: bool = e.side in ["roof", "hood"]
 	var rows := [
-		["x", "Rear to front" if e.side in ["both", "left", "right", "top"] else "Left to right", -1.0, 1.0, 0.02],
+		["x", "Rear to front" if e.side in ["both", "left", "right", "roof", "hood"] else "Left to right", -1.0, 1.0, 0.02],
 		["y", "Left to right" if top_side else "Low to high", -1.0, 1.0, 0.02],
 		["s", "Size", CarDecals.SIZE_MIN, CarDecals.SIZE_MAX, 0.02],
 		["r", "Rotation", -180.0, 180.0, 1.0],
@@ -1619,6 +1690,34 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		["steer", "Steering lock", 18.0, 40.0, tune.get("steer", game.base(id).steer_lock), "Maximum wheel angle.", func(x): return "%d°" % int(x)],
 		["ride", "Ride height", -0.05, 0.05, tune.get("ride", 0.0), "Lower: less body roll and, with wings, more downforce, but it can bottom out over kerbs. Higher: more travel for kerbs and bumps.", func(x): return "Stock" if absf(x) < 0.001 else "%+d mm" % int(round(x * 1000.0))],
 	]
+	# presets (build 15): one tap sets every slider from the car's own stock values
+	var cur := int(tune.get("preset", -1.0)) if tune.has("preset") else (0 if tune.is_empty() or tune.keys() == ["ride"] else -1)
+	v.add_child(UI.caps("Presets", 12))
+	var pg := GridContainer.new()
+	pg.columns = 5
+	pg.add_theme_constant_override("h_separation", 8)
+	pg.add_theme_constant_override("v_separation", 8)
+	for i in Perf.PRESETS.size():
+		var pb := Button.new()
+		pb.text = Perf.PRESETS[i].name
+		pb.custom_minimum_size = Vector2(0, 42)
+		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UI.paint(pb, i == cur, UI.CTA, 9, Vector4(10, 4, 10, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
+		var pi_ := i
+		pb.pressed.connect(func():
+			UI._click()
+			game.save.owned[id].tune = Perf.preset_tune(game.base(id), pi_, game.ride(id))
+			game.save_game()
+			if show_inst != null and is_instance_valid(show_inst) and show_id == id:
+				CarDecals.ride_visual(show_inst, game.ride(id))
+			_go("garage"))
+		pg.add_child(pb)
+	v.add_child(pg)
+	var pdesc := UI.label(Perf.PRESETS[cur].desc if cur >= 0 else "Custom tune. Pick a preset to start again from one.", 14, UI.MUTED)
+	pdesc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pdesc.custom_minimum_size = Vector2(400, 0)
+	v.add_child(pdesc)
+	v.add_child(UI.spacer(0, 6))
 	if game.base(id).cl_a > 0.05 or game.upgrade_level(id, "aero") > 0:
 		rows.insert(2, ["aero", "Downforce", 0.5, 1.5, tune.get("aero", 1.0), "More grip in fast bends, less top speed.", func(x): return "%d%%" % int(x * 100)])
 	for r in rows:
@@ -1641,6 +1740,11 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		s.value_changed.connect(func(x):
 			val.text = fmt.call(x) if key != "final" else "x%.2f" % x
 			game.set_tune(id, key, x)
+			if game.save.owned[id].tune.has("preset") or pdesc.text != "Custom tune. Pick a preset to start again from one.":
+				game.save.owned[id].tune.erase("preset")
+				pdesc.text = "Custom tune. Pick a preset to start again from one."
+				for b in pg.get_children():
+					UI.paint(b, false, UI.CTA, 9, Vector4(10, 4, 10, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
 			if key == "ride" and show_inst != null and is_instance_valid(show_inst) and show_id == id:
 				CarDecals.ride_visual(show_inst, x))
 		box.add_child(s)

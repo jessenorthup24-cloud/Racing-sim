@@ -129,6 +129,14 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/loading.png")
 	_build()
+	if OS.get_environment("APEX_PAUSESHOT") != "":
+		# a picture of the pause menu a few seconds into the race, then quit
+		await get_tree().create_timer(9.0, true, false, true).timeout
+		_pause()
+		await get_tree().create_timer(0.8, true, false, true).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("/tmp/pause.png")
+		get_tree().quit()
 
 
 func _show_loading() -> void:
@@ -158,6 +166,8 @@ func _show_loading() -> void:
 		what = "Daily challenge"
 	elif cfg.mode == "practice":
 		what = "Practice"
+	elif cfg.mode == "test":
+		what = "Test drive"
 	v.add_child(UI.label(what, 14, UI.MUTED, UI.body(500)))
 	v.add_child(UI.heading(info.get("name", cfg.track), 32))
 	v.add_child(UI.label(Variants.conditions(cfg.variant), 15, UI.ACCENT, UI.body(600)))
@@ -315,7 +325,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		preload("res://scripts/car_decals.gd").apply(c.model, game.decals(id))
 	c.is_player = is_player
 	c.driver_name = driver
-	c.damage_enabled = game.setting("damage")
+	c.damage_enabled = game.setting("damage") and cfg.mode != "test"
 	if is_player:
 		var e: Dictionary = game.entry(id)
 		c.damage = e.get("damage", {}).duplicate() if not e.get("damage", {}).is_empty() else {"engine": 0.0, "aero": 0.0, "susp": 0.0, "body": 0.0}
@@ -435,7 +445,7 @@ func _add_smoke(c) -> void:
 
 
 func _prepare_mode() -> void:
-	if cfg.mode == "tt" or cfg.mode == "practice":
+	if cfg.mode in ["tt", "practice", "test"]:
 		# targets from the car's ideal speed profile (built without touching the player's assists)
 		var ai := AI.new()
 		ai.car = player
@@ -688,7 +698,7 @@ func rewind_now() -> void:
 var _pack_t := 0.0
 func _pack_pressure(delta: float) -> void:
 	_pack_t -= delta
-	if _pack_t > 0.0 or player == null or not state.has(player) or cfg.mode in ["tt", "practice"] or autopilot:
+	if _pack_t > 0.0 or player == null or not state.has(player) or cfg.mode in ["tt", "practice", "test"] or autopilot:
 		return
 	_pack_t = 0.5
 	var pp: float = state[player].progress
@@ -839,7 +849,7 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 	if c == player:
 		st.trace = PackedFloat32Array()
 		var laps: int = cfg.laps
-		if cfg.mode == "tt" or cfg.mode == "practice":
+		if cfg.mode in ["tt", "practice", "test"]:
 			var medal := _medal(st.best)
 			var names := ["", "Bronze", "Silver", "Gold"]
 			hud.show_message(GameS.fmt_time(lt), ("Best lap  ·  " + names[medal]) if is_best and medal > 0 else ("Best lap" if is_best else ""), 2.4, UI.GOLD if is_best else UI.TEXT)
@@ -971,6 +981,8 @@ func _mode_line() -> String:
 			return "Bronze %s  ·  Silver %s  ·  Gold %s" % [GameS.fmt_time(tt_targets[0]), GameS.fmt_time(tt_targets[1]), GameS.fmt_time(tt_targets[2])]
 		"practice":
 			return "Practice  ·  %d laps" % cfg.laps
+		"test":
+			return "Test drive  ·  nothing is saved"
 		"overtake":
 			return "Finish in the top %d" % cfg.goal
 		"clean":
@@ -1077,7 +1089,7 @@ func _player_finish() -> void:
 	finish_t = 3.0
 	var st: Dictionary = state[player]
 	get_node("/root/Sfx").ui("racing", "race_finish", -4.0)
-	if cfg.mode == "tt" or cfg.mode == "practice":
+	if cfg.mode in ["tt", "practice", "test"]:
 		var medal := _medal(st.best)
 		hud.show_message(["Session over", "Bronze", "Silver", "Gold"][medal], "Best lap " + GameS.fmt_time(st.best), 3.0, [UI.TEXT, UI.BRONZE, UI.SILVER, UI.GOLD][medal])
 	else:
@@ -1114,7 +1126,7 @@ func _show_results() -> void:
 	for c in cars:
 		if c != player and state[c].best > 0.0 and state[c].best < st.best:
 			fastest = false
-	var res := {"position": ppos if not (cfg.mode in ["tt", "practice"]) else 0, "best_lap": st.best, "damage": player.damage.duplicate(),
+	var res := {"position": ppos if not (cfg.mode in ["tt", "practice", "test"]) else 0, "best_lap": st.best, "damage": player.damage.duplicate(),
 		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress, "grid": grid_pos,
 		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0}
 	if OS.get_environment("APEX_TEST") != "":
@@ -1125,7 +1137,7 @@ func _show_results() -> void:
 		if OS.get_environment("APEX_RESULTS") == "":
 			get_tree().quit()
 			return
-	var out: Dictionary = game.finish_race(res) if cfg.mode != "practice" else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
+	var out: Dictionary = game.finish_race(res) if not cfg.mode in ["practice", "test"] else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
 	results_ui = _results_panel(rows, out)
 	overlay.add_child(results_ui)
 	_pad_focus_in.call_deferred(results_ui)
@@ -1414,7 +1426,7 @@ func _pause_menu() -> void:
 		c.queue_free()
 	var v := UI.vbox(12)
 	v.set_anchors_preset(Control.PRESET_CENTER)
-	v.position = Vector2(-160, -200)
+	v.position = Vector2(-340 if cfg.mode == "test" else -160, -200)
 	v.custom_minimum_size = Vector2(320, 0)
 	paused_ui.add_child(v)
 	v.add_child(UI.heading("Paused", 48))
@@ -1428,8 +1440,12 @@ func _pause_menu() -> void:
 			_resume()))
 	var line := "Assists: %s%s%s" % ["ABS " if player.abs_on else "", "TC " if player.tc_on else "", "Steer" if player.steer_assist else ""]
 	v.add_child(UI.label(line, 14, UI.MUTED))
+	if cfg.mode == "test":
+		_test_presets()
 	if cfg.mode == "champ" and phase in ["intro", "lights", "racing"]:
 		v.add_child(UI.button("Retire from round", _confirm_retire))
+	elif cfg.mode == "test":
+		v.add_child(UI.button("Back to garage", _quit_race))
 	else:
 		v.add_child(UI.button("Quit to menu", _quit_race))
 	_pad_focus_in.call_deferred(paused_ui)
@@ -1496,6 +1512,43 @@ func _apply_live_settings() -> void:
 		rline.build(track, player, lm, builder.night)
 		rline.set_meta("mode", lm)
 	hud.reload_settings()
+
+
+## Test drive (build 15): the tuning presets in the pause menu. A tap saves the preset on the car
+## and restarts on the same circuit, so two setups can be felt back to back.
+func _test_presets() -> void:
+	if not game.owned(cfg.car):
+		return
+	var v := UI.vbox(10)
+	v.set_anchors_preset(Control.PRESET_CENTER)
+	v.position = Vector2(20, -200)
+	v.custom_minimum_size = Vector2(320, 0)
+	paused_ui.add_child(v)
+	var tune: Dictionary = game.entry(cfg.car).get("tune", {})
+	var cur := int(tune.get("preset", -1.0)) if tune.has("preset") else (0 if tune.is_empty() or tune.keys() == ["ride"] else -1)
+	v.add_child(UI.caps("Tuning preset" + ("" if cur >= 0 else "  ·  custom"), 12))
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 8)
+	g.add_theme_constant_override("v_separation", 8)
+	for i in Perf.PRESETS.size():
+		var b := Button.new()
+		b.text = Perf.PRESETS[i].name
+		b.custom_minimum_size = Vector2(0, 40)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UI.paint(b, i == cur, UI.CTA, 9, Vector4(10, 4, 10, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.12), UI.TEXT)
+		var pi_ := i
+		b.pressed.connect(func():
+			UI._click()
+			game.save.owned[cfg.car].tune = Perf.preset_tune(game.base(cfg.car), pi_, game.ride(cfg.car))
+			game.save_game()
+			game.go_scene("res://scenes/race.tscn"))
+		g.add_child(b)
+	v.add_child(g)
+	var dl := UI.label(Perf.PRESETS[cur].desc if cur >= 0 else "Your own tune from the garage.", 13, UI.MUTED)
+	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dl.custom_minimum_size = Vector2(320, 0)
+	v.add_child(dl)
 
 
 ## Leaving mid-race: the damage taken so far stays on the car.

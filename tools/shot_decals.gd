@@ -44,9 +44,9 @@ func _initialize() -> void:
 	var ride := float(OS.get_environment("RIDE")) if OS.get_environment("RIDE") != "" else 0.0
 	CarDecals.ride_visual(model, ride)
 	CarDecals.apply(model, [
-		{"t": "words_00", "side": "both", "x": 0.0, "y": 0.0, "s": 1.2, "r": 0.0},
-		{"t": "iconsa_03", "side": "top", "x": 0.55, "y": 0.0, "s": 0.7, "r": 0.0},
-		{"t": "swoosh_00", "side": "right", "x": -0.6, "y": 0.4, "s": 0.8, "r": 20.0},
+		{"t": "swoosh_00", "side": "both", "x": 0.0, "y": -0.2, "s": 1.3, "r": 0.0, "m": true},
+		{"t": "words_00", "side": "roof", "x": 0.0, "y": 0.0, "s": 0.8, "r": 0.0},
+		{"t": "iconsa_03", "side": "hood", "x": 0.0, "y": 0.0, "s": 0.7, "r": 0.0},
 		{"t": "words_14", "side": "rear", "x": 0.0, "y": 0.2, "s": 0.8, "r": 0.0},
 		{"t": "iconsb_02", "side": "front", "x": 0.0, "y": 0.0, "s": 0.4, "r": 0.0},
 	])
@@ -59,8 +59,7 @@ func _initialize() -> void:
 
 
 func _place() -> void:
-	cam.position = views[vi][1]
-	cam.look_at(Vector3(0, 0.6, 0))
+	cam.look_at_from_position(views[vi][1], Vector3(0, 0.6, 0))
 
 
 func _process(_d: float) -> bool:

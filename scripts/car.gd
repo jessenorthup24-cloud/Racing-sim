@@ -384,6 +384,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	var sub := substeps
 	var h := dt / sub
 	var mu: float = spec.tire_mu * tyre_grip() * Perf.ARCADE_GRIP
+	var grip_f: float = spec.get("grip_f", 1.0)
+	var grip_r: float = spec.get("grip_r", 1.0)
 	var stiff: float = spec.tire_stiff
 	if wear_on:
 		tyre_wear = minf(1.0, tyre_wear + absf(speed) * dt * wear_per_m + dt * 0.0015 * clampf(slip_max - 1.1, 0.0, 1.5))
@@ -412,7 +414,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		var vx := vp.dot(fdir)
 		var vy := vp.dot(rdir)
 		var load_ratio = w.fz / w.fz_static
-		var mu_eff = mu * w.grip * (1.0 - 0.09 * (load_ratio - 1.0))
+		var mu_eff = mu * w.grip * (1.0 - 0.09 * (load_ratio - 1.0)) * (grip_f if w.front else grip_r)
 		var fmax = mu_eff * w.fz
 		var denom := maxf(absf(vx), 3.0)
 		var tan_a := vy / denom

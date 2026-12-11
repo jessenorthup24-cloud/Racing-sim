@@ -53,11 +53,23 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   and gloss, metallic or matte finishes.
 - **Decals** (build 13, `car_decals.gd`, `assets/decals`, `data/decals.json`): 102 stickers
   (words, flames, icons) in the garage Decals tab. Each is a Decal projected on the body only
-  (render layer 11), placed on both sides, left, right, top, front or rear, with position, size
-  and rotation; up to 8 per car (the mobile renderer's per-mesh limit). Saved per owned car.
+  (render layer 11), placed on both sides, left, right, roof, hood, front or rear, with position,
+  size and rotation; up to 8 per car (the mobile renderer's per-mesh limit). Saved per owned car.
+  Build 15: the roof and hood are found per model from the body's height profile (so a sticker
+  sits on the roof panel or the bonnet, not across the windscreen), and a sticker on both sides
+  can be mirrored (the left copy is flipped so flames point forward on both sides) or the same
+  way round.
 - **Ride height** (build 13): a tuning slider, -50 to +50 mm. Moves the suspension mounts (and the
   body in the showroom); lower drops the centre of gravity and adds downforce on cars with aero,
   but leaves less travel; higher does the reverse.
+- **Tuning presets** (build 15, `Perf.PRESETS`): Stock, Agile, Stable, Drift and Top speed on the
+  Tuning tab, each set from the car's own stock values; moving a slider makes it a custom tune.
+  The anti-roll bars now move the grip balance between the axles (a stiffer front pushes, a
+  stiffer rear rotates) so tunes are felt. `tools/test_presets.gd` measures each preset on a
+  flat plane (bend, power slide, 0-100, 0-160, 400 m, top speed).
+- **Test drive** (build 15): a button in the garage drives the current car, as tuned, alone on
+  any circuit with no laps to count. No money, damage, records, ghosts or stats change, and the
+  pause menu switches presets and restarts on the spot.
 - **Toon look** (build 14, `toon.gd`, `style_fx.gd`; Settings > Toon look, on by default): cel
   shading (toon diffuse and highlights) on cars and the world, an ink outline pass on car bodies,
   a colour grade per time of day (3D lookup table: day, dusk, night, rain, fog) and a banded sky
@@ -139,6 +151,7 @@ captures the showroom swap part way through. `python3 tools/career_sim.py` model
 `tools/test_decals.gd` checks sticker data and that stickers land on the car models;
 `tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers;
 `tools/shot_fx.gd` renders the toon smoke, sparks and impact flash. `APEX_SHOTS=start:end:step` in a
-test race (with a display and Vulkan) saves screenshots to /tmp/shots.
+test race (with a display and Vulkan) saves screenshots to /tmp/shots; `APEX_PAUSESHOT=1` saves the
+pause menu to /tmp/pause.png and quits. `APEX_MENU_SHOTS=testdrive` captures the test drive picker.
 `godot --headless --path . -s tools/test_save.gd` runs the save/load tests (round trip,
 interrupted writes, damaged and old files) and restores any existing save afterwards.
