@@ -67,6 +67,18 @@ const THEMES := {
 		"trees": ["CommonTree_1", "CommonTree_2", "CommonTree_4", "BirchTree_1", "Willow_1", "PineTree_2"], "tree_gap": 9.0, "tree_s": 3.0,
 		"band1": Color(0.1, 0.3, 0.7), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 1.0, "skyline": true,
 	},
+	# the drag strip (build 33): open desert at the edge of town, a city skyline far off
+	"dragway": {
+		"sun": Vector2(9, 250), "sun_col": Color(1.0, 0.7, 0.48), "sun_e": 1.1, "night": false, "dusk": true,
+		"sky_top": Color(0.16, 0.22, 0.48), "sky_hor": Color(0.98, 0.66, 0.44), "sky_bot": Color(0.42, 0.3, 0.26), "stars": 0.05, "glow": Color(0.3, 0.12, 0.05),
+		"amb": 0.7, "fog": Color(0.86, 0.6, 0.45), "fog_d": 0.0009, "exposure": 1.05,
+		"ground_a": Color(0.78, 0.62, 0.44), "ground_b": Color(0.7, 0.54, 0.38), "urban": 0.0,
+		"bld": [Color(0.86, 0.84, 0.8), Color(0.72, 0.7, 0.68), Color(0.9, 0.78, 0.6), Color(0.55, 0.58, 0.62)],
+		"bld_h": Vector2(6, 12), "style": Vector2(0.1, 0.4), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": false,
+		"trees": ["PalmTree_1", "PalmTree_4"], "tree_gap": 40.0, "tree_s": 2.8,
+		"band1": Color(0.9, 0.45, 0.05), "band2": Color(0.12, 0.12, 0.14), "rows": 2, "lamp": true, "neon": 0.0, "park": 0.0,
+		"sparse": 0.85, "skyline": true, "flood": true,
+	},
 }
 
 ## Light for a time of day other than the circuit's own (the sun keeps the circuit's bearing).

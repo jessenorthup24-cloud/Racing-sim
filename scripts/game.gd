@@ -102,6 +102,28 @@ const DRIFT_TIERS := [
 		["riviera", "dusk", "fog", 120, "Harbour fog"], ["oldcity", "night", "wet", 120, "Wet boulevard"]]},
 ]
 const DRIFT_PAY := [0.0, 0.3, 0.55, 0.9]   # share of the event reward a medal is worth
+## Drag events (build 33): five tiers, one per class from D to S, four head-to-head runs each on
+## Mesa Dragway. Each row: distance in metres, time of day, name, where the rival's PI sits in the
+## class (0 its bottom, 1 its top), and how sharp the rival is off the line and on the shifts.
+## The last run of each tier is against that class's top driver.
+const DRAG_TIERS := [
+	{"cls": "D", "name": "Street eighths", "boss": "Rosa Vega", "events": [
+		[201.17, "dusk", "Eighth mile", 0.3, 0.45], [402.34, "dusk", "First quarter", 0.45, 0.55],
+		[402.34, "night", "Midnight quarter", 0.6, 0.65], [804.67, "dusk", "Half mile against Rosa", 0.92, 0.8]]},
+	{"cls": "C", "name": "Weekend warriors", "boss": "Dmitri Hale", "events": [
+		[201.17, "day", "Noon eighth", 0.3, 0.5], [402.34, "dusk", "Sunset quarter", 0.45, 0.6],
+		[402.34, "night", "Lights out quarter", 0.62, 0.7], [804.67, "night", "Half mile against Dmitri", 0.92, 0.82]]},
+	{"cls": "B", "name": "Bracket kings", "boss": "June Okafor", "events": [
+		[201.17, "night", "Night eighth", 0.3, 0.55], [402.34, "day", "Heat haze quarter", 0.5, 0.65],
+		[402.34, "dusk", "Golden hour quarter", 0.65, 0.72], [804.67, "dusk", "Half mile against June", 0.93, 0.85]]},
+	{"cls": "A", "name": "Big power", "boss": "Marco Lind", "events": [
+		[201.17, "dusk", "Dusk eighth", 0.35, 0.6], [402.34, "night", "Night quarter", 0.5, 0.7],
+		[402.34, "day", "Open desert quarter", 0.68, 0.78], [804.67, "night", "Half mile against Marco", 0.94, 0.88]]},
+	{"cls": "S", "name": "Top of the strip", "boss": "Kai Mercer", "events": [
+		[201.17, "night", "Short and sharp", 0.35, 0.65], [402.34, "dusk", "Fast quarter", 0.55, 0.75],
+		[402.34, "night", "Last light quarter", 0.7, 0.82], [804.67, "dusk", "Half mile against Kai", 0.95, 0.9]]},
+]
+const DRAG_PAY := [0.5, 0.7, 0.85, 1.5]   # share of the class pay each run of a tier is worth, first win
 const RIVALS := {"D": "T. Brennan", "C": "K. Tanaka", "B": "G. Marchetti", "A": "S. Lindqvist", "S": "L. Fontaine", "R": "M. Varga"}
 
 var cars: Array = []
@@ -114,6 +136,7 @@ var _pi_cache := {}
 var _events: Array = []
 var _series_events: Array = []
 var _drift_events: Array = []
+var _drag_events: Array = []
 var _drift_targets := {}
 var _pi_max := {}
 var _body_of := {}
@@ -142,6 +165,10 @@ func _ready() -> void:
 			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s%s.json" % [t, suffix]))
 			tracks[t + suffix] = {"id": t + suffix, "name": d.name, "city": d.city, "inspired": d.inspired, "theme": d.theme,
 				"length": d.length, "laps": d.laps, "reverse": d.get("reverse", false), "night": d.theme in ["marina", "neon"]}
+	# the drag strip (build 33): not one of the circuits, so it stays out of every lap list
+	var dw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/dragway.json"))
+	tracks["dragway"] = {"id": "dragway", "name": dw.name, "city": dw.city, "inspired": dw.inspired, "theme": dw.theme,
+		"length": dw.length, "laps": 1, "reverse": false, "night": false}
 	for b in BODIES:
 		for t in b[2]:
 			_body_of[t] = b[0]
@@ -149,6 +176,7 @@ func _ready() -> void:
 	_build_events()
 	_build_series()
 	_build_drift()
+	_build_drag()
 	# the soundtrack player lives beside the other services; made here so it can arrive over the air
 	if get_tree().root.get_node_or_null("Music") == null:
 		music = load("res://scripts/music.gd").new()
@@ -161,7 +189,7 @@ func _ready() -> void:
 func default_save() -> Dictionary:
 	return {
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
-		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {},
+		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {},
 		"settings": {
@@ -254,6 +282,9 @@ func _sanitize() -> void:
 			save[k] = def[k]
 	save.money = maxi(int(save.money), 0)
 	save.xp = maxi(int(save.xp), 0)
+	for k in save.drag.keys():
+		if not save.drag[k] is Dictionary:
+			save.drag.erase(k)
 	save.current = str(save.current)
 	save.starter = bool(save.starter)
 	# look-alikes that were folded into one car per body: the owned one becomes its twin,
@@ -1221,6 +1252,158 @@ func drift_tier_was_open(ti: int, just_won: String) -> bool:
 	return n >= 3
 
 
+# ------------------------------------------------------------------ drag (build 33)
+func _build_drag() -> void:
+	_drag_events.clear()
+	for ti in DRAG_TIERS.size():
+		var tier: Dictionary = DRAG_TIERS[ti]
+		for k in tier.events.size():
+			var row: Array = tier.events[k]
+			var id := "drag_%s_%d" % [tier.cls, k + 1]
+			_drag_events.append({"id": id, "cls": tier.cls, "tier": ti, "k": k, "name": row[2], "dist": float(row[0]), "time": row[1],
+				"spot": float(row[3]), "sharp": float(row[4]), "boss": k == tier.events.size() - 1,
+				"reward": int(CLASS_PAY[tier.cls] * DRAG_PAY[k])})
+
+
+func drag_events() -> Array:
+	return _drag_events
+
+
+func drag_event(id: String) -> Dictionary:
+	for e in _drag_events:
+		if e.id == id:
+			return e
+	return {}
+
+
+func drag_state(id: String) -> Dictionary:
+	return save.drag.get(id, {})
+
+
+## A tier opens once three runs of the tier before it are won.
+func drag_tier_open(ti: int) -> bool:
+	if ti <= 0:
+		return true
+	return drag_wins(ti - 1) >= 3
+
+
+func drag_wins(ti: int, leave_out := "") -> int:
+	var n := 0
+	for e in _drag_events:
+		if int(e.tier) == ti and e.id != leave_out and bool(drag_state(e.id).get("won", false)):
+			n += 1
+	return n
+
+
+## "1/8 mile", "1/4 mile" or "1/2 mile" for a distance in metres.
+## A speed given in km/h, in the player's units ("145 mph").
+func speed_text(kmh: float) -> String:
+	if setting("units") == "kmh":
+		return "%d km/h" % int(round(kmh))
+	return "%d mph" % int(round(kmh / 1.609344))
+
+
+static func drag_dist_name(m: float) -> String:
+	if m < 300.0:
+		return "1/8 mile"
+	if m < 600.0:
+		return "1/4 mile"
+	return "1/2 mile"
+
+
+## The rival for an event: always the same car and driver, so a lost run can be learned and won.
+## Its PI sits at the event's spot in the class (shown on the event card, so the rating tells you
+## how strong it is), from cars that can reach the class. How sharp it launches and shifts comes
+## from the event and the AI level.
+func drag_rival(e: Dictionary, car_id: String) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(e.id))
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
+	var pool: Array = cars.filter(func(x): return x.id != car_id and can_reach(x.id, e.cls) and not bool(x.get("electric", false)))
+	if pool.is_empty():
+		pool = cars.filter(func(x): return x.id != car_id)
+	# the spot runs from the slowest stock car that fits the class to the top of the class
+	var lo := int(c.max)
+	for x in pool:
+		if int(x.pi) >= int(c.min):
+			lo = mini(lo, int(x.pi))
+	lo = clampi(lo, int(c.min), int(c.max))
+	var target := int(lerpf(float(lo), float(c.max), float(e.spot)))
+	pool.sort_custom(func(a, b): return str(a.id) < str(b.id))
+	var best := {}
+	var best_d := 99999
+	var under: Array = pool.filter(func(x): return int(x.pi) <= target and int(x.pi) >= target - 160)
+	if under.size() >= 3:
+		pool = under
+	for tries in 12:
+		var car: Dictionary = pool[rng.randi() % pool.size()]
+		var up := fit_upgrades(car.id, target, rng, int(c.min), int(c.max))
+		var rp := Perf.pi(Perf.build(base(car.id), up, {}))
+		if rp < int(c.min) or rp > int(c.max):
+			continue
+		if absi(rp - target) < best_d:
+			best_d = absi(rp - target)
+			best = {"id": car.id, "up": up, "pi": rp}
+		if best_d <= 6:
+			break
+	if best.is_empty():
+		var car0: Dictionary = pool[0]
+		best = {"id": car0.id, "up": {}, "pi": int(base(car0.id).pi)}
+	var bs: Dictionary = Perf.build(base(str(best.id)), best.up, {})
+	best.kw = int(round(float(bs.power_kw)))
+	best.kg = int(round(float(bs.mass)))
+	var lvl := clampi(int(setting("difficulty")), 0, 3)
+	var names := ["J. Reyes", "P. Doyle", "N. Sato", "C. Walsh", "B. Ortiz", "H. Kerr", "V. Lund", "F. Adeyemi"]
+	best.name = str(DRAG_TIERS[int(e.tier)].boss) if bool(e.boss) else names[rng.randi() % names.size()]
+	best.sharp = clampf(float(e.sharp) + (lvl - 1) * 0.08, 0.2, 0.97)
+	best.skill = 0.9
+	best.aggression = 0.2
+	return best
+
+
+func start_drag(e: Dictionary) -> void:
+	var car := current()
+	if not class_ok(car, e.cls) or not drag_tier_open(int(e.tier)):
+		push_warning("start_drag: %s is not class %s, or the tier is shut" % [car, e.cls])
+		return
+	return_page = "drag"
+	pending = {"mode": "drag", "event": "", "drag": e.id, "track": "dragway", "laps": 1, "car": car,
+		"field": [drag_rival(e, car)], "grid": "mid", "reward": e.reward, "cls": e.cls, "goal": 0, "round": 0,
+		"dist": e.dist, "weather": "dry", "time": e.time, "tyres": false}
+	_set_variant()
+	_go_race()
+
+
+## The pay for a drag run: the full prize the first time it is won, a fifth of it for a repeat
+## win, nothing for a loss. Keeps the best time.
+func drag_result(p: Dictionary, r: Dictionary, mult: float, notes: Array) -> Dictionary:
+	var id: String = p.drag
+	var won := bool(r.get("drag_won", false))
+	var et := float(r.get("drag_et", 0.0))
+	var st: Dictionary = drag_state(id)
+	var was_won := bool(st.get("won", false))
+	var earned := 0
+	if won and not was_won:
+		earned = int(p.reward * mult)
+		notes.append("First win here")
+	elif won:
+		earned = int(p.reward * 0.2 * mult)
+	var old_best := float(st.get("best", 0.0))
+	if et > 0.0 and (old_best <= 0.0 or et < old_best):
+		if old_best > 0.0:
+			notes.append("New best time, %.3f s quicker" % (old_best - et))
+		st.best = et
+	st.won = was_won or won
+	st.runs = int(st.get("runs", 0)) + 1
+	save.drag[id] = st
+	var e := drag_event(id)
+	if won and not was_won and not e.is_empty():
+		var ti := int(e.tier)
+		if ti + 1 < DRAG_TIERS.size() and drag_wins(ti) == 3:
+			notes.append("%s drags are open" % DRAG_TIERS[ti + 1].cls)
+	return {"earned": earned, "success": won}
+
+
 # ------------------------------------------------------------------ career
 func events() -> Array:
 	return _events
@@ -1576,6 +1759,10 @@ func finish_race(r: Dictionary) -> Dictionary:
 			var dr := drift_result(p, r, mult, notes)
 			earned = int(dr.earned)
 			success = bool(dr.success)
+		"drag":
+			var gr := drag_result(p, r, mult, notes)
+			earned = int(gr.earned)
+			success = bool(gr.success)
 	# racecraft bonuses on top of the prize: a clean race, the fastest lap, places made up
 	var st0: Dictionary = save.stats
 	var racing: bool = p.mode in ["race", "quick", "duel", "overtake", "clean", "champ"]
@@ -1728,6 +1915,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 		xp += (50 if clean_run else 0) + (40 if fastest else 0) + 25 * gained
 	elif p.mode in ["tt", "drift"]:
 		xp += [0, 70, 120, 200][int(r.get("medal", 0))]
+	elif p.mode == "drag":
+		xp += 60 if bool(r.get("drag_won", false)) else 20
 	if success:
 		xp += 80
 	xp = int(xp * (0.8 + 0.4 * (mult - 0.8) / 0.75))

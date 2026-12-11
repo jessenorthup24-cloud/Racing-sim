@@ -46,6 +46,7 @@ var _tick := 0.0
 
 # touch
 var pads := {}        # name -> Control
+var drag := false     # drag runs: just the throttle (before the green) and a big Shift button
 var touches := {}     # index -> pad name
 var steer_l := false
 var steer_r := false
@@ -337,9 +338,10 @@ const PAD_DEFAULTS := {
 	"hand": [Rect2(-346, -318, 128, 104), true],
 	"up": [Rect2(-112, -330, 88, 66), true],
 	"down": [Rect2(-206, -330, 88, 66), true],
+	"shift": [Rect2(24, -250, 230, 226), false],
 }
 
-const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down"}
+const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down", "shift": "Shift"}
 
 
 ## Which buttons show: the steering arrows unless tilt steers, the shift buttons with manual gears.
@@ -393,7 +395,7 @@ func _build_pads() -> void:
 		tilt_meter.draw.connect(_draw_tilt)
 		root.add_child(tilt_meter)
 	var vs := get_viewport().get_visible_rect().size
-	var rects := pad_rects(game, vs, pads_in_use(game))
+	var rects := pad_rects(game, vs, ["gas", "shift"], false) if drag else pad_rects(game, vs, pads_in_use(game))
 	for n in rects:
 		_pad(n, rects[n])
 	var op: float = game.setting("touch_opacity")
@@ -438,6 +440,14 @@ static func draw_pad(c: Control, name: String, pressed: bool) -> void:
 			c.draw_rect(Rect2(m + Vector2(-34, -34), Vector2(68, 44)), col, false, 3.0)
 			c.draw_line(m + Vector2(-24, -12), m + Vector2(24, -12), col, 3.0)
 			c.draw_string(UI.display(700), Vector2(0, c.size.y - 18), "BRAKE", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 15, col)
+		"shift":
+			# lights up green while the revs are in the shift band
+			var hot: bool = c.get_meta("hot", false)
+			if hot:
+				c.draw_style_box(UI.sb(Color(UI.GOOD, 0.3), UI.GOOD, 22, 3), r)
+			var sc := Color(UI.GOOD, 1.0) if hot else col
+			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 6), "SHIFT", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 34, sc)
+			c.draw_string(UI.body(600), Vector2(0, c.size.y - 22), "in the green", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 14, Color(sc, 0.7))
 		"up":
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
 		"down":
@@ -490,9 +500,10 @@ func _build_center() -> void:
 	# the rev gauge for the start (build 19): the needle follows the revs while the lights count
 	# down; keep it in the green band as they go out for the best getaway
 	launch_gauge = Control.new()
+	# a round tachometer with a needle (build 33, Jesse: a real dial, not a bar)
 	launch_gauge.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	launch_gauge.position = Vector2(-170, 166)
-	launch_gauge.size = Vector2(340, 62)
+	launch_gauge.position = Vector2(-120, 162)
+	launch_gauge.size = Vector2(240, 246)
 	launch_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	launch_gauge.draw.connect(_draw_launch_gauge)
 	launch_gauge.visible = false
@@ -555,25 +566,59 @@ func _draw_launch_gauge() -> void:
 	if car == null or not car.prestart:
 		return
 	var g := launch_gauge
-	g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 14), Rect2(Vector2.ZERO, g.size))
-	var x0 := 16.0
-	var w := g.size.x - 32.0
-	var y := 12.0
-	var h := 14.0
+	var c := Vector2(g.size.x * 0.5, 112.0)
+	var r := 104.0
 	var z: Vector2 = car.launch_zone()
 	var red: float = car.spec.redline
 	var x := clampf(car.rpm / red, 0.0, 1.0)
 	var in_zone := x >= z.x and x <= z.y
-	g.draw_rect(Rect2(x0, y, w, h), Color(1, 1, 1, 0.1))
-	g.draw_rect(Rect2(x0 + w * z.x, y, w * (z.y - z.x), h), Color(UI.GOOD, 0.85 if in_zone else 0.45))
-	g.draw_rect(Rect2(x0 + w * 0.92, y, w * 0.08, h), Color(UI.BAD, 0.5))
-	g.draw_rect(Rect2(x0, y, w * x, h), Color(UI.GOOD if in_zone else UI.TEXT, 0.35))
-	var nx := x0 + w * x
-	g.draw_rect(Rect2(nx - 2.0, y - 5.0, 4.0, h + 10.0), UI.GOOD if in_zone else UI.TEXT)
-	var f := UI.body(600)
-	var txt := "Hold the revs in the green" if not in_zone else "Hold it there"
-	var tw := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
-	g.draw_string(f, Vector2((g.size.x - tw) * 0.5, 50), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UI.GOOD if in_zone else UI.MUTED)
+	var a0 := deg_to_rad(135.0)
+	var sweep := deg_to_rad(270.0)
+	# the dial face
+	g.draw_circle(c, r + 6.0, Color(0.03, 0.03, 0.04, 0.88))
+	g.draw_arc(c, r + 6.0, 0.0, TAU, 64, UI.LINE, 2.0, true)
+	var band := 10.0
+	var rb := r - 8.0
+	g.draw_arc(c, rb, a0, a0 + sweep, 48, Color(1, 1, 1, 0.08), band)
+	# the green launch zone and the red line
+	g.draw_arc(c, rb, a0 + sweep * z.x, a0 + sweep * z.y, 16, Color(UI.GOOD, 0.95 if in_zone else 0.6), band)
+	g.draw_arc(c, rb, a0 + sweep * 0.92, a0 + sweep, 8, Color(UI.BAD, 0.75), band)
+	# ticks every 1000 rpm, with the number in thousands
+	var f := UI.display(700)
+	var k := 0
+	while k * 1000.0 <= red + 1.0:
+		var t := k * 1000.0 / red
+		var ang := a0 + sweep * t
+		var d := Vector2(cos(ang), sin(ang))
+		g.draw_line(c + d * (rb - band * 0.5 - 2.0), c + d * (rb - band * 0.5 - 12.0), Color(1, 1, 1, 0.8), 2.0, true)
+		var lab := str(k)
+		var ls := f.get_string_size(lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 16)
+		var lp := c + d * (rb - 30.0)
+		g.draw_string(f, lp + Vector2(-ls.x * 0.5, 6.0), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.75))
+		if k * 1000.0 + 500.0 < red:
+			var ah := a0 + sweep * (k * 1000.0 + 500.0) / red
+			var dh := Vector2(cos(ah), sin(ah))
+			g.draw_line(c + dh * (rb - band * 0.5 - 2.0), c + dh * (rb - band * 0.5 - 7.0), Color(1, 1, 1, 0.4), 1.5, true)
+		k += 1
+	# the needle
+	var na := a0 + sweep * x
+	var nd := Vector2(cos(na), sin(na))
+	var ncol: Color = UI.GOOD if in_zone else (UI.BAD if x > 0.92 else Color(1.0, 0.42, 0.2))
+	g.draw_line(c - nd * 14.0, c + nd * (rb + 2.0), ncol, 4.0, true)
+	g.draw_circle(c, 9.0, Color(0.12, 0.12, 0.14))
+	g.draw_circle(c, 5.0, ncol)
+	# the revs as a number, and what to do
+	var rp := "%d" % int(round(car.rpm / 10.0) * 10.0)
+	var rs := f.get_string_size(rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+	g.draw_string(f, Vector2(c.x - rs * 0.5, c.y + 52.0), rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, UI.GOOD if in_zone else UI.TEXT)
+	var fb := UI.body(600)
+	var u := "RPM"
+	var us := fb.get_string_size(u, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	g.draw_string(fb, Vector2(c.x - us * 0.5, c.y + 68.0), u, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.MUTED)
+	var txt := "Hold the needle in the green" if not in_zone else "Hold it there"
+	var tw := fb.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(c.x - tw * 0.5 - 14.0, 220.0, tw + 28.0, 26.0))
+	g.draw_string(fb, Vector2(c.x - tw * 0.5, 238.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.GOOD if in_zone else UI.TEXT)
 
 
 func set_lights(n: int, green := false) -> void:
@@ -694,7 +739,10 @@ func _pad_at(pos: Vector2) -> String:
 
 
 func _on_pad_down(p: String) -> void:
-	if p == "up":
+	if p == "shift":
+		if race and race.drag_mode:
+			race.drag_mode.shift()
+	elif p == "up":
 		car.shift_up()
 	elif p == "down":
 		car.shift_down()
@@ -804,6 +852,11 @@ func _process(delta: float) -> void:
 	_tick -= delta
 	rpm_bar.queue_redraw()
 	var show_gauge: bool = car != null and car.prestart
+	if drag and pads.has("shift") and race and race.drag_mode:
+		var hot: bool = race.drag_mode.in_band()
+		if pads.shift.get_meta("hot", false) != hot:
+			pads.shift.set_meta("hot", hot)
+			pads.shift.queue_redraw()
 	if launch_gauge.visible != show_gauge:
 		launch_gauge.visible = show_gauge
 	if show_gauge:

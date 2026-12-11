@@ -30,6 +30,7 @@ var _refresh := false
 var _page_sc: ScrollContainer
 var dealer_sel := ""
 var drift_tier := 0        # the class tier open on the Drift page
+var drag_tier := 0         # the class tier open on the Drag page
 var series_sel := ""       # the series open on the Series page ("" lists them all)
 var dealer_body := "all"   # dealer filter by body type ("all" or a GameS.BODIES id)
 var dealer_sort := 0       # 0 price low-high, 1 price high-low, 2 PI, 3 name
@@ -99,6 +100,8 @@ func _ready() -> void:
 			series_sel = str(pd.series)
 		elif game.return_page == "drift" and pd.has("drift"):
 			drift_tier = int(game.drift_event(str(pd.drift)).get("tier", 0))
+		elif game.return_page == "drag" and pd.has("drag"):
+			drag_tier = int(game.drag_event(str(pd.drag)).get("tier", 0))
 		elif game.return_page == "quick" and pd.has("track"):
 			q_track = str(pd.track).trim_suffix("_r")
 			q_var = str(pd.get("variant", pd.track))
@@ -190,6 +193,17 @@ func _menu_shots(pages: PackedStringArray) -> void:
 				await RenderingServer.frame_post_draw
 				get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_car_%s_f%02d.png" % [n, parts[1], k])
 			n += 1
+			continue
+		if parts[0] == "dragrun":
+			# a drag run's card: you and the rival, PI against PI
+			_go("drag")
+			_drag_modal(game.drag_event(parts[1]))
+			for i in 15:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_dragrun.png" % n)
+			n += 1
+			_close_modal()
 			continue
 		if parts[0] == "testdrive":
 			_go("garage")
@@ -443,7 +457,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventJoypadButton and event.pressed and modal == null:
-		var order := ["home", "career", "series", "drift", "quick", "garage", "dealer", "daily", "settings"]
+		var order := ["home", "career", "series", "drift", "drag", "quick", "garage", "dealer", "daily", "settings"]
 		var k := order.find(page)
 		if event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
 			UI._click()
@@ -495,7 +509,7 @@ func _build_ui() -> void:
 	rail.position = Vector2(22, 96)
 	ui.add_child(rail)
 	nav_rail = rail
-	for item in [["home", "Home"], ["career", "Career"], ["series", "Series"], ["drift", "Drift"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
+	for item in [["home", "Home"], ["career", "Career"], ["series", "Series"], ["drift", "Drift"], ["drag", "Drag"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
 		var b := Button.new()
 		b.text = item[1]
 		b.custom_minimum_size = Vector2(150, 48)
@@ -785,6 +799,8 @@ func _go(p: String) -> void:
 			_page_series()
 		"drift":
 			_page_drift()
+		"drag":
+			_page_drag()
 		"quick":
 			_page_quick()
 		"garage":
@@ -1362,6 +1378,179 @@ func _drift_modal(e: Dictionary) -> void:
 			_go("dealer"), true, 0))
 	if ok:
 		bh.add_child(UI.button("Start", func(): game.start_drift(e), true, 180))
+	v.add_child(bh)
+
+
+# ------------------------------------------------------------------ drag (build 33)
+func _page_drag() -> void:
+	show_car(game.current())
+	var v := _page_panel(760)
+	v.add_child(UI.heading("Drag", 40))
+	var l := UI.label("Head to head down Mesa Dragway. Hold the needle in the green for the launch, then hit Shift while the revs are in the green band. Every rival's PI is on its card, so you can see how close your car is before you line up. Win three runs in a class to open the next, and the last run in each is that class's best driver.", 15, UI.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(l)
+	var tabs := UI.hbox(8)
+	for ti in GameS.DRAG_TIERS.size():
+		var tier: Dictionary = GameS.DRAG_TIERS[ti]
+		var open: bool = game.drag_tier_open(ti)
+		var col: Color = Perf.CLASSES[Perf.class_index(tier.cls)].color
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(118, 52)
+		b.text = ("%s  %d/4" % [tier.cls, game.drag_wins(ti)]) if open else ("%s  locked" % tier.cls)
+		UI.paint(b, ti == drag_tier, col if open else UI.FAINT, 10, Vector4(10, 6, 10, 6), UI.BG, Color(0, 0, 0, 0), Color(col, 0.35) if open else Color(1, 1, 1, 0.08), Color(col, 0.85) if open else UI.FAINT)
+		var t_i := ti
+		b.pressed.connect(func():
+			UI._click()
+			drag_tier = t_i
+			_go("drag"))
+		tabs.add_child(b)
+	v.add_child(tabs)
+	var tier: Dictionary = GameS.DRAG_TIERS[drag_tier]
+	var hh := UI.hbox(10)
+	hh.add_child(UI.label(tier.name, 22, UI.TEXT, UI.display(700)))
+	hh.add_child(UI.spacer(0, 0, true))
+	var cur: String = game.current()
+	var ok: bool = game.class_ok(cur, tier.cls)
+	hh.add_child(UI.label("Your car:", 14, UI.MUTED))
+	hh.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
+	hh.add_child(UI.label(_fit_word(cur, tier.cls), 14, UI.GOOD if ok else UI.BAD, UI.body(600)))
+	v.add_child(hh)
+	if not game.drag_tier_open(drag_tier):
+		var prev: String = GameS.DRAG_TIERS[drag_tier - 1].cls
+		v.add_child(UI.label("Win three of the %s runs to open these." % prev, 15, UI.GOLD))
+	for e in game.drag_events():
+		if int(e.tier) == drag_tier:
+			v.add_child(_drag_row(e))
+
+
+var _drag_rivals := {}
+
+## The rival for an event with the car now chosen, worked out once per car.
+func _drag_rival(e: Dictionary) -> Dictionary:
+	var k: String = str(e.id) + "|" + str(game.current())
+	if not _drag_rivals.has(k):
+		_drag_rivals[k] = game.drag_rival(e, game.current())
+	return _drag_rivals[k]
+
+
+## Your PI against the rival's: ahead, level or behind, in plain words.
+func _pi_gap(rival_pi: int) -> Array:
+	var d: int = game.pi(game.current()) - rival_pi
+	if d >= 10:
+		return ["You're %d PI up" % d, UI.GOOD]
+	if d <= -10:
+		return ["You're %d PI down" % -d, UI.BAD]
+	return ["Level on PI", UI.GOLD]
+
+
+func _drag_row(e: Dictionary) -> Control:
+	var open: bool = game.drag_tier_open(int(e.tier))
+	var st: Dictionary = game.drag_state(e.id)
+	var rv := _drag_rival(e)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.045 if open else 0.02), Color(0, 0, 0, 0), 14, 0, Vector4(16, 12, 16, 12)))
+	var h := UI.hbox(14)
+	p.add_child(h)
+	var tv := UI.vbox(0)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_child(UI.label(e.name, 19, UI.TEXT if open else UI.MUTED, UI.body(600)))
+	tv.add_child(UI.label("%s  ·  %s  ·  %s" % [GameS.drag_dist_name(e.dist), Variants.conditions(Variants.make("dragway", e.time, "dry")), rv.name], 13, UI.GOLD if e.boss else UI.MUTED))
+	h.add_child(tv)
+	var rvv := UI.vbox(0)
+	rvv.custom_minimum_size = Vector2(130, 0)
+	rvv.add_child(UI.caps("Rival", 11))
+	var rb := UI.class_badge(Perf.pi_class(int(rv.pi)), int(rv.pi), 14)
+	rb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	rvv.add_child(rb)
+	h.add_child(rvv)
+	var bv := UI.vbox(2)
+	bv.custom_minimum_size = Vector2(96, 0)
+	var won := bool(st.get("won", false))
+	bv.add_child(UI.label("Won" if won else ("Lost" if int(st.get("runs", 0)) > 0 else "Not run"), 14, UI.GOOD if won else UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER))
+	if float(st.get("best", 0.0)) > 0.0:
+		bv.add_child(UI.label("Best %.3f s" % float(st.best), 13, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER))
+	h.add_child(bv)
+	var btn := Button.new()
+	btn.flat = true
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), Color(0, 0, 0, 0), 14))
+	btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 14))
+	btn.disabled = not open
+	btn.pressed.connect(func():
+		UI._click()
+		_drag_modal(e))
+	p.add_child(btn)
+	return p
+
+
+func _drag_modal(e: Dictionary) -> void:
+	var v := _modal(620)
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
+	v.add_child(UI.caps("Drag  ·  %s class, up to PI %d" % [e.cls, c.max], 13))
+	v.add_child(UI.heading(e.name, 38))
+	v.add_child(UI.label("Mesa Dragway  ·  %s  ·  %s" % [GameS.drag_dist_name(e.dist), Variants.conditions(Variants.make("dragway", e.time, "dry"))], 15, UI.MUTED))
+	var rv := _drag_rival(e)
+	var cur: String = game.current()
+	var ok: bool = game.class_ok(cur, e.cls)
+	# you and the rival side by side, PI against PI
+	var row := UI.hbox(22)
+	var my: Dictionary = game.spec(cur)
+	for who in [["You", game.base(cur).name, game.pi(cur), UI.ACCENT, int(round(float(my.power_kw))), int(round(float(my.mass)))], [str(rv.name), game.base(str(rv.id)).name, int(rv.pi), UI.TEXT, int(rv.kw), int(rv.kg)]]:
+		var tv := UI.vbox(2)
+		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tv.add_child(UI.caps(who[0], 12, who[3]))
+		tv.add_child(UI.label(who[1], 17, UI.TEXT, UI.body(600)))
+		var wb := UI.class_badge(Perf.pi_class(int(who[2])), int(who[2]), 15)
+		wb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		tv.add_child(wb)
+		tv.add_child(UI.label("%d kW  ·  %d kg" % [who[4], who[5]], 14, UI.MUTED))
+		row.add_child(tv)
+	var pv := UI.vbox(0)
+	pv.add_child(UI.caps("First win pays", 12))
+	var mult: float = GameS.DIFFS[int(game.setting("difficulty"))].pay
+	pv.add_child(UI.money(int(e.reward * mult), 22, UI.GOLD))
+	row.add_child(pv)
+	v.add_child(row)
+	if ok:
+		var gap := _pi_gap(int(rv.pi))
+		v.add_child(UI.label(gap[0] + (". The PI gap counts most on the longer runs." if e.dist > 300.0 else "."), 15, gap[1], UI.body(600)))
+	var st: Dictionary = game.drag_state(e.id)
+	if float(st.get("best", 0.0)) > 0.0:
+		v.add_child(UI.label("Your best here is %.3f s." % float(st.best), 15, UI.GOOD, UI.body(600)))
+	var mine: Array = game.cars_in_class(e.cls)
+	if not ok:
+		v.add_child(UI.label("Your %s is PI %d, %s. This run needs a class %s car." % [game.base(cur).name, game.pi(cur), _fit_word(cur, e.cls), e.cls], 15, UI.BAD))
+	var others: Array = mine.filter(func(id): return id != cur)
+	if not others.is_empty():
+		v.add_child(UI.caps("Your cars that fit", 12))
+		var strip := ScrollContainer.new()
+		strip.custom_minimum_size = Vector2(0, 92)
+		strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var sh := UI.hbox(8)
+		strip.add_child(sh)
+		for oid in others:
+			sh.add_child(_thumb_button(oid, false, func():
+				game.set_current(oid)
+				show_car(oid)
+				_close_modal()
+				_drag_modal(e)))
+		v.add_child(strip)
+	var tip := UI.label("On the strip, power and weight count for more than grip: engine and weight upgrades in the Garage do the most here, within the class limit.", 14, UI.MUTED)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(tip)
+	var bh := UI.hbox(10)
+	bh.alignment = BoxContainer.ALIGNMENT_END
+	bh.add_child(UI.button("Close", _close_modal, false, 120))
+	if not ok and others.is_empty():
+		bh.add_child(UI.button("Find one in the dealer", func():
+			_close_modal()
+			dealer_body = "all"
+			dealer_cls = e.cls
+			dealer_sel = ""
+			_go("dealer"), true, 0))
+	if ok:
+		bh.add_child(UI.button("Start", func(): game.start_drag(e), true, 180))
 	v.add_child(bh)
 
 

@@ -417,8 +417,10 @@ void sky() {
 			float s = step(0.9975, hash(q));
 			c += vec3(s) * stars * smoothstep(0.0, 0.3, h);
 		}
+		// the half-res cloud layer can come back with alpha a touch over 1 once upscaled, which
+		// turned the bright sun disc behind a cloud black (build 33): keep it in range
 		vec4 cl = HALF_RES_COLOR;
-		c = mix(c, cl.rgb, cl.a);
+		c = max(mix(c, clamp(cl.rgb, vec3(0.0), vec3(4.0)), clamp(cl.a, 0.0, 1.0)), vec3(0.0));
 		COLOR = c;
 	}
 }

@@ -15,6 +15,10 @@ var look_yaw := 0.0
 var look_pitch := 0.0
 var look_hold := false
 var _look_t := 0.0
+## Drag runs (build 33): with the Chase camera, a side view from the player's side of the strip,
+## a little behind the car and looking across and ahead, so both cars are in shot.
+var side_dir := Vector3.ZERO
+var side_fwd := Vector3.FORWARD
 ## Hood and bumper spots measured from each car's body (build 19, tools/bake_cams.gd):
 ## id -> [hood_y, hood_z, bumper_y, bumper_z] in the car's own space.
 static var _cams := {}
@@ -60,8 +64,21 @@ func shake(a: float) -> void:
 	_shake = maxf(_shake, a)
 
 
+func _side_view() -> bool:
+	return side_dir != Vector3.ZERO and mode == 0 and not looking()
+
+
+func _side_pos() -> Vector3:
+	var car = target
+	var spd: float = car.linear_velocity.length()
+	var back := 2.5 + clampf(spd * 0.05, 0.0, 3.5)
+	return car.global_position + side_dir * 7.5 - side_fwd * back + Vector3.UP * 1.6
+
+
 func _desired() -> Vector3:
 	var car = target
+	if _side_view():
+		return _side_pos()
 	var d: Dictionary = car.spec.dims
 	var L: float = d.length
 	var H: float = d.height
@@ -103,7 +120,16 @@ func _physics_process(delta: float) -> void:
 	elif not look_hold:
 		_look_t -= delta
 	var free := looking()
-	if mode <= 1 or free:
+	if _side_view():
+		var des := _side_pos()
+		# follow tight across and up, a touch looser along the strip so the launch pulls away
+		var along := (des - _pos).dot(side_fwd)
+		var rest := des - side_fwd * along
+		_pos = rest + side_fwd * ((_pos - rest).dot(side_fwd) + along * (1.0 - exp(-delta * 25.0)))
+		_pos = _pos.lerp(des, 1.0 - exp(-delta * 2.0))
+		global_position = _pos
+		look_at(car.global_position + side_fwd * 0.3 + Vector3.UP * (d.height * 0.4), Vector3.UP)
+	elif mode <= 1 or free:
 		# look along the nose, leaning a little toward the direction of travel in slides
 		var nose := _flat(-b.z, _dir)
 		var vel := _flat(car.linear_velocity, nose) if spd > 4.0 else nose
@@ -145,6 +171,8 @@ func _physics_process(delta: float) -> void:
 	var tf := 60.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 14.0
 	if mode >= 2:
 		tf += 8.0
+	if _side_view():
+		tf = 44.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 8.0
 	_fov = lerpf(_fov, tf, 1.0 - exp(-delta * 3.0))
 	fov = _fov
 	# shake: impacts, kerbs and a little at speed

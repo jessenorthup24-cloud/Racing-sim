@@ -20,6 +20,7 @@ const StyleFx = preload("res://scripts/style_fx.gd")
 const Shaders = preload("res://scripts/shaders.gd")
 const Toon = preload("res://scripts/toon.gd")
 const DriftMode = preload("res://scripts/drift_mode.gd")
+const DragMode = preload("res://scripts/drag_mode.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
@@ -85,6 +86,7 @@ var _phase_before := "racing"
 var _pad_look := false
 var tyres_on := false
 var drift_mode = null   # drift events: the scoring, clock and readout
+var drag_mode = null    # drag runs: the strip, the shifts and the timing (build 33)
 var replay     # tyre wear and pit stops (endurance events, 5+ lap races)
 var _rw_test := float(OS.get_environment("APEX_REWIND_AT")) if OS.get_environment("APEX_REWIND_AT") != "" else -1.0
 
@@ -131,6 +133,19 @@ func _ready() -> void:
 			cfg.field = []
 			cfg.laps = 99
 			cfg.reward = de.reward
+		if OS.get_environment("APEX_DRAG") != "":
+			# a drag run by id, as the Drag page starts it
+			var ge: Dictionary = game.drag_event(OS.get_environment("APEX_DRAG"))
+			cfg.mode = "drag"
+			cfg.drag = ge.id
+			cfg.track = "dragway"
+			cfg.time = ge.time
+			cfg.weather = "dry"
+			cfg.dist = ge.dist
+			cfg.field = [game.drag_rival(ge, cfg.car)]
+			cfg.laps = 1
+			cfg.reward = ge.reward
+			cfg.cls = ge.cls
 		game.pending = cfg
 	if not cfg.has("variant"):
 		# an older hand-off with no time of day: the circuit's own, as chosen weather
@@ -193,6 +208,8 @@ func _show_loading() -> void:
 		what = "Test drive"
 	elif cfg.mode == "drift":
 		what = str(game.drift_event(str(cfg.get("drift", ""))).get("name", "Drift"))
+	elif cfg.mode == "drag":
+		what = str(game.drag_event(str(cfg.get("drag", ""))).get("name", "Drag"))
 	v.add_child(UI.label(what, 14, UI.MUTED, UI.body(500)))
 	v.add_child(UI.heading(info.get("name", cfg.track), 32))
 	v.add_child(UI.label(Variants.conditions(cfg.variant), 15, UI.ACCENT, UI.body(600)))
@@ -277,6 +294,7 @@ func _build() -> void:
 		rain = RaceFx.make_rain(self, q)
 		RaceFx.make_rain_audio(self)
 	hud = Hud.new()
+	hud.drag = cfg.mode == "drag"
 	add_child(hud)
 	speed_lines = StyleFx.make_speed_lines(self)
 	if Toon.on and (builder.night or builder.dusk) and q > 0:
@@ -290,7 +308,7 @@ func _build() -> void:
 	hud.pause_pressed.connect(_pause)
 	hud.camera_pressed.connect(_cycle_cam)
 	hud.reset_pressed.connect(_reset_player)
-	if (int(game.save.stats.races) < 2 and not autopilot) or OS.get_environment("APEX_HINTS") != "":
+	if ((int(game.save.stats.races) < 2 and not autopilot) or OS.get_environment("APEX_HINTS") != "") and cfg.mode != "drag":
 		hud.show_hints()
 	_prepare_mode()
 	if cfg.mode == "drift":
@@ -306,11 +324,30 @@ func _build() -> void:
 		hud.top_left.visible = false
 		hud.timing.visible = false
 		hud.fps_l.position.y = 112
+	if cfg.mode == "drag":
+		drag_mode = DragMode.new()
+		drag_mode.name = "Drag"
+		add_child(drag_mode)
+		var rv = cars[0] if cars[0] != player else cars[1]
+		var rf: Dictionary = cfg.field[0]
+		drag_mode.setup(self, player, rv, float(cfg.get("dist", 402.34)), float(rf.get("sharp", 0.6)), str(rf.name))
+		drag_mode.build_hud(hud.root)
+		hud.top_left.visible = false
+		hud.timing.visible = false
+		if hud.map:
+			hud.map.visible = false
+		for n in [hud.speed_l, hud.gear_l, hud.unit_l, hud.rpm_bar]:
+			n.visible = false
+		hud.fps_l.position.y = 112
+		cam.side_dir = drag_mode.cam_side()
+		cam.side_fwd = drag_mode.dir
+		cam.mode = 0
+		cam.snap()
 	replay = preload("res://scripts/replay.gd").new()
 	replay.name = "Replay"
 	add_child(replay)
 	replay.setup(self)
-	if not cfg.mode in ["tt", "drift"]:
+	if not cfg.mode in ["tt", "drift", "drag"]:
 		rewind = preload("res://scripts/rewind.gd").new()
 		rewind.name = "Rewind"
 		add_child(rewind)
@@ -692,6 +729,10 @@ func _physics_process(delta: float) -> void:
 	var on := phase == "racing" or phase == "finished"
 	if on:
 		RaceFx.update_draft(cars, delta)
+		if drag_mode:
+			drag_mode.step(delta)
+			if drag_mode.done and not player_finished:
+				_player_finish()
 		if drift_mode:
 			drift_mode.step(delta)
 			if ghost and drift_mode.running:
@@ -701,7 +742,10 @@ func _physics_process(delta: float) -> void:
 		elif ghost and not state[player].finished:
 			ghost.record(race_time - state[player].lap_start, player.global_transform)
 	# player input
-	if player:
+	if drag_mode:
+		if phase == "lights":
+			drag_mode.pre_step(delta, hud.gas or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or _pad_gas())
+	elif player:
 		if (phase == "finished" and player_finished) or autopilot:
 			if not ais.has(player):
 				var ai := AI.new()
@@ -714,7 +758,7 @@ func _physics_process(delta: float) -> void:
 		st.idx = track.track_index(c.global_position, st.idx, 24)
 		c.set_meta("track_idx", st.idx)
 		var s: float = track.progress(c.global_position, st.idx)
-		if on:
+		if on and not drag_mode:
 			_lap_logic(c, st, s)
 		st.s = s
 		if st.pit in ["in", "stop", "out"]:
@@ -861,6 +905,13 @@ func _pack_pressure(delta: float) -> void:
 		ais[c].boost = 1.0 + clampf((behind - 70.0) / 700.0, 0.0, 0.025)
 
 
+func _pad_gas() -> bool:
+	for j in Input.get_connected_joypads():
+		if Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT) > 0.3:
+			return true
+	return false
+
+
 func _player_input(delta: float) -> void:
 	var thr := 1.0 if hud.gas else 0.0
 	var brk := 1.0 if hud.brake else 0.0
@@ -919,8 +970,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_X:
 				if can_reset():
 					_reset_player()
-			JOY_BUTTON_RIGHT_SHOULDER:
-				if player and not player.auto_gears:
+			JOY_BUTTON_RIGHT_SHOULDER, JOY_BUTTON_A:
+				if drag_mode:
+					drag_mode.shift()
+				elif event.button_index == JOY_BUTTON_A:
+					pass
+				elif player and not player.auto_gears:
 					player.shift_up()
 			JOY_BUTTON_LEFT_SHOULDER:
 				if player and not player.auto_gears:
@@ -939,7 +994,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_B:
 				toggle_pit()
 			KEY_E:
-				player.shift_up()
+				if drag_mode:
+					drag_mode.shift()
+				else:
+					player.shift_up()
+			KEY_SPACE, KEY_ENTER:
+				if drag_mode:
+					drag_mode.shift()
 			KEY_Q:
 				player.shift_down()
 
@@ -951,8 +1012,10 @@ func _go() -> void:
 	get_tree().create_timer(1.2).timeout.connect(func(): hud.set_lights(0))
 	get_tree().create_timer(5.0).timeout.connect(hud.hide_hints)
 	var start_note := ""
+	var launch_kind := ""
 	if player and player.prestart:
-		match player.launch():
+		launch_kind = player.launch()
+		match launch_kind:
 			"perfect":
 				start_note = "Perfect launch"
 			"good":
@@ -973,6 +1036,8 @@ func _go() -> void:
 		c.frozen_input = false
 		c.in_brake = 0.0
 		state[c].lap_start = 0.0
+	if drag_mode:
+		drag_mode.start(launch_kind)
 
 
 func _lap_logic(c, st: Dictionary, s: float) -> void:
@@ -1219,6 +1284,8 @@ func _mode_line() -> String:
 			return "Practice  ·  %d laps" % cfg.laps
 		"drift":
 			return "Slide for points  ·  %d seconds" % int(cfg.get("secs", 60))
+		"drag":
+			return "%s against %s  ·  rev into the green" % [GameS.drag_dist_name(float(cfg.get("dist", 402.34))), str(cfg.field[0].name)]
 		"test":
 			return "Test drive  ·  nothing is saved"
 		"overtake":
@@ -1454,7 +1521,11 @@ func _player_finish() -> void:
 	finish_t = 3.0
 	var st: Dictionary = state[player]
 	get_node("/root/Sfx").ui("racing", "race_finish", -4.0)
-	if drift_mode:
+	if drag_mode:
+		var et_p: float = float(drag_mode.et.get(player, 0.0))
+		hud.show_message("You win" if drag_mode.won else "%s wins" % drag_mode.rival_name, ("%.3f s" % et_p) if et_p > 0.0 else "", 3.0, UI.GOOD if drag_mode.won else UI.TEXT)
+		get_node("/root/Sfx").ui("racing", "new_record" if drag_mode.won else "position_down", -8.0)
+	elif drift_mode:
 		var dm: int = drift_mode.medal()
 		var sub := "Score " + GameS.fmt_money(drift_mode.total)
 		if ghost and ghost.run_done(drift_mode.total, cfg.car, race_time):
@@ -1507,6 +1578,13 @@ func _show_results() -> void:
 	var res := {"position": ppos if not (cfg.mode in ["tt", "practice", "test"]) else 0, "best_lap": st.best, "damage": player.damage.duplicate(),
 		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress, "grid": grid_pos,
 		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0}
+	if drag_mode:
+		res.position = 1 if drag_mode.won else 2
+		res.best_lap = 0.0
+		res.drag_won = drag_mode.won
+		res.drag_et = float(drag_mode.et.get(player, 0.0))
+		res.drag_trap = float(drag_mode.trap.get(player, 0.0))
+		res.fastest = false
 	if drift_mode:
 		res.position = 0
 		res.best_lap = 0.0
@@ -1525,7 +1603,7 @@ func _show_results() -> void:
 		if OS.get_environment("APEX_RESULTS") == "":
 			get_tree().quit()
 			return
-	if drift_mode and autopilot and OS.get_environment("APEX_RESULTS") == "":
+	if (drift_mode or drag_mode) and autopilot and OS.get_environment("APEX_RESULTS") == "":
 		get_tree().quit()
 		return
 	var out: Dictionary = game.finish_race(res) if not cfg.mode in ["practice", "test"] else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
@@ -1576,7 +1654,9 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	var hv := UI.vbox(2)
 	hv.add_child(UI.caps(game.variant_name(cfg.variant), 13))
 	var title := "Results"
-	if drift_mode:
+	if drag_mode:
+		title = "You win" if drag_mode.won else "Not this time"
+	elif drift_mode:
 		title = ["No medal", "Bronze", "Silver", "Gold"][drift_mode.medal()]
 	elif cfg.mode == "tt":
 		title = ["No medal", "Bronze", "Silver", "Gold"][_medal(state[player].best)]
@@ -1605,8 +1685,10 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	v.add_child(UI.rule())
 	if drift_mode:
 		v.add_child(_drift_summary(out))
+	if drag_mode:
+		v.add_child(_drag_summary())
 	var sc := ScrollContainer.new()
-	sc.visible = drift_mode == null
+	sc.visible = drift_mode == null and drag_mode == null
 	sc.custom_minimum_size = Vector2(0, 300)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var list := UI.vbox(2)
@@ -1762,6 +1844,39 @@ func _drift_bot(delta: float) -> void:
 		var side := signf(player.drift_beta)
 		var wide: float = track.lateral(player.global_position, i) * signf(track.curv_at(i + 6))
 		player.in_steer = lerpf(player.in_steer, -side * 0.3, clampf(0.7 - wide * 0.15, 0.0, 0.8))
+
+
+## Drag results: both elapsed times and trap speeds side by side, then the launch and the shifts.
+func _drag_summary() -> Control:
+	var v := UI.vbox(10)
+	var dm = drag_mode
+	var rv = dm.rival
+	var row := UI.hbox(30)
+	for who in [[player, "You", UI.ACCENT, game.pi(cfg.car)], [rv, dm.rival_name, UI.TEXT, int(cfg.field[0].get("pi", 0))]]:
+		var c = who[0]
+		var cv := UI.vbox(0)
+		cv.add_child(UI.caps("%s  ·  %s" % [who[1], c.display_name], 12, who[2]))
+		var e: float = float(dm.et.get(c, 0.0))
+		cv.add_child(UI.label(("%.3f s" % e) if e > 0.0 else "Did not finish", 40, UI.TEXT, UI.display(700)))
+		cv.add_child(UI.label("%s at the line  ·  PI %d" % [game.speed_text(float(dm.trap.get(c, 0.0))), int(who[3])], 15, UI.MUTED))
+		cv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(cv)
+	v.add_child(row)
+	var facts := HFlowContainer.new()
+	facts.add_theme_constant_override("h_separation", 26)
+	var ln: String = {"perfect": "Perfect launch", "good": "Good launch", "bog": "Bogged launch", "spin": "Wheelspin at the launch"}.get(dm.launch_grade, "Launch")
+	facts.add_child(UI.label(ln, 16, UI.GOOD if dm.launch_grade == "perfect" else UI.TEXT, UI.body(600)))
+	if not dm.shifts.is_empty():
+		facts.add_child(UI.label("%d of %d shifts perfect" % [dm.perfect_shifts(), dm.shifts.size()], 16, UI.GOOD if dm.perfect_shifts() == dm.shifts.size() else UI.TEXT, UI.body(600)))
+	if dm.shifts.count("late") > 0:
+		facts.add_child(UI.label("%d late, on the limiter" % dm.shifts.count("late"), 16, UI.BAD))
+	if dm.shifts.count("early") > 0:
+		facts.add_child(UI.label("%d early" % dm.shifts.count("early"), 16, UI.GOLD))
+	v.add_child(facts)
+	if dm.et.has(player) and dm.et.has(rv):
+		var gap: float = float(dm.et[rv]) - float(dm.et[player])
+		v.add_child(UI.label(("Won by %.3f s" % gap) if gap >= 0.0 else ("%.3f s behind" % -gap), 15, UI.GOOD if gap >= 0.0 else UI.MUTED, UI.body(600)))
+	return v
 
 
 ## Drift results: the score against the three targets, then the best chain and the ghost.

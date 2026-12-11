@@ -158,6 +158,16 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   A hard limiter on the main output keeps peaks under full scale, and road cars give a soft clunk
   on each upshift (your car only). `tools/probe_draw.gd` lists what a race draws, by group
   (`APEX_DRAWPROBE=1`).
+- **Drag campaign** (build 33): a Drag page with five classes (D to S), four runs each from an
+  eighth mile to a half mile, and the class's best driver in the last run; three wins open the
+  next class. Runs are head to head on Mesa Dragway (`data/tracks/dragway.json`, from
+  `tools/gen_dragway.py`) with a side-on camera. Hold the needle in the green for the launch,
+  then press Shift (pad, E/Space/Enter, or RB/A on a controller) while the revs are in the green
+  band; each launch and shift is graded. Every rival is built to a set PI inside the class, and
+  its PI, power and weight show on the run's card before you line up (`scripts/drag_mode.gd`,
+  `game.gd drag_*`). The first win pays in full and a repeat win pays a fifth.
+  The start rev gauge is now a round dial with a needle in every race, and the black blobs that
+  could show over a low sun are gone (sky shader). `tools/test_drag.gd` covers the campaign.
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,

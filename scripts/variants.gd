@@ -14,7 +14,7 @@ const WEATHERS := ["dry", "wet", "fog"]
 const TIME_NAMES := {"day": "Day", "dusk": "Evening", "night": "Night"}
 const WEATHER_NAMES := {"dry": "Dry", "wet": "Rain", "fog": "Fog"}
 ## Each circuit's own time of day, as it was built before variants.
-const NATIVE := {"riviera": "day", "marina": "night", "oldcity": "day", "neon": "night", "corniche": "dusk", "lakeside": "day"}
+const NATIVE := {"riviera": "day", "marina": "night", "oldcity": "day", "neon": "night", "corniche": "dusk", "lakeside": "day", "dragway": "dusk"}
 
 
 static func make(layout: String, time: String, weather: String) -> String:
