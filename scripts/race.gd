@@ -74,6 +74,7 @@ var rain: GPUParticles3D
 var speed_lines: ShaderMaterial
 var trails = null
 var _q := 1
+var _win_shot := float(OS.get_environment("APEX_WINSHOT")) if OS.get_environment("APEX_WINSHOT") != "" else 0.0
 var _wlog: FileAccess
 var _wlog_on := OS.get_environment("APEX_WLOG") != ""
 var _ui_test_on := OS.get_environment("APEX_UI_TEST") != ""
@@ -336,7 +337,7 @@ func _build() -> void:
 		hud.timing.visible = false
 		if hud.map:
 			hud.map.visible = false
-		for n in [hud.speed_l, hud.gear_l, hud.unit_l, hud.rpm_bar]:
+		for n in [hud.speed_l, hud.gear_l, hud.unit_l, hud.rpm_bar, hud.dial]:
 			n.visible = false
 		hud.fps_l.position.y = 112
 		cam.side_dir = drag_mode.cam_side()
@@ -1508,6 +1509,10 @@ func _process(delta: float) -> void:
 		finish_t -= delta
 		if finish_t <= 0.0:
 			_show_results()
+	elif _win_shot > 0.0 and race_time > _win_shot and results_ui == null:
+		# test hook (APEX_WINSHOT=seconds): play the win show mid-race, for screenshots
+		_win_shot = 0.0
+		_celebrate("Test")
 	elif autopilot and _end_at > 0.0 and race_time > _end_at and results_ui == null:
 		# test hook (APEX_ENDAT=seconds): show the results early, for screenshots on a slow renderer
 		_end_at = 0.0
@@ -1523,7 +1528,10 @@ func _player_finish() -> void:
 	get_node("/root/Sfx").ui("racing", "race_finish", -4.0)
 	if drag_mode:
 		var et_p: float = float(drag_mode.et.get(player, 0.0))
-		hud.show_message("You win" if drag_mode.won else "%s wins" % drag_mode.rival_name, ("%.3f s" % et_p) if et_p > 0.0 else "", 3.0, UI.GOOD if drag_mode.won else UI.TEXT)
+		if drag_mode.won:
+			_celebrate(("%.3f s" % et_p) if et_p > 0.0 else "")
+		else:
+			hud.show_message("%s wins" % drag_mode.rival_name, ("%.3f s" % et_p) if et_p > 0.0 else "", 3.0, UI.TEXT)
 		get_node("/root/Sfx").ui("racing", "new_record" if drag_mode.won else "position_down", -8.0)
 	elif drift_mode:
 		var dm: int = drift_mode.medal()
@@ -1537,7 +1545,20 @@ func _player_finish() -> void:
 		hud.show_message(["Session over", "Bronze", "Silver", "Gold"][medal], "Best lap " + GameS.fmt_time(st.best), 3.0, [UI.TEXT, UI.BRONZE, UI.SILVER, UI.GOLD][medal])
 	else:
 		var p: int = st.pos
-		hud.show_message("P%d" % p, "Finished", 3.0, UI.GOLD if p == 1 else UI.TEXT)
+		if p == 1:
+			_celebrate("1st of %d  ·  %s" % [cars.size(), GameS.fmt_time(float(st.finish) if float(st.finish) > 0.0 else race_time)])
+		else:
+			hud.show_message("P%d" % p, "Finished", 3.0, UI.TEXT)
+
+
+## First place: confetti cannons either side of the road past the line and the YOU WIN! banner.
+## The results wait a little longer so the show can play out (build 38).
+func _celebrate(sub: String) -> void:
+	finish_t = 4.4
+	hud.show_win(sub)
+	var fw := preload("res://scripts/fireworks.gd").new()
+	add_child(fw)
+	fw.setup(track, player, _q)
 
 
 func _classification() -> Array:

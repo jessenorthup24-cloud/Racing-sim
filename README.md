@@ -176,6 +176,11 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Win show and one speedometer** (build 38): finishing first (a circuit win or a drag win) fires
+  three confetti cannons on each side of the road just past the line, in pairs one after another,
+  each followed by a burst in the sky, with a big YOU WIN! banner before the results. The speed
+  readout is one needle dial at the bottom centre for the whole race: before the start it shows
+  the launch zone, then speed and gear.
 - **Weightier drifts** (build 37): the drift assist comes in over a moment and turns the car
   with a capped yaw torque, so the tail swings round with momentum instead of snapping. Braking,
   lifting off or flicking the wheel just before the entry loads the nose and makes it come round

@@ -26,7 +26,7 @@ var gear_l: Label
 var rpm_bar: Control
 var map: Control
 var lights: Control
-var launch_gauge: Control
+var dial: Control   # build 38: the one needle speedometer at the bottom, also the launch gauge
 var msg: Label
 var msg_sub: Label
 var dmg_l: Label
@@ -276,42 +276,29 @@ func _draw_icon(b: Control, kind: String) -> void:
 
 
 func _build_bottom() -> void:
+	# the speedometer (build 38, Jesse: the needle dial where the speed readout was, the same dial
+	# for the launch and the whole race). The labels below are kept, hidden, as the readout's text.
 	var bc := Control.new()
 	bc.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bc.position = Vector2(-110, -132)
-	bc.size = Vector2(220, 116)
+	bc.position = Vector2(-130, -248)
+	bc.size = Vector2(260, 244)
 	bc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bc.draw.connect(_draw_speedo)
 	root.add_child(bc)
+	dial = bc
 	speed_l = UI.label("0", 64, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
-	speed_l.position = Vector2(0, 6)
-	speed_l.size = Vector2(160, 70)
-	bc.add_child(speed_l)
 	gear_l = UI.label("N", 40, UI.ACCENT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
-	gear_l.position = Vector2(160, 16)
-	gear_l.size = Vector2(60, 50)
-	bc.add_child(gear_l)
 	unit_l = UI.label("MPH", 12, UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
-	unit_l.position = Vector2(0, 74)
-	unit_l.size = Vector2(160, 16)
-	bc.add_child(unit_l)
 	rpm_bar = Control.new()
-	rpm_bar.position = Vector2(10, 98)
-	rpm_bar.size = Vector2(200, 6)
-	rpm_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	rpm_bar.draw.connect(func():
-		var red: float = car.spec.redline
-		var x := clampf(car.rpm / red, 0.0, 1.0)
-		var w := rpm_bar.size.x
-		rpm_bar.draw_rect(Rect2(0, 0, w, 6), Color(1, 1, 1, 0.1))
-		var col := UI.TEXT if x < 0.86 else (UI.ACCENT if x < 0.96 else UI.BAD)
-		rpm_bar.draw_rect(Rect2(0, 0, w * x, 6), col))
-	bc.add_child(rpm_bar)
+	for n in [speed_l, gear_l, unit_l, rpm_bar]:
+		n.visible = false
+		bc.add_child(n)
 	dmg_l = UI.label("", 12, UI.BAD, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
-	dmg_l.position = Vector2(0, -16)
+	dmg_l.position = Vector2(20, 16)
 	dmg_l.size = Vector2(220, 16)
 	bc.add_child(dmg_l)
 	assist_l = UI.label("", 11, UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
-	assist_l.position = Vector2(0, 104)
+	assist_l.position = Vector2(20, 34)
 	assist_l.size = Vector2(220, 14)
 	bc.add_child(assist_l)
 
@@ -505,17 +492,6 @@ func _build_center() -> void:
 			if k < _lights_on or _lights_green:
 				lights.draw_circle(cc, 24, Color(col, 0.18)))
 	root.add_child(lights)
-	# the rev gauge for the start (build 19): the needle follows the revs while the lights count
-	# down; keep it in the green band as they go out for the best getaway
-	launch_gauge = Control.new()
-	# a round tachometer with a needle (build 33, Jesse: a real dial, not a bar)
-	launch_gauge.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	launch_gauge.position = Vector2(-120, 162)
-	launch_gauge.size = Vector2(240, 246)
-	launch_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	launch_gauge.draw.connect(_draw_launch_gauge)
-	launch_gauge.visible = false
-	root.add_child(launch_gauge)
 	msg = UI.label("", 54, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
 	msg.set_anchors_preset(Control.PRESET_CENTER)
 	msg.position = Vector2(-400, -150)
@@ -526,6 +502,45 @@ func _build_center() -> void:
 	msg_sub.position = Vector2(-400, -86)
 	msg_sub.size = Vector2(800, 30)
 	root.add_child(msg_sub)
+
+
+## Full-width "YOU WIN!" banner for a first place (build 38). It pops in over the road with the
+## fireworks and fades out before the results come up.
+func show_win(sub := "") -> void:
+	_msg_t = 0.0
+	msg.modulate.a = 0.0
+	msg_sub.modulate.a = 0.0
+	var w := Control.new()
+	w.set_anchors_preset(Control.PRESET_FULL_RECT)
+	w.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(w)
+	var big := UI.label("YOU WIN!", 112, UI.GOLD, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	big.add_theme_color_override("font_outline_color", Color(0.25, 0.12, 0.0))
+	big.add_theme_constant_override("outline_size", 14)
+	big.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	big.add_theme_constant_override("shadow_offset_y", 6)
+	big.set_anchors_preset(Control.PRESET_CENTER)
+	big.position = Vector2(-500, -186)
+	big.size = Vector2(1000, 130)
+	big.pivot_offset = big.size * 0.5
+	w.add_child(big)
+	var sl := UI.label(sub, 22, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	sl.set_anchors_preset(Control.PRESET_CENTER)
+	sl.position = Vector2(-400, -60)
+	sl.size = Vector2(800, 32)
+	w.add_child(sl)
+	w.modulate.a = 0.0
+	big.scale = Vector2.ONE * 0.3
+	var tw := w.create_tween()
+	tw.tween_property(w, "modulate:a", 1.0, 0.12)
+	tw.parallel().tween_property(big, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(big, "scale", Vector2.ONE * 1.05, 0.5).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(big, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(big, "scale", Vector2.ONE * 1.05, 0.5).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(big, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_SINE)
+	tw.tween_interval(0.9)
+	tw.tween_property(w, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(w.queue_free)
 
 
 ## Flash the position number green or red when a place is won or lost.
@@ -570,26 +585,42 @@ func hide_hints() -> void:
 		tw.tween_callback(h.queue_free)
 
 
-func _draw_launch_gauge() -> void:
-	if car == null or not car.prestart:
+func _draw_speedo() -> void:
+	if car == null:
 		return
-	var g := launch_gauge
-	var c := Vector2(g.size.x * 0.5, 112.0)
-	var z: Vector2 = car.launch_zone()
-	var x := clampf(car.rpm / car.spec.redline, 0.0, 1.0)
-	var in_zone := x >= z.x and x <= z.y
+	var g := dial
+	var c := Vector2(g.size.x * 0.5, 140.0)
+	var r := 82.0
+	var red: float = car.spec.redline
+	var x := clampf(car.rpm / red, 0.0, 1.0)
+	var zones := []
+	var hot := false
 	var f := UI.display(700)
-	draw_dial(g, c, 104.0, x, car.spec.redline, [[z.x, z.y, Color(UI.GOOD, 0.95 if in_zone else 0.6)]], in_zone)
-	var rp := "%d" % int(round(car.rpm / 10.0) * 10.0)
-	var rs := f.get_string_size(rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-	g.draw_string(f, Vector2(c.x - rs * 0.5, c.y + 52.0), rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, UI.GOOD if in_zone else UI.TEXT)
 	var fb := UI.body(600)
-	var us := fb.get_string_size("RPM", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	g.draw_string(fb, Vector2(c.x - us * 0.5, c.y + 68.0), "RPM", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.MUTED)
-	var txt := "Hold the needle in the green" if not in_zone else "Hold it there"
-	var tw := fb.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(c.x - tw * 0.5 - 14.0, 220.0, tw + 28.0, 26.0))
-	g.draw_string(fb, Vector2(c.x - tw * 0.5, 238.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.GOOD if in_zone else UI.TEXT)
+	if car.prestart:
+		# before the green: the launch zone on the same dial, and what to do above it
+		var z: Vector2 = car.launch_zone()
+		hot = x >= z.x and x <= z.y
+		zones.append([z.x, z.y, Color(UI.GOOD, 0.95 if hot else 0.6)])
+		var txt := "Hold it there" if hot else "Hold the needle in the green"
+		var tw := fb.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(c.x - tw * 0.5 - 14.0, 6.0, tw + 28.0, 26.0))
+		g.draw_string(fb, Vector2(c.x - tw * 0.5, 24.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.GOOD if hot else UI.TEXT)
+	draw_dial(g, c, r, x, red, zones, hot)
+	# the number in the gap at the bottom of the dial: revs on the line, then the speed
+	var big := ("%d" % int(round(car.rpm / 10.0) * 10.0)) if car.prestart else speed_l.text
+	var unit := "RPM" if car.prestart else unit_l.text
+	var bs := f.get_string_size(big, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+	g.draw_string(f, Vector2(c.x - bs * 0.5, c.y + 56.0), big, HORIZONTAL_ALIGNMENT_LEFT, -1, 30, UI.GOOD if hot else UI.TEXT)
+	var us := fb.get_string_size(unit, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	g.draw_string(fb, Vector2(c.x - us * 0.5, c.y + 70.0), unit, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, UI.MUTED)
+	# the gear in a badge on the dial's lower right
+	var gc := c + Vector2(r * 0.86, r * 0.86)
+	g.draw_circle(gc, 21.0, Color(0.03, 0.03, 0.04, 0.92))
+	g.draw_arc(gc, 21.0, 0.0, TAU, 32, Color(UI.ACCENT, 0.9), 2.0, true)
+	var gt := gear_l.text
+	var gs := f.get_string_size(gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
+	g.draw_string(f, gc + Vector2(-gs * 0.5, 9.0), gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, UI.ACCENT)
 
 
 ## A round tachometer (build 33/34): 270 degrees from 0 to the redline, ticks every 1000 rpm,
@@ -862,8 +893,8 @@ func _process(delta: float) -> void:
 			msg.text = ""
 			msg_sub.text = ""
 	_tick -= delta
-	rpm_bar.queue_redraw()
-	var show_gauge: bool = car != null and car.prestart
+	if dial.visible:
+		dial.queue_redraw()
 	if drag and pads.has("gas") and race and race.drag_mode:
 		var dm = race.drag_mode
 		var as_shift: bool = dm.running or dm.done
@@ -872,10 +903,6 @@ func _process(delta: float) -> void:
 			pads.gas.set_meta("hot", hot)
 			pads.gas.set_meta("as_shift", as_shift)
 			pads.gas.queue_redraw()
-	if launch_gauge.visible != show_gauge:
-		launch_gauge.visible = show_gauge
-	if show_gauge:
-		launch_gauge.queue_redraw()
 	if tilt_meter:
 		tilt_meter.queue_redraw()
 	if _tick > 0.0:

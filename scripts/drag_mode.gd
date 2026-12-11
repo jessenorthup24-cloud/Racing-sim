@@ -385,9 +385,26 @@ func _draw_progress() -> void:
 
 
 func _draw_tach() -> void:
-	if car == null or car.prestart or race.phase in ["intro", "lights"]:
-		return   # the launch gauge shows before the green
+	if car == null or race.phase == "intro":
+		return
 	var g := _tach
+	if car.prestart or race.phase == "lights":
+		# before the green this same dial is the launch gauge (build 38, Jesse: always the same)
+		var lc := Vector2(g.size.x * 0.5, 116.0)
+		var z: Vector2 = car.launch_zone()
+		var lx := clampf(car.rpm / float(car.spec.redline), 0.0, 1.0)
+		var inz := lx >= z.x and lx <= z.y
+		race.hud.draw_dial(g, lc, 106.0, lx, car.spec.redline, [[z.x, z.y, Color(UI.GOOD, 0.95 if inz else 0.6)]], inz)
+		var lf := UI.display(700)
+		var rp := "%d" % int(round(car.rpm / 10.0) * 10.0)
+		var rs := lf.get_string_size(rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+		g.draw_string(lf, Vector2(lc.x - rs * 0.5, lc.y + 66.0), rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, UI.GOOD if inz else UI.TEXT)
+		var lb := UI.body(600)
+		var lt := "Hold it there" if inz else "Hold the needle in the green"
+		var lw := lb.get_string_size(lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(lc.x - lw * 0.5 - 14.0, 226.0, lw + 28.0, 26.0))
+		g.draw_string(lb, Vector2(lc.x - lw * 0.5, 244.0), lt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.GOOD if inz else UI.TEXT)
+		return
 	var c := Vector2(g.size.x * 0.5, 116.0)
 	var red: float = car.spec.redline
 	var x := clampf(car.rpm / red, 0.0, 1.0)
