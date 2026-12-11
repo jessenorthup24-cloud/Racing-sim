@@ -1898,6 +1898,40 @@ func career_tier_done(c: String) -> bool:
 
 const TIER_NAMES := {"D": "Club", "C": "Amateur", "B": "National", "A": "Pro", "S": "Elite", "R": "Legends"}
 
+## The career story (build 48): one short chapter per class, told on the Career page, with a closing
+## line on the tier complete banner. Grounded street racing: a borrowed garage, a rival, a way up.
+const STORY := {
+	"D": {"title": "Borrowed keys", "intro": "Dee runs a small garage by the harbour and lends you a corner of it, as long as the rent gets paid in wins. Club nights are where everyone starts. Win enough of them and people learn your name.",
+		"close": "The club regulars know your car now. Dee says the amateur nights are next, and tougher than they look."},
+	"C": {"title": "Entry fees", "intro": "Amateur nights cost money to enter, and this field actually practises. One name keeps topping the timing sheets: M. Varga, who drives like the walls aren't there. Dee's advice is to race your own race.",
+		"close": "You finished ahead of most of the people who laughed at your first car. Varga noticed."},
+	"B": {"title": "On the map", "intro": "The national rounds travel between the cities, and sponsors watch from the pit wall. Dee calls in an old favour for a proper workshop slot. Varga is here too, now with a team behind them.",
+		"close": "A small sponsor calls. It isn't much money, but your name goes on the car."},
+	"A": {"title": "Paid to drive", "intro": "Pro racing is a job: travel, briefings, and a team that expects results. Dee can't make every round now, but texts after each one. Varga has a factory seat and wants the title.",
+		"close": "You beat Varga over a season. Varga shakes your hand in the paddock and says the elite events are where it gets serious."},
+	"S": {"title": "The top table", "intro": "Elite events run under the lights with the best drivers in the region, and every mistake ends up on the big screens. Dee comes back to watch from the same harbour wall where you started.",
+		"close": "You're an elite driver now. Dee hands you the garage keys and says it's time to retire properly."},
+	"R": {"title": "Legends", "intro": "The legends events bring together the fastest drivers and the rarest cars. There's no one left to prove anything to, except yourself, and Varga, who's back for one more season.",
+		"close": "The sign over the harbour garage has your name on it now."},
+}
+
+
+## The chapter for a career class: its number, title and text, and whether it's open yet (the
+## class before it is done, or you've already raced here) and finished.
+func story_chapter(c: String) -> Dictionary:
+	if not STORY.has(c):
+		return {}
+	var ci := Perf.class_index(c)
+	var open := ci == 0 or career_tier_done(Perf.CLASSES[ci - 1].id)
+	if not open:
+		for e in _events:
+			if e.cls == c and not career_state(e.id).is_empty():
+				open = true
+				break
+	var prev: String = str(TIER_NAMES.get(Perf.CLASSES[ci - 1].id, "")) if ci > 0 else ""
+	return {"n": ci + 1, "title": STORY[c].title, "intro": STORY[c].intro, "close": STORY[c].close,
+		"open": open, "done": career_tier_done(c), "prev": prev}
+
 
 func finish_race(r: Dictionary) -> Dictionary:
 	var p: Dictionary = pending
@@ -2164,7 +2198,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 		if ci + 1 < Perf.CLASSES.size():
 			var nc: String = Perf.CLASSES[ci + 1].id
 			nxt = "%s (class %s) events are next." % [TIER_NAMES[nc], nc]
-		last_result["tier_done"] = {"title": "%s tier complete" % TIER_NAMES[tier_c], "sub": nxt if nxt != "" else "Every career event is done."}
+		last_result["tier_done"] = {"title": "%s tier complete" % TIER_NAMES[tier_c], "sub": nxt if nxt != "" else "Every career event is done.",
+			"story": str(STORY.get(tier_c, {}).get("close", ""))}
 	return last_result
 
 

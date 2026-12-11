@@ -1395,6 +1395,7 @@ func _page_career() -> void:
 	info.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
 	info.add_child(UI.label(_fit_word(cur, career_cls), 14, UI.GOOD if ok else UI.BAD, UI.body(600)))
 	v.add_child(info)
+	v.add_child(_story_card(career_cls))
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
@@ -1404,6 +1405,31 @@ func _page_career() -> void:
 		if e.cls != career_cls:
 			continue
 		grid.add_child(_event_card(e))
+
+
+## The class's chapter of the career story (build 48). A chapter opens once the class before it
+## is done; until then it only says what opens it.
+func _story_card(c: String) -> Control:
+	var ch: Dictionary = game.story_chapter(c)
+	if ch.is_empty():
+		return Control.new()
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.035), Color(UI.GOLD, 0.25), 12, 1, Vector4(16, 10, 16, 12)))
+	var b := UI.vbox(4)
+	p.add_child(b)
+	var top := UI.hbox(8)
+	top.add_child(UI.caps("Chapter %d  ·  %s" % [ch.n, ch.title] if ch.open else "Chapter %d" % ch.n, 12, UI.GOLD))
+	if ch.done:
+		top.add_child(UI.caps("Done", 12, UI.GOOD))
+	b.add_child(top)
+	var txt := UI.label(str(ch.intro) if ch.open else "Finish the %s tier to open this chapter." % ch.prev, 15, Color(UI.TEXT, 0.86) if ch.open else UI.MUTED)
+	txt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	b.add_child(txt)
+	if ch.done:
+		var cl := UI.label(str(ch.close), 14, UI.MUTED)
+		cl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_child(cl)
+	return p
 
 
 # ------------------------------------------------------------------ series (build 22)

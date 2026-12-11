@@ -1631,7 +1631,7 @@ func _show_results() -> void:
 		return
 	var out: Dictionary = game.finish_race(res) if not cfg.mode in ["practice", "test"] else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
 	if OS.get_environment("APEX_TIERSHOT") != "":   # test hook: show the tier banner
-		out["tier_done"] = {"title": "Club tier complete", "sub": "Amateur (class C) events are next."}
+		out["tier_done"] = {"title": "Club tier complete", "sub": "Amateur (class C) events are next.", "story": GameS.STORY.D.close}
 	results_ui = _results_panel(rows, out)
 	overlay.add_child(results_ui)
 	_pad_focus_in.call_deferred(results_ui)
@@ -1709,6 +1709,12 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 			ts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			tb.add_child(ts)
 		hv.add_child(tb)
+		if str(out.tier_done.get("story", "")) != "":
+			# the chapter's last line of the career story (build 48)
+			var sl := UI.label(str(out.tier_done.story), 15, Color(UI.TEXT, 0.82), UI.body(500))
+			sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			sl.custom_minimum_size = Vector2(560, 0)
+			hv.add_child(sl)
 		tt.pivot_offset = Vector2(60, 14)
 		tt.scale = Vector2(0.6, 0.6)
 		var tw := tt.create_tween()

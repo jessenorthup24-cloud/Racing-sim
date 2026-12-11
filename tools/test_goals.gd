@@ -134,6 +134,26 @@ func _run() -> void:
 	check("bad slots cleaned", ts.size() == 3 and float(ts[0].tune.steer) == 25.0 and (ts[1] as Dictionary).is_empty() and (ts[2] as Dictionary).is_empty(), ts)
 	g.clear_tune_slot(cid, 0)
 	check("clear a slot", (g.tune_slots(cid)[0] as Dictionary).is_empty())
+	# career story (build 48)
+	g.save.career = {}
+	var all_cls := true
+	for c in Perf.CLASSES:
+		all_cls = all_cls and GameS.STORY.has(c.id)
+	check("a chapter for every class", all_cls)
+	check("chapter 1 open from the start", g.story_chapter("D").open and not g.story_chapter("D").done)
+	check("chapter 2 waits for the club tier", not g.story_chapter("C").open and g.story_chapter("C").prev == "Club")
+	for e in g.events():
+		if e.cls == "D":
+			g.save.career[e.id] = {"done": true, "best": 1}
+	check("finishing the club tier opens chapter 2", g.story_chapter("D").done and g.story_chapter("C").open)
+	var words := ""
+	for c in GameS.STORY:
+		words += " " + (str(GameS.STORY[c].title) + " " + str(GameS.STORY[c].intro) + " " + str(GameS.STORY[c].close)).to_lower()
+	var bad := []
+	for w in ["ghost", "spirit", "curse", "fortune", "seance", "séance", "occult", "magic", "haunt", "witch", "demon", "devil", "omen", "tarot", "psychic", " he ", " she ", " his ", " her "]:
+		if w in words:
+			bad.append(w)
+	check("story stays grounded", bad.is_empty(), bad)
 	# favourite songs (build 47)
 	g.name = "Game"
 	await process_frame
