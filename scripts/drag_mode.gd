@@ -306,11 +306,12 @@ func build_hud(root: Control) -> void:
 	_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_top.draw.connect(_draw_progress)
 	v.add_child(_top)
-	# the tach: a long bar over the bottom centre with the shift band and the gear
+	# the tach: a round dial at the bottom centre with the shift band, the gear and the
+	# speed (build 34, Jesse: the same dial as the start gauge)
 	_tach = Control.new()
 	_tach.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_tach.position = Vector2(-230, -118)
-	_tach.size = Vector2(460, 92)
+	_tach.position = Vector2(-120, -262)
+	_tach.size = Vector2(240, 252)
 	_tach.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tach.draw.connect(_draw_tach)
 	_ui.add_child(_tach)
@@ -364,29 +365,31 @@ func _draw_tach() -> void:
 	if car == null or car.prestart or race.phase in ["intro", "lights"]:
 		return   # the launch gauge shows before the green
 	var g := _tach
-	g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.78), UI.LINE, 14), Rect2(Vector2.ZERO, g.size))
-	var x0 := 86.0
-	var w := g.size.x - x0 - 18.0
-	var y := 22.0
-	var h := 22.0
+	var c := Vector2(g.size.x * 0.5, 116.0)
 	var red: float = car.spec.redline
 	var x := clampf(car.rpm / red, 0.0, 1.0)
 	var top_gear: bool = car.gear >= car.spec.gears.size()
 	var hot := x >= BAND.x and not top_gear
-	g.draw_rect(Rect2(x0, y, w, h), Color(1, 1, 1, 0.1))
+	var zones := []
 	if not top_gear:
-		g.draw_rect(Rect2(x0 + w * (BAND.x - GOOD_BELOW), y, w * GOOD_BELOW, h), Color(UI.GOOD, 0.16))
-		g.draw_rect(Rect2(x0 + w * BAND.x, y, w * (BAND.y - BAND.x), h), Color(UI.GOOD, 0.9 if hot else 0.45))
-	g.draw_rect(Rect2(x0 + w * BAND.y, y, w * (1.0 - BAND.y), h), Color(UI.BAD, 0.5))
-	g.draw_rect(Rect2(x0, y, w * x, h), Color(UI.GOOD if hot else UI.TEXT, 0.3))
-	g.draw_rect(Rect2(x0 + w * x - 2.0, y - 6.0, 4.0, h + 12.0), UI.GOOD if hot else UI.TEXT)
+		zones.append([BAND.x - GOOD_BELOW, BAND.x, Color(UI.GOOD, 0.22)])
+		zones.append([BAND.x, BAND.y, Color(UI.GOOD, 0.95 if hot else 0.55)])
+	race.hud.draw_dial(g, c, 106.0, x, red, zones, hot)
 	var f := UI.display(700)
-	g.draw_string(f, Vector2(14, 58), str(car.gear) if car.shift_timer <= 0.0 else "·", HORIZONTAL_ALIGNMENT_CENTER, 56, 46, UI.TEXT)
+	var gear := str(car.gear) if car.shift_timer <= 0.0 else "·"
+	var gs := f.get_string_size(gear, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x
+	g.draw_string(f, Vector2(c.x - gs * 0.5, c.y + 62.0), gear, HORIZONTAL_ALIGNMENT_LEFT, -1, 40, UI.GOOD if hot else UI.TEXT)
 	# speed in the player's units, read from the race readout it replaces
 	var hud = race.hud
 	if hud and hud.speed_l:
-		g.draw_string(f, Vector2(x0 + w - 120, 80), hud.speed_l.text + " " + hud.unit_l.text.to_lower(), HORIZONTAL_ALIGNMENT_RIGHT, 120, 18, UI.TEXT)
-	var msg := "Top gear" if top_gear else ("Shift" if hot else "Shift in the green")
+		var sp: String = hud.speed_l.text + " " + hud.unit_l.text.to_lower()
+		var ss := f.get_string_size(sp, HORIZONTAL_ALIGNMENT_LEFT, -1, 17).x
+		g.draw_string(f, Vector2(c.x - ss * 0.5, c.y + 84.0), sp, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, UI.TEXT)
+	var msg := "Top gear" if top_gear else ("Shift now" if hot else "Shift in the green")
 	if et.has(car):
 		msg = ""
-	g.draw_string(UI.body(600), Vector2(x0, 78), msg, HORIZONTAL_ALIGNMENT_LEFT, w - 130, 15, UI.GOOD if hot else UI.MUTED)
+	if msg != "":
+		var fb := UI.body(600)
+		var mw := fb.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(c.x - mw * 0.5 - 14.0, 226.0, mw + 28.0, 26.0))
+		g.draw_string(fb, Vector2(c.x - mw * 0.5, 244.0), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.GOOD if hot else UI.TEXT)

@@ -567,23 +567,37 @@ func _draw_launch_gauge() -> void:
 		return
 	var g := launch_gauge
 	var c := Vector2(g.size.x * 0.5, 112.0)
-	var r := 104.0
 	var z: Vector2 = car.launch_zone()
-	var red: float = car.spec.redline
-	var x := clampf(car.rpm / red, 0.0, 1.0)
+	var x := clampf(car.rpm / car.spec.redline, 0.0, 1.0)
 	var in_zone := x >= z.x and x <= z.y
+	var f := UI.display(700)
+	draw_dial(g, c, 104.0, x, car.spec.redline, [[z.x, z.y, Color(UI.GOOD, 0.95 if in_zone else 0.6)]], in_zone)
+	var rp := "%d" % int(round(car.rpm / 10.0) * 10.0)
+	var rs := f.get_string_size(rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
+	g.draw_string(f, Vector2(c.x - rs * 0.5, c.y + 52.0), rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, UI.GOOD if in_zone else UI.TEXT)
+	var fb := UI.body(600)
+	var us := fb.get_string_size("RPM", HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+	g.draw_string(fb, Vector2(c.x - us * 0.5, c.y + 68.0), "RPM", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.MUTED)
+	var txt := "Hold the needle in the green" if not in_zone else "Hold it there"
+	var tw := fb.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(c.x - tw * 0.5 - 14.0, 220.0, tw + 28.0, 26.0))
+	g.draw_string(fb, Vector2(c.x - tw * 0.5, 238.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.GOOD if in_zone else UI.TEXT)
+
+
+## A round tachometer (build 33/34): 270 degrees from 0 to the redline, ticks every 1000 rpm,
+## coloured zones given as [from, to, colour] shares of the redline, the red line at 92%,
+## and a needle at frac. Shared by the start gauge and the drag shift meter.
+static func draw_dial(g: Control, c: Vector2, r: float, frac: float, red: float, zones: Array, hot: bool) -> void:
 	var a0 := deg_to_rad(135.0)
 	var sweep := deg_to_rad(270.0)
-	# the dial face
 	g.draw_circle(c, r + 6.0, Color(0.03, 0.03, 0.04, 0.88))
 	g.draw_arc(c, r + 6.0, 0.0, TAU, 64, UI.LINE, 2.0, true)
 	var band := 10.0
 	var rb := r - 8.0
 	g.draw_arc(c, rb, a0, a0 + sweep, 48, Color(1, 1, 1, 0.08), band)
-	# the green launch zone and the red line
-	g.draw_arc(c, rb, a0 + sweep * z.x, a0 + sweep * z.y, 16, Color(UI.GOOD, 0.95 if in_zone else 0.6), band)
-	g.draw_arc(c, rb, a0 + sweep * 0.92, a0 + sweep, 8, Color(UI.BAD, 0.75), band)
-	# ticks every 1000 rpm, with the number in thousands
+	for z in zones:
+		g.draw_arc(c, rb, a0 + sweep * float(z[0]), a0 + sweep * float(z[1]), 16, z[2], band)
+	g.draw_arc(c, rb, a0 + sweep * 0.96, a0 + sweep, 8, Color(UI.BAD, 0.75), band)
 	var f := UI.display(700)
 	var k := 0
 	while k * 1000.0 <= red + 1.0:
@@ -600,25 +614,12 @@ func _draw_launch_gauge() -> void:
 			var dh := Vector2(cos(ah), sin(ah))
 			g.draw_line(c + dh * (rb - band * 0.5 - 2.0), c + dh * (rb - band * 0.5 - 7.0), Color(1, 1, 1, 0.4), 1.5, true)
 		k += 1
-	# the needle
-	var na := a0 + sweep * x
+	var na := a0 + sweep * clampf(frac, 0.0, 1.0)
 	var nd := Vector2(cos(na), sin(na))
-	var ncol: Color = UI.GOOD if in_zone else (UI.BAD if x > 0.92 else Color(1.0, 0.42, 0.2))
+	var ncol: Color = UI.GOOD if hot else (UI.BAD if frac > 0.96 else Color(1.0, 0.42, 0.2))
 	g.draw_line(c - nd * 14.0, c + nd * (rb + 2.0), ncol, 4.0, true)
 	g.draw_circle(c, 9.0, Color(0.12, 0.12, 0.14))
 	g.draw_circle(c, 5.0, ncol)
-	# the revs as a number, and what to do
-	var rp := "%d" % int(round(car.rpm / 10.0) * 10.0)
-	var rs := f.get_string_size(rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x
-	g.draw_string(f, Vector2(c.x - rs * 0.5, c.y + 52.0), rp, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, UI.GOOD if in_zone else UI.TEXT)
-	var fb := UI.body(600)
-	var u := "RPM"
-	var us := fb.get_string_size(u, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-	g.draw_string(fb, Vector2(c.x - us * 0.5, c.y + 68.0), u, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, UI.MUTED)
-	var txt := "Hold the needle in the green" if not in_zone else "Hold it there"
-	var tw := fb.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
-	g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(c.x - tw * 0.5 - 14.0, 220.0, tw + 28.0, 26.0))
-	g.draw_string(fb, Vector2(c.x - tw * 0.5, 238.0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, UI.GOOD if in_zone else UI.TEXT)
 
 
 func set_lights(n: int, green := false) -> void:

@@ -85,8 +85,10 @@ func _ready() -> void:
 				f.release_focus())
 	var ota := get_node_or_null("/root/Ota")
 	if ota:
-		ota.update_ready.connect(func(b, notes): _later(func(): _toast("Update %d downloaded. Close and reopen the app to apply it." % b, 6.0)))
+		ota.state_changed.connect(func(_s): _update_card())
+		ota.progress.connect(_upd_progress)
 		ota.check()
+		_update_card.call_deferred()
 	_load_quick_picks()
 	if not game.save.starter or game.save.owned.is_empty():
 		_starter_modal()
@@ -288,7 +290,9 @@ func _showroom() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	# floor: dark satin with a soft pool of light
+	# the stage (build 34, Jesse: make it more appealing): a dark gloss floor with a faint tile
+	# grid, a raised turntable with a lit edge, a curved studio wall with light strips behind,
+	# and a soft box overhead. All plain meshes with cheap shaders; only the key light casts.
 	var floor := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(80, 80)
@@ -298,14 +302,88 @@ func _showroom() -> void:
 	sh.code = """shader_type spatial;
 varying vec3 wp;
 void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz; }
-void fragment(){ float d = length(wp.xz); float pool = exp(-d * d * 0.02);
-vec3 c = mix(vec3(0.017,0.021,0.034), vec3(0.1,0.11,0.14), pool);
-float ring = smoothstep(3.55, 3.6, d) * (1.0 - smoothstep(3.6, 3.65, d));
-c += vec3(1.0, 0.16, 0.2) * ring * 0.3;
-ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.6; }"""
+void fragment(){ float d = length(wp.xz); float pool = exp(-d * d * 0.018);
+vec3 c = mix(vec3(0.012,0.014,0.022), vec3(0.06,0.065,0.085), pool);
+vec2 g = abs(fract(wp.xz / 2.0) - 0.5);
+float line = 1.0 - smoothstep(0.0, 0.012, min(g.x, g.y));
+c += vec3(0.25,0.3,0.4) * line * 0.05 * exp(-d * 0.08);
+float halo = exp(-pow(d - 3.75, 2.0) * 6.0);
+c += vec3(0.25, 0.55, 1.0) * halo * 0.06;
+ALBEDO = c; ROUGHNESS = 0.28; METALLIC = 0.0; SPECULAR = 0.42; }"""
 	fm.shader = sh
 	floor.material_override = fm
 	add_child(floor)
+	# turntable: a low disc with fine rings on top and a glowing strip round its edge
+	var tt := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 3.5
+	cm.bottom_radius = 3.56
+	cm.height = 0.1
+	cm.radial_segments = 64
+	cm.rings = 1
+	tt.mesh = cm
+	tt.position.y = -0.05
+	var tm := ShaderMaterial.new()
+	tm.shader = Shader.new()
+	tm.shader.code = """shader_type spatial;
+varying vec3 lp;
+void vertex(){ lp = VERTEX; }
+void fragment(){ float r = length(lp.xz);
+float top = step(0.04, lp.y);
+float grooves = smoothstep(0.35, 0.5, abs(fract(r * 6.0) - 0.5));
+vec3 c = vec3(0.045, 0.05, 0.065) + vec3(0.02) * grooves * top;
+float edge = (1.0 - top) * smoothstep(-0.05, 0.0, lp.y) * (1.0 - smoothstep(0.02, 0.04, lp.y));
+float lip = top * smoothstep(3.42, 3.47, r);
+ALBEDO = c; ROUGHNESS = mix(0.5, 0.22, top); SPECULAR = 0.6;
+EMISSION = vec3(0.35, 0.7, 1.6) * (edge * 2.2 + lip * 0.6); }"""
+	tt.material_override = tm
+	add_child(tt)
+	# the curved wall behind, with tall light strips that the paint picks up
+	var wall := MeshInstance3D.new()
+	var wc := CylinderMesh.new()
+	wc.top_radius = 15.0
+	wc.bottom_radius = 15.0
+	wc.height = 9.0
+	wc.radial_segments = 48
+	wc.rings = 1
+	wc.cap_top = false
+	wc.cap_bottom = false
+	wall.mesh = wc
+	wall.position.y = 4.5
+	var wm := ShaderMaterial.new()
+	wm.shader = Shader.new()
+	wm.shader.code = """shader_type spatial;
+render_mode cull_front, unshaded;
+varying vec3 lp;
+void vertex(){ lp = VERTEX; }
+void fragment(){ float a = atan(lp.z, lp.x);
+float s = fract(a * 24.0 / 6.28318);
+float strip = smoothstep(0.47, 0.49, s) * (1.0 - smoothstep(0.51, 0.53, s));
+float h = clamp((lp.y + 4.5) / 9.0, 0.0, 1.0);
+float fade = smoothstep(0.02, 0.25, h) * (1.0 - smoothstep(0.55, 0.85, h));
+vec3 c = mix(vec3(0.02, 0.024, 0.036), vec3(0.008, 0.009, 0.014), h);
+c += vec3(0.04, 0.05, 0.08) * exp(-pow(h - 0.12, 2.0) * 60.0);
+c += vec3(0.55, 0.75, 1.0) * strip * fade * 0.5;
+ALBEDO = c; }"""
+	wall.material_override = wm
+	add_child(wall)
+	# a soft box overhead: a ring of light seen when you look up in Inspect
+	var box := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = 3.3
+	tor.outer_radius = 3.5
+	tor.rings = 48
+	tor.ring_segments = 6
+	box.mesh = tor
+	box.position.y = 7.5
+	var bm := StandardMaterial3D.new()
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bm.albedo_color = Color(1.6, 1.7, 2.0)
+	box.material_override = bm
+	box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(box)
+	for m in [tt, wall]:
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	turntable = Node3D.new()
 	add_child(turntable)
 	var key := SpotLight3D.new()
@@ -330,7 +408,16 @@ ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.6; }"""
 	fill.omni_range = 9.0
 	fill.light_energy = 1.2
 	fill.light_color = Color(0.75, 0.8, 1.0)
+	fill.light_specular = 0.0   # no hot spot on the gloss floor
 	add_child(fill)
+	for side in [-1.0, 1.0]:
+		var acc := OmniLight3D.new()
+		acc.position = Vector3(4.8 * side, 1.5, -4.0)
+		acc.omni_range = 7.0
+		acc.light_energy = 1.3
+		acc.light_specular = 0.0
+		acc.light_color = Color(0.4, 0.65, 1.0) if side < 0.0 else Color(1.0, 0.45, 0.35)
+		add_child(acc)
 	cam = Camera3D.new()
 	cam.fov = 34.0
 	add_child(cam)
@@ -725,6 +812,106 @@ func _refresh_money() -> void:
 	_money_shown = to
 
 
+## The update card (build 34): says when an update is out, downloads it when the player
+## taps Download, shows how far along it is, and restarts into it on Restart now.
+var upd_card: PanelContainer
+var _upd_bar: Control
+var _upd_line: Label
+var _upd_frac := 0.0
+
+func _update_card() -> void:
+	var ota := get_node_or_null("/root/Ota")
+	if page == "settings":
+		_go.call_deferred("settings")
+	if is_instance_valid(upd_card):
+		upd_card.queue_free()
+	upd_card = null
+	if ota == null or ota.dismissed or not ota.state in ["available", "downloading", "ready", "failed"]:
+		return
+	if ota.state == "failed" and ota.available_build == 0:
+		return
+	var p := UI.panel(Vector4(20, 16, 20, 16), Color(0.1, 0.114, 0.153, 0.97), 16)
+	p.add_theme_stylebox_override("panel", UI.sb(Color(0.1, 0.114, 0.153, 0.97), Color(UI.GOOD, 0.5), 16, 2, Vector4(20, 16, 20, 16)))
+	p.anchor_left = 1.0
+	p.anchor_right = 1.0
+	p.anchor_top = 1.0
+	p.anchor_bottom = 1.0
+	p.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.offset_right = -24
+	p.offset_bottom = -92   # above the Inspect button
+	p.offset_left = -24 - 430
+	p.custom_minimum_size = Vector2(430, 0)
+	var v := UI.vbox(8)
+	p.add_child(v)
+	var b: int = ota.available_build
+	var title := ""
+	var body := ""
+	match ota.state:
+		"available":
+			title = "Update %d is out" % b
+			body = ota.notes
+		"downloading":
+			title = "Downloading update %d" % b
+			body = "You can keep playing while it downloads."
+		"ready":
+			title = "Update %d is ready" % b
+			body = "Restart Apex GT to start using it. Your progress is saved first."
+		"failed":
+			title = "Update %d didn't download" % b
+			body = ota.last_status
+	v.add_child(UI.label(title, 22, UI.TEXT, UI.display(700)))
+	if body != "":
+		var bl := UI.label(body, 14, UI.MUTED)
+		bl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		bl.max_lines_visible = 4
+		v.add_child(bl)
+	if ota.state == "downloading":
+		_upd_bar = Control.new()
+		_upd_bar.custom_minimum_size = Vector2(0, 10)
+		_upd_bar.draw.connect(func():
+			var r := Rect2(Vector2.ZERO, _upd_bar.size)
+			_upd_bar.draw_rect(r, Color(1, 1, 1, 0.1))
+			_upd_bar.draw_rect(Rect2(r.position, Vector2(r.size.x * _upd_frac, r.size.y)), UI.GOOD))
+		v.add_child(_upd_bar)
+		_upd_line = UI.label("Starting…", 13, UI.MUTED)
+		v.add_child(_upd_line)
+	else:
+		_upd_bar = null
+		_upd_line = null
+		var h := UI.hbox(10)
+		h.alignment = BoxContainer.ALIGNMENT_END
+		h.add_child(UI.button("Later", func():
+			ota.dismissed = true
+			_update_card(), false, 120, 46))
+		match ota.state:
+			"available":
+				var mb := ""
+				if ota.size_bytes > 0:
+					mb = "  (%.0f MB)" % (ota.size_bytes / 1048576.0)
+				h.add_child(UI.button("Download" + mb, func(): ota.download(), true, 0, 46))
+			"ready":
+				h.add_child(UI.button("Restart now", func(): ota.restart(), true, 0, 46))
+			"failed":
+				h.add_child(UI.button("Try again", func(): ota.download(), true, 0, 46))
+		v.add_child(h)
+	p.visible = page != "dealer" and not _inspect
+	ui.add_child(p)
+	UI.fade_in(p, 0.25)
+	upd_card = p
+
+
+func _upd_progress(done: int, total: int) -> void:
+	_upd_frac = clampf(float(done) / float(total), 0.0, 1.0) if total > 0 else 0.0
+	if is_instance_valid(_upd_bar):
+		_upd_bar.queue_redraw()
+	if is_instance_valid(_upd_line):
+		if total > 0:
+			_upd_line.text = "%.1f of %.1f MB  ·  %d%%" % [done / 1048576.0, total / 1048576.0, int(_upd_frac * 100.0)]
+		else:
+			_upd_line.text = "%.1f MB" % (done / 1048576.0)
+
+
 func _toast(text: String, t := 2.6) -> void:
 	var p := UI.panel(Vector4(20, 12, 20, 12), Color(0.12, 0.137, 0.18, 0.97), 14)
 	var tl := UI.label(text, 16, UI.TEXT, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
@@ -776,9 +963,14 @@ func _clear() -> void:
 func _go(p: String) -> void:
 	if _inspect:
 		_end_inspect()
+	var ota := get_node_or_null("/root/Ota")
+	if ota:
+		ota.check()
 	if p == "dealer" and page != "dealer":
 		_dealer_from = page if page != "" else "home"
 	_set_full(p == "dealer")
+	if is_instance_valid(upd_card):
+		upd_card.visible = p != "dealer"
 	_refresh = p == page and content.get_child_count() > 0
 	var keep := 0
 	if _refresh and is_instance_valid(_page_sc):
@@ -2929,8 +3121,34 @@ func _page_settings() -> void:
 	v.add_child(bh0)
 	v.add_child(UI.rule())
 	var ota := get_node_or_null("/root/Ota")
-	var build: int = ota.installed_build() if ota else 1
-	v.add_child(UI.label("Apex GT %s, build %d. %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 13, UI.MUTED))
+	var build: int = ota.running_build() if ota else 1
+	v.add_child(UI.label("Updates", 24, UI.TEXT, UI.display(600)))
+	var urow := UI.hbox(14)
+	var ul := UI.label("Apex GT %s, build %d. %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 14, UI.MUTED)
+	ul.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ul.autowrap_mode = TextServer.AUTOWRAP_WORD
+	urow.add_child(ul)
+	if ota:
+		match ota.state:
+			"available":
+				urow.add_child(UI.button("Download update %d" % ota.available_build, func():
+					ota.dismissed = false
+					ota.download(), true, 0, 46))
+			"downloading":
+				var bd := UI.button("Downloading…", func(): pass, false, 0, 46)
+				bd.disabled = true
+				urow.add_child(bd)
+			"ready":
+				urow.add_child(UI.button("Restart now", func(): ota.restart(), true, 0, 46))
+			"checking":
+				var bc := UI.button("Checking…", func(): pass, false, 0, 46)
+				bc.disabled = true
+				urow.add_child(bc)
+			_:
+				urow.add_child(UI.button("Check for updates", func():
+					ota.dismissed = false
+					ota.check(true), false, 0, 46))
+	v.add_child(urow)
 	var cred := UI.label("Circuit layouts from bacinger/f1-circuits (MIT). Cars: Lowpoly Vehicle Mega Pack. Props: Kenney Racing Kit (CC0), Quaternius Ultimate Nature (CC0). Sound: Vehicle SFX by heyheythere. Fonts: Barlow Condensed and Inter (OFL).", 12, UI.MUTED)
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(cred)
