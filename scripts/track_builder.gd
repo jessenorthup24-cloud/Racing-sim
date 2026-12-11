@@ -765,7 +765,9 @@ func _flush_multimeshes() -> void:
 		if g.shadows and quality >= 2:
 			_prop_shadows.append(mmi)
 		# the distant skyline stays drawn out to the far plane
-		mmi.visibility_range_end = 2400.0 if k.begins_with("sky|") else 1400.0
+		# trees and other props stop past 900 m, where they are a few pixels tall (build 32)
+		mmi.visibility_range_end = 2400.0 if k.begins_with("sky|") else (1400.0 if k.split("|")[0] in ["bld", "roof", "pole", "glow"] else 900.0)
+		mmi.set_meta("key", k)
 		add_child(mmi)
 	if keep_groups:
 		kept_groups = _mm_groups.duplicate()
@@ -892,10 +894,8 @@ func _start_area() -> void:
 		lamp_mat.emission_energy_multiplier = 0.0
 		for row in 2:
 			var s := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 0.22
-			sm.height = 0.44
-			s.mesh = sm
+			s.mesh = _ball(0.22)
+			s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			s.material_override = lamp_mat
 			s.position = mid + r * ((k - 2) * 0.9) - f * 0.5 + Vector3(0, -0.3 - row * 0.5, 0)
 			add_child(s)
@@ -1431,6 +1431,23 @@ float grid = step(0.85, fract(UV.y * 40.0)) * 0.4; ALBEDO = glass * (1.0 - grid)
 			add_child(jet)
 
 
+var _balls := {}
+## A small round shape that is cheap to draw (build 32): the start lights and the observation
+## wheel cabins were full 4,096-triangle spheres, and the wheel's 28 cast shadows. These have
+## 160 triangles and are shared, so the same size is one mesh.
+func _ball(radius: float, half_height: float = -1.0) -> SphereMesh:
+	var hh := radius if half_height < 0.0 else half_height
+	var key := "%.2f|%.2f" % [radius, hh]
+	if not _balls.has(key):
+		var sm := SphereMesh.new()
+		sm.radius = radius
+		sm.height = hh * 2.0
+		sm.radial_segments = 16
+		sm.rings = 6
+		_balls[key] = sm
+	return _balls[key]
+
+
 func _wheel(p: Vector3, radius: float, col: Color) -> void:
 	var root := Node3D.new()
 	root.position = p + Vector3(0, radius + 8, 0)
@@ -1439,18 +1456,18 @@ func _wheel(p: Vector3, radius: float, col: Color) -> void:
 	var tm := TorusMesh.new()
 	tm.inner_radius = radius - 1.2
 	tm.outer_radius = radius
-	tm.rings = 64
+	tm.rings = 48
+	tm.ring_segments = 8
 	torus.mesh = tm
+	torus.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	torus.rotation_degrees = Vector3(90, 0, 0)
 	torus.material_override = _emissive(col, 3.0 if night else 0.8)
 	root.add_child(torus)
 	for k in 28:
 		var a := k * TAU / 28.0
 		var cab := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 2.0
-		sm.height = 3.2
-		cab.mesh = sm
+		cab.mesh = _ball(2.0, 1.6)
+		cab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cab.material_override = mats.white
 		cab.position = Vector3(cos(a) * radius, sin(a) * radius, 0)
 		root.add_child(cab)

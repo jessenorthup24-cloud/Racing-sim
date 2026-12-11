@@ -243,6 +243,9 @@ func _on_shift(_c, g: int) -> void:
 			_shot("driving", "backfire_0%d" % (1 + randi() % 3), -8.0)
 	elif g > _last_gear and car.spec.get("turbo", false) and randf() < 0.6:
 		_shot("driving", "turbo_blow_off_0%d" % (1 + randi() % 2), -10.0)
+	elif g > _last_gear and g >= 2 and not positional:
+		# your own road car gets a soft clunk on each upshift too (polish pass 6, build 32)
+		_shot("driving", "car_gear_shift", -14.0)
 	_last_gear = g
 
 

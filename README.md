@@ -151,6 +151,13 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   the car you drive, or the next unfinished career event in its class) that opens the event
   in one tap. Dealer cards sit on a dark backing so the showroom spotlight behind the strip no
   longer washes them out. The tilt sensitivity and invert rows only show with tilt steering.
+- **Polish pass 6: frame rate and sound** (build 32): the start lights and the observation wheel
+  cabins were 4,096-triangle spheres, and the wheel's 28 cabins cast shadows; they are now shared
+  160-triangle balls with no shadow (`track_builder.gd _ball`), about a quarter fewer triangles
+  per frame at the start and on Marina and Neon. Trees and street props stop drawing past 900 m.
+  A hard limiter on the main output keeps peaks under full scale, and road cars give a soft clunk
+  on each upshift (your car only). `tools/probe_draw.gd` lists what a race draws, by group
+  (`APEX_DRAWPROBE=1`).
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,

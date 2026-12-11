@@ -125,6 +125,7 @@ func live_id(id: String) -> String:
 
 
 func _ready() -> void:
+	_add_limiter()
 	cars = JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json"))
 	for c in cars:
 		by_id[c.id] = c
@@ -618,6 +619,19 @@ func apply_settings() -> void:
 	var q2: int = quality()
 	RenderingServer.directional_shadow_atlas_set_size([1024, 2048, 4096][q2], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW][q2])
+
+
+## A limiter on the main output (polish pass 6, build 32): eight engines, a crash and the music
+## can add up past full scale, which crackles on a phone speaker. This holds the peaks just under
+## it and leaves quieter moments as they were. Added once at start, before any sound plays.
+func _add_limiter() -> void:
+	for i in AudioServer.get_bus_effect_count(0):
+		if AudioServer.get_bus_effect(0, i) is AudioEffectHardLimiter:
+			return
+	var lim := AudioEffectHardLimiter.new()
+	lim.ceiling_db = -0.5
+	lim.release = 0.12
+	AudioServer.add_bus_effect(0, lim)
 
 
 func quality() -> int:

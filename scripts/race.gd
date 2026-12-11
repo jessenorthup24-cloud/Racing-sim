@@ -1391,6 +1391,10 @@ func _dyn_res(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	if phase == "racing" and race_time > 2.0 and OS.get_environment("APEX_DRAWPROBE") != "":
+		load("res://tools/probe_draw.gd").new().dump(self)
+		get_tree().quit()
+		return
 	_fps_log(delta)
 	_dyn_res(delta)
 	if not _street_lights.is_empty() and player:
