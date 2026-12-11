@@ -29,6 +29,7 @@ var garage_tab := "upgrades"
 var _refresh := false
 var _page_sc: ScrollContainer
 var dealer_sel := ""
+var drift_tier := 0        # the class tier open on the Drift page
 var series_sel := ""       # the series open on the Series page ("" lists them all)
 var dealer_body := "all"   # dealer filter by body type ("all" or a GameS.BODIES id)
 var dealer_sort := 0       # 0 price low-high, 1 price high-low, 2 PI, 3 name
@@ -95,6 +96,8 @@ func _ready() -> void:
 			career_cls = str(pd.cls)
 		elif game.return_page == "series" and pd.has("series"):
 			series_sel = str(pd.series)
+		elif game.return_page == "drift" and pd.has("drift"):
+			drift_tier = int(game.drift_event(str(pd.drift)).get("tier", 0))
 		elif game.return_page == "quick" and pd.has("track"):
 			q_track = str(pd.track).trim_suffix("_r")
 			q_var = str(pd.get("variant", pd.track))
@@ -438,7 +441,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventJoypadButton and event.pressed and modal == null:
-		var order := ["home", "career", "series", "quick", "garage", "dealer", "daily", "settings"]
+		var order := ["home", "career", "series", "drift", "quick", "garage", "dealer", "daily", "settings"]
 		var k := order.find(page)
 		if event.button_index == JOY_BUTTON_RIGHT_SHOULDER:
 			UI._click()
@@ -490,7 +493,7 @@ func _build_ui() -> void:
 	rail.position = Vector2(22, 96)
 	ui.add_child(rail)
 	nav_rail = rail
-	for item in [["home", "Home"], ["career", "Career"], ["series", "Series"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
+	for item in [["home", "Home"], ["career", "Career"], ["series", "Series"], ["drift", "Drift"], ["quick", "Quick race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
 		var b := Button.new()
 		b.text = item[1]
 		b.custom_minimum_size = Vector2(150, 48)
@@ -778,6 +781,8 @@ func _go(p: String) -> void:
 			_page_career()
 		"series":
 			_page_series()
+		"drift":
+			_page_drift()
 		"quick":
 			_page_quick()
 		"garage":
@@ -1138,6 +1143,170 @@ func _series_modal(e: Dictionary) -> void:
 			_go("dealer"), not ok and others.is_empty(), 0))
 	if ok:
 		bh.add_child(UI.button("Start", func(): game.start_series(e), true, 180))
+	v.add_child(bh)
+
+
+# ------------------------------------------------------------------ drift (build 26)
+func _page_drift() -> void:
+	show_car(game.current())
+	var v := _page_panel(760)
+	v.add_child(UI.heading("Drift", 40))
+	var l := UI.label("Timed runs on your own. Slide through the bends for points: more angle and more speed score more, and linking slides without a break builds a multiplier. Touching a wall loses the chain. Beat the targets for medals, and your best run comes back as a ghost.", 15, UI.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(l)
+	# one tab per tier, its class letter and the medals won in it
+	var tabs := UI.hbox(8)
+	for ti in GameS.DRIFT_TIERS.size():
+		var tier: Dictionary = GameS.DRIFT_TIERS[ti]
+		var open: bool = game.drift_tier_open(ti)
+		var col: Color = Perf.CLASSES[Perf.class_index(tier.cls)].color
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(118, 52)
+		var meds: Array = game.drift_medals(ti)
+		var won := meds.filter(func(m): return m > 0).size()
+		b.text = ("%s  %d/4" % [tier.cls, won]) if open else ("%s  locked" % tier.cls)
+		UI.paint(b, ti == drift_tier, col if open else UI.FAINT, 10, Vector4(10, 6, 10, 6), UI.BG, Color(0, 0, 0, 0), Color(col, 0.35) if open else Color(1, 1, 1, 0.08), Color(col, 0.85) if open else UI.FAINT)
+		var t_i := ti
+		b.pressed.connect(func():
+			UI._click()
+			drift_tier = t_i
+			_go("drift"))
+		tabs.add_child(b)
+	v.add_child(tabs)
+	var tier: Dictionary = GameS.DRIFT_TIERS[drift_tier]
+	var hh := UI.hbox(10)
+	hh.add_child(UI.label(tier.name, 22, UI.TEXT, UI.display(700)))
+	hh.add_child(UI.spacer(0, 0, true))
+	var cur: String = game.current()
+	var ok: bool = game.class_ok(cur, tier.cls)
+	hh.add_child(UI.label("Your car:", 14, UI.MUTED))
+	hh.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
+	hh.add_child(UI.label(_fit_word(cur, tier.cls), 14, UI.GOOD if ok else UI.BAD, UI.body(600)))
+	v.add_child(hh)
+	if not game.drift_tier_open(drift_tier):
+		var prev: String = GameS.DRIFT_TIERS[drift_tier - 1].cls
+		v.add_child(UI.label("Win a medal in three of the %s runs to open these." % prev, 15, UI.GOLD))
+	for e in game.drift_events():
+		if int(e.tier) == drift_tier:
+			v.add_child(_drift_row(e))
+
+
+func _medal_chip(m: int, size := 12) -> Control:
+	var names := ["", "Bronze", "Silver", "Gold"]
+	var cols := [UI.FAINT, UI.BRONZE, UI.SILVER, UI.GOLD]
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", UI.sb(Color(cols[m], 0.16), Color(cols[m], 0.7), 7, 1, Vector4(8, 1, 8, 1)))
+	pc.add_child(UI.label(names[m] if m > 0 else "No medal", size, cols[m] if m > 0 else UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER))
+	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return pc
+
+
+func _drift_row(e: Dictionary) -> Control:
+	var open: bool = game.drift_tier_open(int(e.tier))
+	var st: Dictionary = game.drift_state(e.id)
+	var m := int(st.get("medal", 0))
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.045 if open else 0.02), Color(0, 0, 0, 0), 14, 0, Vector4(16, 12, 16, 12)))
+	var h := UI.hbox(14)
+	p.add_child(h)
+	var tv := UI.vbox(0)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tv.add_child(UI.label(e.name, 19, UI.TEXT if open else UI.MUTED, UI.body(600)))
+	var tr: Dictionary = game.tracks[e.track]
+	tv.add_child(UI.label("%s  ·  %s  ·  %d s" % [tr.name, Variants.conditions(Variants.make(e.track, e.time, e.weather)), e.secs], 13, UI.MUTED))
+	h.add_child(tv)
+	var bv := UI.vbox(2)
+	bv.add_child(_medal_chip(m))
+	if int(st.get("best", 0)) > 0:
+		bv.add_child(UI.label("Best " + GameS.fmt_money(int(st.best)), 13, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER))
+	h.add_child(bv)
+	var next_i := mini(m, 2)
+	var nv := UI.vbox(0)
+	nv.custom_minimum_size = Vector2(110, 0)
+	nv.add_child(UI.caps(["Bronze", "Silver", "Gold"][next_i] if m < 3 else "Gold", 11, [UI.BRONZE, UI.SILVER, UI.GOLD][next_i]))
+	nv.add_child(UI.label(GameS.fmt_money(int(e.targets[next_i])), 18, UI.TEXT if open else UI.FAINT, UI.display(600)))
+	h.add_child(nv)
+	var btn := Button.new()
+	btn.flat = true
+	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), Color(0, 0, 0, 0), 14))
+	btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 14))
+	btn.disabled = not open
+	btn.pressed.connect(func():
+		UI._click()
+		_drift_modal(e))
+	p.add_child(btn)
+	return p
+
+
+func _drift_modal(e: Dictionary) -> void:
+	var v := _modal(620)
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
+	v.add_child(UI.caps("Drift  ·  %s class, up to PI %d" % [e.cls, c.max], 13))
+	v.add_child(UI.heading(e.name, 38))
+	var tr: Dictionary = game.tracks[e.track]
+	v.add_child(UI.label("%s  ·  %s  ·  %d seconds" % [tr.name, Variants.conditions(Variants.make(e.track, e.time, e.weather)), e.secs], 15, UI.MUTED))
+	var st: Dictionary = game.drift_state(e.id)
+	var m := int(st.get("medal", 0))
+	var row := UI.hbox(22)
+	var names := ["Bronze", "Silver", "Gold"]
+	var cols := [UI.BRONZE, UI.SILVER, UI.GOLD]
+	for k in 3:
+		var tv := UI.vbox(0)
+		tv.add_child(UI.caps(names[k], 12, cols[k]))
+		tv.add_child(UI.label(GameS.fmt_money(int(e.targets[k])), 22, UI.TEXT if m <= k else UI.MUTED, UI.display(600)))
+		row.add_child(tv)
+	row.add_child(UI.spacer(0, 0, true))
+	var rv := UI.vbox(0)
+	rv.add_child(UI.caps("Gold pays", 12))
+	var mult: float = GameS.DIFFS[int(game.setting("difficulty"))].pay
+	rv.add_child(UI.money(int(e.reward * GameS.DRIFT_PAY[3] * mult), 22, UI.GOLD))
+	row.add_child(rv)
+	v.add_child(row)
+	if int(st.get("best", 0)) > 0:
+		v.add_child(UI.label("Your best is %s. Its ghost drives with you." % GameS.fmt_money(int(st.best)), 15, UI.GOOD, UI.body(600)))
+	var cur: String = game.current()
+	var ok: bool = game.class_ok(cur, e.cls)
+	var mine: Array = game.cars_in_class(e.cls)
+	v.add_child(UI.spacer(0, 4))
+	if ok:
+		var ih := UI.hbox(10)
+		ih.add_child(UI.label("Driving the %s" % game.base(cur).name, 15, UI.TEXT, UI.body(600)))
+		ih.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
+		v.add_child(ih)
+	else:
+		v.add_child(UI.label("Your %s is PI %d, %s. This run needs a class %s car." % [game.base(cur).name, game.pi(cur), _fit_word(cur, e.cls), e.cls], 15, UI.BAD))
+	var others: Array = mine.filter(func(id): return id != cur)
+	if not others.is_empty():
+		v.add_child(UI.caps("Your cars that fit", 12))
+		var strip := ScrollContainer.new()
+		strip.custom_minimum_size = Vector2(0, 92)
+		strip.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var sh := UI.hbox(8)
+		strip.add_child(sh)
+		for oid in others:
+			sh.add_child(_thumb_button(oid, false, func():
+				game.set_current(oid)
+				show_car(oid)
+				_close_modal()
+				_drift_modal(e)))
+		v.add_child(strip)
+	var tip := UI.label("Tip: the Drift preset in Garage, Tuning makes long slides easier to hold.", 14, UI.MUTED)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(tip)
+	var bh := UI.hbox(10)
+	bh.alignment = BoxContainer.ALIGNMENT_END
+	bh.add_child(UI.button("Close", _close_modal, false, 120))
+	if not ok and others.is_empty():
+		bh.add_child(UI.button("Find one in the dealer", func():
+			_close_modal()
+			dealer_body = "all"
+			dealer_cls = e.cls
+			dealer_sel = ""
+			_go("dealer"), true, 0))
+	if ok:
+		bh.add_child(UI.button("Start", func(): game.start_drift(e), true, 180))
 	v.add_child(bh)
 
 

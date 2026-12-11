@@ -94,6 +94,16 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   reflects the sky, window grids blend smoothly with distance instead of shimmering, each lit
   window has its own warmth, and the per-window randomness reads a texture rather than a sin()
   hash, which speckled on some GPUs.
+- **Drift campaign** (build 26): a Drift page with five tiers, D to S, of four timed solo runs.
+  A slide counts above 12 degrees and 30 km/h with all wheels on the road; points come from the
+  angle (full at 35 degrees) and the speed, and a chain of slides with no break of 1.5 s builds a
+  multiplier (+0.5 every 2 s held, +0.5 for each switch of side, x5 at most). A hit, a spin or a
+  reset loses the chain. Bronze, silver and gold targets per run come from
+  `data/drift_targets.json`, worked out by `tools/calib_drift.gd` from each circuit's bends and a
+  typical car of the class. Each run takes a car of exactly its class, like the career. A tier
+  opens with medals in three runs of the one before. The best run is kept as a ghost
+  (`user://ghosts/<event>.ghost`, timed from the green light) that drives with you on later runs
+  and in the replay. Scoring and readout: `scripts/drift_mode.gd`.
 - **Series, a full-screen dealer and Inspect** (build 24): every car has a body type (hatchback,
   sedan, SUV, pickup truck, coupe, muscle, GT, supercar, exotic, touring car, prototype). Eleven
   series of six rounds each, one per type; each round takes a car of that type within one class,
@@ -234,7 +244,7 @@ or `APEX_RESULTS=1` (with a display) to render the real results screen to /tmp/r
 `tools/test_career.gd` checks every event type's payout and bookkeeping, `tools/ui_crawl.gd` presses
 every control on every menu page, `tools/test_champ_ui.gd` (with `APEX_UI_TEST=1`) retires from a
 real championship round, and `APEX_UI_TEST=1` in a test race drives the in-race controls.
-`tools/test_scroll.gd` swipes the dealer strip sideways and the quick race and career lists up, and checks the dealer filters and Inspect. `tools/test_series.gd` checks the series rules. `APEX_MENU_SHOTS=dealer,car:<id>`
+`tools/test_scroll.gd` swipes the dealer strip sideways and the quick race and career lists up, and checks the dealer filters and Inspect. `tools/test_series.gd` checks the series rules. `tools/test_drift_mode.gd` checks the drift events, tiers, pay, scoring and ghost; `APEX_DRIFT=<event id>` (with `APEX_TEST=1`) runs a drift event, and `APEX_DRIFTBOT=1` has a simple test driver slide through the bends. `APEX_MENU_SHOTS=dealer,car:<id>`
 captures the showroom swap part way through. `python3 tools/career_sim.py` models a whole career (time and money per class).
 `tools/test_decals.gd` checks sticker data and that stickers land on the car models;
 `tools/shot_decals.gd` (with a display and `--rendering-driver vulkan`) renders a car with stickers

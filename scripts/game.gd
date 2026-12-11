@@ -82,6 +82,26 @@ const SERIES := [
 ]
 ## Conditions for the six rounds of a series: [time, weather], "" for the circuit's own time.
 const SERIES_CONDS := [["", "dry"], ["dusk", "dry"], ["", "dry"], ["night", "dry"], ["day", "wet"], ["night", "dry"]]
+## Drift events (build 26): five tiers, one per class from D to S, four timed runs each.
+## Each row: layout, time of day, weather, seconds, name.
+const DRIFT_TIERS := [
+	{"cls": "D", "name": "First smoke", "events": [
+		["lakeside", "day", "dry", 75, "Park loops"], ["riviera", "day", "dry", 75, "Harbour hairpins"],
+		["oldcity_r", "dusk", "dry", 90, "Old town, backwards"], ["neon", "night", "dry", 90, "Strip lights"]]},
+	{"cls": "C", "name": "Street angles", "events": [
+		["marina", "night", "dry", 90, "Bay after dark"], ["corniche", "dusk", "dry", 90, "Sunset sweepers"],
+		["lakeside_r", "day", "dry", 90, "Park loops reversed"], ["riviera", "dusk", "wet", 90, "Slick harbour"]]},
+	{"cls": "B", "name": "Night shift", "events": [
+		["oldcity", "night", "dry", 105, "Boulevard at night"], ["neon_r", "night", "dry", 105, "Strip, wrong way"],
+		["marina", "dusk", "dry", 105, "Bay at dusk"], ["corniche", "day", "fog", 105, "Coast in the fog"]]},
+	{"cls": "A", "name": "Big angles", "events": [
+		["riviera_r", "night", "dry", 105, "Harbour, reversed at night"], ["lakeside", "dusk", "wet", 120, "Rain in the park"],
+		["oldcity_r", "night", "dry", 105, "Old town after dark"], ["neon", "dusk", "dry", 120, "Strip at dusk"]]},
+	{"cls": "S", "name": "Smoke and mirrors", "events": [
+		["corniche_r", "night", "dry", 120, "Coast road, reversed"], ["marina_r", "dusk", "dry", 120, "Bay, wrong way"],
+		["riviera", "dusk", "fog", 120, "Harbour fog"], ["oldcity", "night", "wet", 120, "Wet boulevard"]]},
+]
+const DRIFT_PAY := [0.0, 0.3, 0.55, 0.9]   # share of the event reward a medal is worth
 const RIVALS := {"D": "T. Brennan", "C": "K. Tanaka", "B": "G. Marchetti", "A": "S. Lindqvist", "S": "L. Fontaine", "R": "M. Varga"}
 
 var cars: Array = []
@@ -93,6 +113,8 @@ var last_result := {}
 var _pi_cache := {}
 var _events: Array = []
 var _series_events: Array = []
+var _drift_events: Array = []
+var _drift_targets := {}
 var _pi_max := {}
 var _body_of := {}
 
@@ -125,6 +147,7 @@ func _ready() -> void:
 	load_game()
 	_build_events()
 	_build_series()
+	_build_drift()
 	# the soundtrack player lives beside the other services; made here so it can arrive over the air
 	if get_tree().root.get_node_or_null("Music") == null:
 		music = load("res://scripts/music.gd").new()
@@ -137,7 +160,7 @@ func _ready() -> void:
 func default_save() -> Dictionary:
 	return {
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
-		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [],
+		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {},
 		"settings": {
@@ -1070,6 +1093,118 @@ func start_series(e: Dictionary) -> void:
 	_go_race()
 
 
+# ------------------------------------------------------------------ drift (build 26)
+func _build_drift() -> void:
+	_drift_events.clear()
+	var tg = JSON.parse_string(FileAccess.get_file_as_string("res://data/drift_targets.json")) if FileAccess.file_exists("res://data/drift_targets.json") else {}
+	_drift_targets = tg if tg is Dictionary else {}
+	for ti in DRIFT_TIERS.size():
+		var tier: Dictionary = DRIFT_TIERS[ti]
+		for k in tier.events.size():
+			var row: Array = tier.events[k]
+			var id := "drift_%s_%d" % [tier.cls, k + 1]
+			_drift_events.append({"id": id, "cls": tier.cls, "tier": ti, "name": row[4], "track": row[0], "time": row[1],
+				"weather": row[2], "secs": int(row[3]), "reward": int(CLASS_PAY[tier.cls] * 0.9), "targets": drift_targets(id, tier.cls, int(row[3]))})
+
+
+## Bronze, silver and gold scores. They come from data/drift_targets.json (tools/calib_drift.gd
+## works them out from each circuit's corners and a typical car of the class); a rough figure
+## from the time and class stands in if that file has no entry.
+func drift_targets(id: String, cls_id: String, secs: int) -> Array:
+	var t = _drift_targets.get(id)
+	if t is Array and t.size() == 3:
+		return [int(t[0]), int(t[1]), int(t[2])]
+	var per_s: float = {"D": 110.0, "C": 125.0, "B": 140.0, "A": 155.0, "S": 170.0}.get(cls_id, 120.0)
+	var g := per_s * secs
+	return [int(snappedf(g * 0.35, 50.0)), int(snappedf(g * 0.62, 50.0)), int(snappedf(g, 50.0))]
+
+
+func drift_events() -> Array:
+	return _drift_events
+
+
+func drift_event(id: String) -> Dictionary:
+	for e in _drift_events:
+		if e.id == id:
+			return e
+	return {}
+
+
+func drift_state(id: String) -> Dictionary:
+	return save.drift.get(id, {})
+
+
+## A tier opens once three runs of the tier before it have a medal.
+func drift_tier_open(ti: int) -> bool:
+	if ti <= 0:
+		return true
+	var n := 0
+	for e in _drift_events:
+		if int(e.tier) == ti - 1 and int(drift_state(e.id).get("medal", 0)) >= 1:
+			n += 1
+	return n >= 3
+
+
+func drift_medals(ti: int) -> Array:
+	var out := []
+	for e in _drift_events:
+		if int(e.tier) == ti:
+			out.append(int(drift_state(e.id).get("medal", 0)))
+	return out
+
+
+func start_drift(e: Dictionary) -> void:
+	var car := current()
+	if not class_ok(car, e.cls) or not drift_tier_open(int(e.tier)):
+		push_warning("start_drift: %s is not class %s, or the tier is shut" % [car, e.cls])
+		return
+	return_page = "drift"
+	pending = {"mode": "drift", "event": "", "drift": e.id, "track": e.track, "laps": 99, "car": car, "field": [],
+		"grid": "mid", "reward": e.reward, "cls": e.cls, "goal": 0, "round": 0, "secs": e.secs, "targets": e.targets,
+		"weather": e.weather, "time": e.time, "tyres": false}
+	_set_variant()
+	_go_race()
+
+
+## The pay for a drift run: the step up to a better medal than before, and a tenth of the
+## medal's worth for a repeat.
+func drift_result(p: Dictionary, r: Dictionary, mult: float, notes: Array) -> Dictionary:
+	var id: String = p.drift
+	var score := int(r.get("drift_score", 0))
+	var medal := int(r.get("medal", 0))
+	var st: Dictionary = drift_state(id)
+	var old_medal := int(st.get("medal", 0))
+	var old_best := int(st.get("best", 0))
+	var earned := 0
+	if medal > old_medal:
+		earned = int(p.reward * (DRIFT_PAY[medal] - DRIFT_PAY[old_medal]) * mult)
+		notes.append(["", "Bronze", "Silver", "Gold"][medal] + " for the first time")
+	elif medal > 0:
+		earned = int(p.reward * DRIFT_PAY[medal] * 0.1 * mult)
+	if score > old_best:
+		if old_best > 0:
+			notes.append("New best, %s more than before" % fmt_money(score - old_best))
+		st.best = score
+	st.medal = maxi(old_medal, medal)
+	st.runs = int(st.get("runs", 0)) + 1
+	save.drift[id] = st
+	var e := drift_event(id)
+	if not e.is_empty() and medal >= 1 and old_medal == 0:
+		var ti := int(e.tier)
+		if ti + 1 < DRIFT_TIERS.size() and drift_tier_open(ti + 1) and not drift_tier_was_open(ti + 1, id):
+			notes.append("%s drifts are open" % DRIFT_TIERS[ti + 1].cls)
+	return {"earned": earned, "success": medal >= 1, "best": int(st.best) if st.has("best") else score, "old_best": old_best}
+
+
+## Whether the tier was already open before this event's first medal.
+func drift_tier_was_open(ti: int, just_won: String) -> bool:
+	var n := 0
+	for e in _drift_events:
+		if int(e.tier) == ti - 1 and e.id != just_won and int(drift_state(e.id).get("medal", 0)) >= 1:
+			n += 1
+	return n >= 3
+
+
 # ------------------------------------------------------------------ career
 func events() -> Array:
 	return _events
@@ -1383,6 +1518,10 @@ func finish_race(r: Dictionary) -> Dictionary:
 			var medal: int = r.get("medal", 0)
 			earned = int(p.reward * [0.0, 0.35, 0.6, 1.0][medal] * mult)
 			success = medal >= (2 if p.has("daily") else 1)
+		"drift":
+			var dr := drift_result(p, r, mult, notes)
+			earned = int(dr.earned)
+			success = bool(dr.success)
 	# racecraft bonuses on top of the prize: a clean race, the fastest lap, places made up
 	var st0: Dictionary = save.stats
 	var racing: bool = p.mode in ["race", "quick", "duel", "overtake", "clean", "champ"]
@@ -1527,7 +1666,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 	if racing and pos >= 1:
 		xp += [220, 160, 130, 110, 95, 80, 70, 60, 55, 50, 45, 40][mini(pos - 1, 11)]
 		xp += (50 if clean_run else 0) + (40 if fastest else 0) + 25 * gained
-	elif p.mode == "tt":
+	elif p.mode in ["tt", "drift"]:
 		xp += [0, 70, 120, 200][int(r.get("medal", 0))]
 	if success:
 		xp += 80

@@ -64,6 +64,8 @@ var tilt_meter: Control
 var _sensor_t := 0.0
 var _btn_steer := 0.0
 var gap_l: Label
+var top_left: Control      # position, lap and gaps
+var timing: Control        # lap time, best and delta
 var hints: Control   # how long the motion sensor has given nothing
 var sens := 1.0
 var manual := false
@@ -128,6 +130,7 @@ func _build_top() -> void:
 	var tl := _corner_panel()
 	tl.position = Vector2(20, 16)
 	root.add_child(tl)
+	top_left = tl
 	var h := UI.hbox(14)
 	tl.add_child(h)
 	var pv := UI.vbox(0)
@@ -178,6 +181,7 @@ func _build_top() -> void:
 	tc.position = Vector2(-120, 16)
 	tc.custom_minimum_size = Vector2(240, 0)
 	root.add_child(tc)
+	timing = tc
 	var tv := UI.vbox(0)
 	time_l = UI.label("0:00.000", 30, UI.TEXT, UI.display(600), HORIZONTAL_ALIGNMENT_CENTER)
 	tv.add_child(time_l)

@@ -153,6 +153,8 @@ func _build_tv_points() -> void:
 func _apply(time: float) -> void:
 	if times.is_empty():
 		return
+	if race.has_method("replay_ghost"):
+		race.replay_ghost(time)
 	# binary search for the sample pair around time
 	var lo := 0
 	var hi := times.size() - 1
