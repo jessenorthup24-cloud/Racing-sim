@@ -50,6 +50,15 @@ var drift := 0.0
 var drift_beta := 0.0            # signed slide angle in radians (negative: tail out to the left)
 var _drift_quiet := 0.0
 var _prev_vdir := Vector3.ZERO
+## Drift weight (build 37, Jesse: swinging in was too arcadey). _load is how much weight the nose
+## carries from a lift, a brake or a flick of the wheel just before the entry; it makes the tail
+## come round quicker and further. _spin_t is set when a slide is overdone: the assist lets go and
+## the car spins as it would.
+var _load := 0.0
+var _spin_t := 0.0
+var _last_steer_sign := 0.0
+var _flick_t := 9.0
+var _prev_thr := 0.0
 
 # --- drivetrain state
 var gear := 1  # -1 reverse, 0 neutral, 1.. forward
@@ -599,18 +608,39 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 	var b_abs := absf(drift_beta)
 	# a loose rear and a locked diff (the Drift preset) slide sooner, further and keep more speed
 	var loose := clampf((1.0 - float(spec.get("grip_r", 1.0))) / 0.08, 0.0, 1.0) * 0.6 + (0.4 if spec.get("lsd", 0.0) > 0.9 else 0.0)
+	# weight on the nose: braking, lifting off the throttle or flicking the wheel from one side to
+	# the other loads the front and lightens the rear for a moment
+	var ss := signf(in_steer) if absf(in_steer) > 0.3 else 0.0
+	_flick_t += dt
+	if ss != 0.0:
+		if _last_steer_sign != 0.0 and ss != _last_steer_sign:
+			_flick_t = 0.0
+		_last_steer_sign = ss
+	var lifting := _prev_thr - in_throttle > 0.02 * 60.0 * dt or (in_throttle < 0.15 and _prev_thr < 0.15)
+	_prev_thr = in_throttle
+	var load_in := 0.0
+	if in_brake > 0.25:
+		load_in = 1.0
+	elif lifting:
+		load_in = 0.7
+	if _flick_t < 0.5:
+		load_in = maxf(load_in, 0.9)
+	_load = move_toward(_load, load_in, dt * (5.0 if load_in > _load else 1.6))
+	_spin_t = maxf(_spin_t - dt, 0.0)
 	var engage := false
-	if in_handbrake > 0.3 and absf(in_steer) > 0.2 and v > 8.0:
-		engage = true
-	elif not stability_on and b_abs > deg_to_rad(15.0 - 6.0 * loose) and throttle_eff > 0.4 and v > 10.0:
-		engage = true
+	if _spin_t <= 0.0:
+		if in_handbrake > 0.3 and absf(in_steer) > 0.2 and v > 8.0:
+			engage = true
+		elif not stability_on and b_abs > deg_to_rad(15.0 - 6.0 * loose) and throttle_eff > 0.4 and v > 10.0:
+			engage = true
 	if engage:
-		drift = minf(1.0, drift + dt * 8.0)
+		# the assist comes in over a moment, sooner with the weight thrown forward
+		drift = minf(1.0, drift + dt * (2.4 + 3.0 * _load))
 		_drift_quiet = 0.0
 	elif drift > 0.0:
 		_drift_quiet = _drift_quiet + dt if b_abs < deg_to_rad(4.0) else 0.0
-		if _drift_quiet > 0.25:
-			drift = move_toward(drift, 0.0, dt * 4.0)
+		if _drift_quiet > 0.25 or _spin_t > 0.0:
+			drift = move_toward(drift, 0.0, dt * (6.0 if _spin_t > 0.0 else 4.0))
 	if drift <= 0.0:
 		return
 	# which way the tail is out: -1 for a right-hand drift (tail out left), +1 for a left-hand one
@@ -619,24 +649,39 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 		side = -1.0
 	var into := clampf(in_steer * -side, -1.0, 1.0)   # + steering into the corner, - opposite lock
 	var thr := clampf(throttle_eff, 0.0, 1.0)
-	var target := 8.0 + 26.0 * thr + (14.0 * into if into > 0.0 else 32.0 * into)
+	# the angle the controls ask for: throttle and lock into the corner swing it wider, opposite
+	# lock and lifting bring it back. Full lock and full throttle ask for more than the car holds.
+	var target := 6.0 + 26.0 * thr + (24.0 * into if into > 0.0 else 34.0 * into)
 	if in_handbrake > 0.3:
-		target = maxf(target, 30.0 + 10.0 * maxf(into, 0.0))
-	target = deg_to_rad(clampf(target * (1.0 + 0.15 * loose), 0.0, 45.0 + 10.0 * loose)) * side
-	# yaw rate that brings the slide angle to the target: the velocity's own turn plus a correction
-	var r_want := w_v + clampf(target - drift_beta, -0.6, 0.6) * 3.2
+		target += 8.0 * _load
+	target = deg_to_rad(clampf(target * (1.0 + 0.12 * loose), 0.0, 70.0)) * side
+	# overdone: past the angle the car can hold, without opposite lock, the assist lets go
+	var spin_at := deg_to_rad(54.0 + 8.0 * loose)
+	if b_abs > spin_at and into > -0.35:
+		_spin_t = 1.6
+		return
+	# yaw rate that brings the slide angle to the target. It only catches an over-rotating tail as
+	# far as the player counter-steers or lifts, and only swings it further as far as the
+	# throttle and lock ask, so the car carries its own momentum in between.
+	var err := target - drift_beta
+	var over := err * side < 0.0
+	var help := 0.35 + 0.65 * clampf(maxf(-into, 0.0) * 1.5 + (1.0 - thr) * 0.6, 0.0, 1.0) if over else 0.45 + 0.55 * clampf(thr * 0.7 + maxf(into, 0.0) * 0.5, 0.0, 1.0)
+	var r_want := w_v + clampf(err, -0.5, 0.5) * 2.4 * help
 	var r_now := av.dot(up)
 	var inv: Vector3 = st.inverse_inertia
 	var i_yaw := 1.0 / maxf(inv.y, 1e-6)
-	var tq := clampf((r_want - r_now) * i_yaw * 9.0, -mass * 9.0, mass * 9.0)
+	# a heavy body: the turn builds up rather than snapping, quicker with weight on the nose
+	var cap := mass * (3.8 + 2.0 * _load)
+	var tq := clampf((r_want - r_now) * i_yaw * 5.0, -cap, cap)
 	st.apply_torque(up * tq * drift)
-	# keep the speed: sliding tyres drag, the push along the travel makes up most of it on throttle
-	var keep := mass * G * (0.02 + (0.13 + 0.06 * loose) * thr) * clampf(b_abs / deg_to_rad(20.0), 0.0, 1.2) * drift
+	# keep the speed: sliding tyres drag, the push along the travel makes up some of it on throttle
+	# (a held drift bleeds speed slowly; it no longer gains on the straight-line speed)
+	var keep := mass * G * (0.02 + (0.085 + 0.04 * loose) * thr) * clampf(b_abs / deg_to_rad(20.0), 0.0, 1.2) * drift
 	if in_brake > 0.3 or in_handbrake > 0.3:
 		keep = 0.0
 	st.apply_central_force(vdir * keep)
 	# and carry the car round the corner: a pull toward the inside of the slide, more with more lock
-	var pull := mass * G * (0.25 + 0.25 * maxf(into, 0.0)) * clampf(b_abs / deg_to_rad(18.0), 0.0, 1.0) * drift
+	var pull := mass * G * (0.18 + 0.22 * maxf(into, 0.0)) * clampf(b_abs / deg_to_rad(18.0), 0.0, 1.0) * drift
 	st.apply_central_force(vdir.cross(up) * -side * pull)
 
 

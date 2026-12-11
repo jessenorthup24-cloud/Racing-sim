@@ -176,6 +176,14 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Weightier drifts** (build 37): the drift assist comes in over a moment and turns the car
+  with a capped yaw torque, so the tail swings round with momentum instead of snapping. Braking,
+  lifting off or flicking the wheel just before the entry loads the nose and makes it come round
+  quicker. The assist only catches an over-rotating tail as far as the player counter-steers or
+  lifts, full lock with full throttle asks for more angle than the car holds, and past about 54
+  degrees without opposite lock it lets go and the car spins. A held drift no longer gains speed.
+  `tools/test_drift_feel.gd` checks a handbrake yank overdoes it while a controlled entry holds;
+  drift event targets were recalibrated a little lower (`tools/calib_drift.gd`).
 - **Black showroom and drag cuts** (build 36): the showroom is a pitch black stage with six
   small floor lights round the car, each a spot aimed in at it with a soft spill on the floor
   (the floor is on its own layer so the grazing spots skip it; `menu.gd _fixtures`). In drag runs

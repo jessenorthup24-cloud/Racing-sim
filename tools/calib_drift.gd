@@ -2,7 +2,8 @@ extends SceneTree
 ## Drift targets (build 26): for each drift event, a typical car of its class is walked round the
 ## circuit from the grid for the event's time, at 80% of its cornering speed, sliding at 28 degrees
 ## through every bend tighter than 110 m, with the same chain and multiplier rules as the game.
-## That run's score sets the targets: bronze 30%, silver 55%, gold 85% (22, 45 and 75% in class D). Writes data/drift_targets.json.
+## That run's score sets the targets: bronze 28%, silver 50%, gold 78% (20, 40 and 68% in class D;
+## lowered in build 37 when drift entries got weightier). Writes data/drift_targets.json.
 ## godot --headless --path . -s tools/calib_drift.gd
 const GameS = preload("res://scripts/game.gd")
 const Perf = preload("res://scripts/perf.gd")
@@ -35,7 +36,8 @@ func _init() -> void:
 			var id := "drift_%s_%d" % [tier.cls, k + 1]
 			var est := _estimate(row[0], ref, float(row[3]), row[2] == "wet")
 			# the first tier is gentler while the controls are new
-			var f: Array = [0.22, 0.45, 0.75] if ti == 0 else [0.3, 0.55, 0.85]
+			# build 37: drift entries take more skill now, so the bar sits a little lower
+			var f: Array = [0.2, 0.4, 0.68] if ti == 0 else [0.28, 0.5, 0.78]
 			var t := [int(snappedf(est * f[0], 50.0)), int(snappedf(est * f[1], 50.0)), int(snappedf(est * f[2], 50.0))]
 			out[id] = t
 			print("%-10s %-11s %4ds  est %6d  targets %s" % [id, row[0], row[3], est, t])
