@@ -168,6 +168,8 @@ func _menu_shots(pages: PackedStringArray) -> void:
 		var parts := p.split(":")
 		if parts[0] == "tap":
 			var bt := _find_button(ui, parts[1])
+			if bt == null:
+				bt = _find_button(get_tree().root, parts[1])   # overlays like tilt calibration
 			if bt:
 				var c := bt.get_global_rect().get_center()
 				for pressed in [true, false]:

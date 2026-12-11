@@ -4,6 +4,7 @@ extends RefCounted
 const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
 const LayoutEditor = preload("res://scripts/layout_editor.gd")
+const TiltCal = preload("res://scripts/tilt_cal.gd")
 
 
 ## Controls, assists, display and sound into `v`. In a race, the AI level and damage stay as the
@@ -12,7 +13,17 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(UI.label("Controls", 24, UI.TEXT, UI.display(600)))
 	# the tilt rows only show with tilt steering, where they do something (polish pass 5)
 	var tilt_rows := [slider_row("Tilt sensitivity", 0.5, 2.0, game.setting("steer_sens"), func(x): game.set_setting("steer_sens", x)),
-		toggle_row(game, "Invert tilt", "tilt_invert", "Only if tilting right steers left on your phone")]
+		toggle_row(game, "Invert tilt", "tilt_invert", "Only if tilting right steers left on your phone"),
+		button_row("Calibrate tilt", "Set straight ahead and full lock, then try it", "Calibrate", func(): pass)]
+	# calibration sets sensitivity and invert, so the two rows above follow it when it closes (update 54)
+	var cal_b: Button = tilt_rows[2].get_child(tilt_rows[2].get_child_count() - 1)
+	cal_b.pressed.connect(func():
+		var cal = TiltCal.open(v.get_tree(), game)
+		cal.closed.connect(func():
+			var sl: HSlider = tilt_rows[0].get_child(1)
+			sl.set_value_no_signal(float(game.setting("steer_sens")))
+			var cb: CheckButton = tilt_rows[1].get_child(tilt_rows[1].get_child_count() - 1)
+			cb.set_pressed_no_signal(bool(game.setting("tilt_invert")))))
 	v.add_child(choice_row("Steering", ["Buttons", "Tilt"], 1 if game.setting("controls") == "tilt" else 0, func(i):
 		game.set_setting("controls", "tilt" if i == 1 else "buttons")
 		for r in tilt_rows:

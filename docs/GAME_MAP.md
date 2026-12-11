@@ -21,7 +21,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 
 **Rough edges and gaps.**
 - Since update 49, Garage, Info and the dealer describe how each car drives (planted, balanced, tail-happy, nose heavy, big downforce).
-- Tilt has no calibration screen beyond re-centering.
+- Since update 54, Settings has Calibrate tilt: set straight, set full lock, try it on a live wheel. It sets sensitivity and invert for you.
 - Manual gears now get an amber shift band on the dial (update 42).
 
 ## 2. AI drivers
@@ -305,3 +305,4 @@ Second round, one update each:
 11. **High quality, lighter** (update 51, live): cheaper shadows and spectators, smarter frame watch order.
 12. **Championship title moment** (update 52, live): a season card with a trophy before the results.
 13. **Save photo** (update 53, live): photo mode saves to your gallery.
+14. **Tilt calibration** (update 54, live): set straight and full lock, then try it.
