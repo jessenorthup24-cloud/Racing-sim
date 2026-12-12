@@ -246,8 +246,6 @@ func _build_top() -> void:
 	rewind_b.custom_minimum_size = Vector2(76, 50)
 	rewind_b.visible = false
 	bar.add_child(rewind_b)
-	mirror_b = _icon_button("mirror", func(): mirror_pressed.emit())
-	bar.add_child(mirror_b)
 	bar.add_child(_icon_button("cam", func(): camera_pressed.emit()))
 	bar.add_child(_icon_button("pause", func(): pause_pressed.emit()))
 
@@ -306,6 +304,11 @@ func _build_bottom() -> void:
 	bc.draw.connect(_draw_speedo)
 	root.add_child(bc)
 	dial = bc
+	# the rear view mirror button sits just left of the dial, where a thumb reaches it
+	# (Jesse, Dec 12: up in the top bar it was too hard to get to)
+	mirror_b = _icon_button("mirror", func(): mirror_pressed.emit())
+	mirror_b.position = Vector2(-22, 115)
+	bc.add_child(mirror_b)
 	speed_l = UI.label("0", 64, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
 	gear_l = UI.label("N", 40, UI.ACCENT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
 	unit_l = UI.label("MPH", 12, UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)

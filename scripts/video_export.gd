@@ -34,6 +34,13 @@ var _file := ""
 var _done_out := false
 # elsewhere
 var _raw: FileAccess
+# Each frame goes to the encoder through a small file (Jesse, Dec 12: on his phone the frame
+# bytes handed straight to the encoder's buffer never arrived, "frame copy 0 of 1382400"):
+# the game writes the frame to the file and Java reads it into the buffer itself.
+var _stage: FileAccess
+var _stage_path := ""
+var _raf
+var _chan
 
 const CONV := """
 shader_type canvas_item;
@@ -184,7 +191,58 @@ func open() -> bool:
 	_track = -1
 	_muxing = false
 	_done_out = false
+	_open_stage()
 	return true
+
+
+func _open_stage() -> void:
+	_stage_path = OS.get_cache_dir().path_join("apexgt_frame.yuv")
+	_stage = FileAccess.open(_stage_path, FileAccess.WRITE_READ)
+	if _stage == null:
+		return
+	var zeros := PackedByteArray()
+	zeros.resize(W * H * 3 / 2)
+	_stage.store_buffer(zeros)
+	_stage.flush()
+	var rc := JavaClassWrapper.wrap("java.io.RandomAccessFile")
+	_raf = rc.RandomAccessFile(_stage_path, "r") if rc else null
+	_chan = _raf.getChannel() if _raf else null
+	if _chan == null:
+		_exc()
+		_close_stage()
+
+
+func _close_stage() -> void:
+	if _chan:
+		_chan.close()
+		_exc()
+	if _raf:
+		_raf.close()
+		_exc()
+	_chan = null
+	_raf = null
+	if _stage:
+		_stage.close()
+		_stage = null
+		DirAccess.remove_absolute(_stage_path)
+
+
+## Fill the encoder's buffer from the staged frame file. Returns the bytes that went in.
+func _fill_from_stage(buf, yuv: PackedByteArray) -> int:
+	_stage.seek(0)
+	_stage.store_buffer(yuv)
+	_stage.flush()
+	_chan.position(0)
+	_exc()
+	var got := 0
+	for k in 32:
+		var n := int(_chan.read(buf))
+		if _exc() != "" or n <= 0:
+			break
+		got += n
+		if got >= yuv.size():
+			break
+	return got
 
 
 ## The YUV bytes of the frame the converter drew last. A frame that came back empty (the
@@ -278,13 +336,19 @@ func push(yuv: PackedByteArray) -> bool:
 		error = "no input buffer " + _exc()
 		return false
 	buf.clear()
-	buf.put(yuv)
-	if _fail("put"):
-		return false
-	# the whole frame has to have gone in; a short copy plays back as a flat green picture
-	var got := int(buf.position())
+	var got := 0
+	if _chan:
+		got = _fill_from_stage(buf, yuv)
 	if got != yuv.size():
-		error = "frame copy %d of %d bytes" % [got, yuv.size()]
+		# no file route (or it fell short): hand the bytes over directly
+		buf.clear()
+		buf.put(yuv)
+		if _fail("put"):
+			return false
+		got = int(buf.position())
+	# the whole frame has to have gone in; a short copy plays back as a flat green picture
+	if got != yuv.size():
+		error = "frame copy %d of %d bytes%s" % [got, yuv.size(), "" if _chan else " (no file route)"]
 		return false
 	_codec.queueInputBuffer(idx, 0, yuv.size(), frames * 1000000 / RATE, 0)
 	if _fail("queue"):
@@ -399,6 +463,7 @@ func _drain(to_end: bool) -> void:
 
 
 func _close_codec() -> void:
+	_close_stage()
 	if _codec:
 		_codec.stop()
 		_exc()

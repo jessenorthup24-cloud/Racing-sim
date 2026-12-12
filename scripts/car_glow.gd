@@ -90,8 +90,11 @@ static func apply(model: Node3D, dims: Dictionary, hx: String) -> void:
 		dc.distance_fade_begin = 70.0
 		dc.distance_fade_length = 25.0
 		model.add_child(dc)
-	# the car itself moves to its own render layer so the light lands on the road, not the paint
-	for mi in model.find_children("*", "MeshInstance3D", true, false):
+	# the car itself moves to its own render layer so the light lands on the road, not the paint.
+	# In a race the wheels hang off the car body, not the model (Jesse, Dec 12: the glow lit the
+	# tyres), so the whole car is moved.
+	var root: Node = model.get_parent() if model.get_parent() is PhysicsBody3D else model
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var g := mi as MeshInstance3D
 		g.layers = (g.layers & ~1) | CAR_LAYER
 	dc.texture_emission = _pool_texture(hx)

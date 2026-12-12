@@ -1693,7 +1693,28 @@ func _shots(delta: float) -> void:
 		print("SHOT ", _shot_n, " t ", snappedf(race_time, 0.1), "  draws ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			" objects ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
 			" prims ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
-			" vram MB ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576)
+			" vram MB ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576,
+			" cam ", cam.global_position, " car ", player.global_position if player else Vector3.ZERO)
+		if OS.get_environment("APEX_PROBE") != "":   # test hook: what is the camera inside of
+			var cp := cam.global_position
+			for gi in get_tree().root.find_children("*", "GeometryInstance3D", true, false):
+				var g := gi as GeometryInstance3D
+				if g is MultiMeshInstance3D:
+					var mm: MultiMesh = (g as MultiMeshInstance3D).multimesh
+					if mm == null or mm.mesh == null:
+						continue
+					var ab := mm.mesh.get_aabb()
+					for k in mm.instance_count:
+						var xf: Transform3D = g.global_transform * mm.get_instance_transform(k)
+						if ab.grow(0.5).has_point(xf.affine_inverse() * cp):
+							var mt: Material = g.material_override if g.material_override else mm.mesh.surface_get_material(0)
+							print("PROBE mm ", g.name, " #", k, " ", xf.origin, " size ", ab.size * xf.basis.get_scale(), " ", mm.mesh.get_class(), " ", (mt as BaseMaterial3D).albedo_color if mt is BaseMaterial3D else mt)
+				elif g.get_aabb().has_point(g.global_transform.affine_inverse() * cp):
+					var mi := g as MeshInstance3D
+					var mt2: Material = g.material_override if g.material_override else (mi.mesh.surface_get_material(0) if mi and mi.mesh and mi.mesh.get_surface_count() > 0 else null)
+					print("PROBE ", g.get_path(), " ", g.global_position, " ", g.get_aabb().size, " ", (mt2 as BaseMaterial3D).albedo_color if mt2 is BaseMaterial3D else mt2, " cull ", (mt2 as BaseMaterial3D).cull_mode if mt2 is BaseMaterial3D else -1)
+					if OS.get_environment("APEX_PROBE") == g.name:
+						g.visible = false
 		_shot_n += 1
 		return
 	var t := race_time if phase in ["racing", "finished"] else -1.0

@@ -1250,21 +1250,7 @@ func _tunnels() -> void:
 		var mid_i: int = track.idx(a + cnt / 2)
 		var mp: Vector3 = track.pts[mid_i]
 		if theme.has("rock"):
-			# a headland over the tunnel (point to point routes): a low rocky hill the road cuts through
-			var hill := MeshInstance3D.new()
-			var sm := SphereMesh.new()
-			sm.radius = 1.0
-			sm.height = 2.0
-			sm.radial_segments = 24
-			sm.rings = 12
-			hill.mesh = sm
-			var rm := StandardMaterial3D.new()
-			rm.albedo_color = theme.rock
-			rm.roughness = 1.0
-			hill.material_override = rm
-			var hl: float = cnt * track.step * 0.62
-			hill.transform = Transform3D(_sb(Basis(track.right[mid_i], Vector3.UP, -track.fwd[mid_i]), Vector3(90.0, 26.0, hl)), mp + Vector3(0, 4.0, 0))
-			add_child(hill)
+			_headland(a, cnt)
 			continue
 		# a hotel block sits on top of the tunnel, as in the real one
 		var col := Color(0.95, 0.92, 0.86, 0.5)
@@ -1928,6 +1914,89 @@ func _route_mark(m: Dictionary) -> void:
 					pos.y = ground_h(pos)
 					place("CommonTree_3", pos, track.fwd[i], 2.2)
 				k += 7
+
+
+## A rocky headland over a point to point tunnel (fix, Jesse Dec 12: one big stretched dome
+## ran past both ends and sat across the road outside the tunnel). Now a row of rock mounds
+## that each stay inside the tunnel's length, and a cut rock face with a stone arch at each
+## mouth.
+func _headland(a: int, cnt: int) -> void:
+	var rm := StandardMaterial3D.new()
+	rm.albedo_color = theme.rock
+	rm.roughness = 1.0
+	var sm := SphereMesh.new()
+	sm.radius = 1.0
+	sm.height = 2.0
+	sm.radial_segments = 20
+	sm.rings = 10
+	var tl: float = cnt * track.step
+	# Nothing may enclose the tunnel itself (a mound round the road drew as a grey slab from
+	# inside): rock banks either side of the walls and a cap that sits above the roof.
+	for f in [0.06, 0.18, 0.34, 0.5, 0.66, 0.82, 0.94]:
+		var i: int = track.idx(a + int(cnt * f))
+		var p: Vector3 = track.pts[i]
+		var reach: float = minf(f, 1.0 - f) * tl * 0.8
+		var wide := minf(30.0, reach * 1.2 + 10.0)
+		var tall := 22.0 + 14.0 * (1.0 - absf(f - 0.5) * 2.0)
+		var hb := Basis(track.right[i], Vector3.UP, -track.fwd[i])
+		for sd in [-1.0, 1.0]:
+			var w: float = (track.wall_r[i] if sd > 0 else track.wall_l[i]) + 1.5
+			var bank := MeshInstance3D.new()
+			bank.mesh = sm
+			bank.material_override = rm
+			bank.transform = Transform3D(_sb(hb, Vector3(wide, tall, reach)), p + track.right[i] * sd * (w + wide) + Vector3(0, -2.0, 0))
+			add_child(bank)
+		var span: float = track.wall_l[i] + track.wall_r[i] + 3.0
+		var cap_h := tall * 0.45
+		var cap := MeshInstance3D.new()
+		cap.mesh = sm
+		cap.material_override = rm
+		cap.transform = Transform3D(_sb(hb, Vector3(span * 0.5 + wide * 0.9, cap_h, reach)), p + track.right[i] * (track.wall_r[i] - track.wall_l[i]) * 0.5 + Vector3(0, 8.4 + cap_h, 0))
+		add_child(cap)
+	var rk := SphereMesh.new()   # a faceted boulder
+	rk.radius = 1.0
+	rk.height = 2.0
+	rk.radial_segments = 7
+	rk.rings = 4
+	var stone := _stone_mat()
+	for end in [0, cnt]:
+		var i: int = track.idx(a + end)
+		var p: Vector3 = track.pts[i]
+		var r: Vector3 = track.right[i]
+		var fw: Vector3 = track.fwd[i] * (1.0 if end == 0 else -1.0)   # into the tunnel
+		var xb := Basis(r, Vector3.UP, -fw)
+		var wl: float = track.wall_l[i] + 0.6
+		var wr: float = track.wall_r[i] + 0.6
+		var cx: Vector3 = p + r * (wr - wl) * 0.5
+		var span := wl + wr
+		# the portal: a dressed stone face with a deep arch band round the opening
+		for sd in [-1.0, 1.0]:
+			var w: float = wr if sd > 0 else wl
+			_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(3.2, 10.5, 2.4)), p + r * sd * (w + 1.9) + fw * 0.6 - Vector3(0, 0.5, 0)), Color(), true, stone)
+		_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(span + 6.4, 3.4, 2.4)), cx + fw * 0.6 + Vector3(0, 6.9, 0)), Color(), true, stone)
+		_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(span + 7.4, 0.7, 2.8)), cx + fw * 0.6 + Vector3(0, 10.3, 0)), Color(), true, stone)
+		_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(2.0, 2.6, 2.6)), cx + fw * 0.4 + Vector3(0, 6.4, 0)), Color(), true, stone)
+		# rough rock heaped round the portal and up over it, set back from the road
+		var rr := RandomNumberGenerator.new()
+		rr.seed = a * 31 + end
+		for k in 14:
+			var sd := -1.0 if k % 2 == 0 else 1.0
+			var w: float = wr if sd > 0 else wl
+			var rad := rr.randf_range(6.0, 13.0) if k < 8 else rr.randf_range(6.0, 10.0)
+			var off: Vector3
+			if k < 8:   # flanks, stepping out and down
+				var lat := w + 3.0 + rad * 1.5 + float(k / 2) * 7.0
+				off = r * sd * lat + Vector3(0, rr.randf_range(-2.0, 5.0) - float(k / 2) * 2.0, 0)
+			else:       # over the top
+				off = r * sd * rr.randf_range(0.0, span * 0.5 + 3.0) + Vector3(0, 10.0 + rad * 0.75, 0)
+			var c: Vector3 = cx + off + fw * (rad * 0.8 + 1.5)
+			var bb := Basis(Vector3.UP, rr.randf() * TAU) * Basis(Vector3.RIGHT, rr.randf_range(-0.3, 0.3))
+			var hill := MeshInstance3D.new()
+			hill.mesh = rk
+			hill.material_override = rm
+			var vy := rr.randf_range(0.7, 1.0) if k < 8 else rr.randf_range(0.7, 0.9)
+			hill.transform = Transform3D(_sb(bb, Vector3(rad * rr.randf_range(1.0, 1.5), rad * vy, rad)), c)
+			add_child(hill)
 
 
 var _stone: StandardMaterial3D
