@@ -150,7 +150,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - Black showroom with six floor spotlights. Inspect lets you orbit, zoom and pan.
 
 **Rough edges and gaps.**
-- The floor spotlight fittings peek out at the edge of some menu panels (left as is, since the spotlight stage was your pick).
+- Since update 67 the menu panels are more solid (alpha 0.95) so the fittings no longer show through, and the ring is turned so the camera looks between two fixtures.
 
 ## 12. Economy, credits, XP and levels
 
@@ -317,3 +317,7 @@ Second round, one update each:
 23. **The crowd reacts** (update 63, live): scripts/crowd_fx.gd, made by race.gd in every mode but drift and drag. crowd.gd's shader has a `burst[4]` uniform (xyz, strength); people within about 34 m switch to the cheer move and hop, more of them the stronger it is. crowd_fx keeps the spectator spots (track_builder.crowd_spots, 8 m grid), reacts to the player gaining a place, hits over 0.25 and the finish, fires phone flashes (one MultiMesh of 16 billboards) and plays assets/sfx/crowd/cheer_*.ogg in 3D. Flags: one MultiMesh of pole+cloth near the start line (8/16/22 by Quality), waved in the vertex shader; `wave` rises on the final lap and at the finish. Cheers made by tools/crowd_gen.py (Kokoro voices + noise roar + claps). APEX_CROWDTEST=1 fires a reaction every 2 s for screenshots.
 24. **Sound around you** (update 64, live): race.gd wakes the nearest 3 rivals' audio (4 on High) plus up to 2 more with skid > 0.4 within 90 m, every 0.4 s; sets CarAudio.listener_pos/vel every frame and near_boost (up to +5 dB inside 16 m, tyres x1.5). car_audio bends positional cars' pitch by a doppler factor (x2 real, clamped 0.8 to 1.25). crowd_fx plays assets/sfx/crowd/roar_loop.ogg in 2D by spectators within 45 m of the camera: 0.16 most laps, 0.75 on the last lap, 1.0 for 7 s at the flag.
 25. **Track life** (update 65, live): scripts/track_life.gd, made by race.gd with crowd_fx (all modes but drift and drag). Helicopter: assets/props/helicopter/helicopter.glb (Aircraft_026 from Jesse's Aircraft.blend, exported by /tmp tools to GLB with nodes body, rotor, tail; turned 90 degrees, x1.5), spring-flown to a point 80 m + 0.6 s ahead of the car the camera follows along the centreline, 18 m up, 5 m to one side; rotor 13 rad/s, tail 30; sound assets/sfx/ambience/helicopter_loop.ogg (tools/rotor_gen.py). Fireworks: night only, a pool of 3 GPUParticles3D bursts (50/90/130 sparks by Quality), 1 to 3 shells every 7 to 15 s 200 to 320 m ahead of the camera, crackle delayed by distance; finish_volley() fires 5 over the line. APEX_FWTEST=1 fires every 1.5 s.
+
+Full polish pass (Dec 12), one update per area:
+
+26. **Cars facing backwards** (update 66, live): 10 models (Car_082/085/127/153/155/203, RaceCar_048/059/062/076) were authored nose at +Z. tools/flip_cars.py bakes a 180 degree Y turn into their vertices, moves and renames the wheels (FL<->RR, FR<->RL), and updates wheels/axles/dims in cars.json and cars_base.json; cams.json re-baked and lamp .bin regenerated for them. Checked by rendering all 315 from both ends (tools/orient_sheet.gd).
