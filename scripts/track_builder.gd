@@ -95,13 +95,13 @@ const THEMES := {
 	"summit": {
 		"sun": Vector2(38, 210), "sun_col": Color(0.62, 0.6, 0.92), "sun_e": 0.36, "night": true,
 		"sky_top": Color(0.02, 0.02, 0.07), "sky_hor": Color(0.3, 0.1, 0.32), "sky_bot": Color(0.06, 0.04, 0.08), "stars": 0.8, "glow": Color(0.45, 0.12, 0.42),
-		"amb": 1.25, "amb_col": Color(0.5, 0.44, 0.62), "fog": Color(0.18, 0.08, 0.22), "fog_d": 0.0010, "exposure": 1.15,
+		"amb": 1.05, "amb_col": Color(0.5, 0.44, 0.62), "fog": Color(0.18, 0.08, 0.22), "fog_d": 0.0010, "exposure": 1.0,
 		"ground_a": Color(0.62, 0.5, 0.38), "ground_b": Color(0.52, 0.42, 0.31), "urban": 0.45,
 		"bld": [Color(0.85, 0.82, 0.75), Color(0.62, 0.55, 0.5), Color(0.92, 0.85, 0.65), Color(0.4, 0.38, 0.42), Color(0.75, 0.7, 0.8)],
 		"bld_h": Vector2(14, 55), "style": Vector2(0.35, 1.0), "tower": 0.3, "tower_h": Vector2(70, 140), "roofs": false,
 		"trees": ["PalmTree_1", "PalmTree_3"], "tree_gap": 26.0, "tree_s": 2.9,
 		"band1": Color(0.55, 0.05, 0.6), "band2": Color(0.98, 0.85, 0.2), "rows": 2, "lamp": true, "neon": 1.0, "park": 0.0, "lot": Vector2(26, 64),
-		"town": Vector2(-300, 2620), "stone": Color(0.55, 0.55, 0.58),
+		"town": Vector2(-300, 2620), "town_out": 1.0, "stone": Color(0.55, 0.55, 0.58),
 	},
 	# the drag strip (build 33): open desert at the edge of town, a city skyline far off
 	"dragway": {
@@ -1290,7 +1290,7 @@ func _buildings() -> void:
 				if theme.has("town") and track.p2p:
 					var rs: float = track.route_s(i)
 					var tw: Vector2 = theme.town
-					if (rs < tw.x or rs > tw.y) and rng.randf() < 0.85:
+					if (rs < tw.x or rs > tw.y) and rng.randf() < float(theme.get("town_out", 0.85)):
 						continue
 				var depth := rng.randf_range(12, 26) if row < 2 else rng.randf_range(18, 40)
 				var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
