@@ -8,6 +8,7 @@ const Shaders = preload("res://scripts/shaders.gd")
 const CarPaint = preload("res://scripts/car_paint.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
 const CarGlow = preload("res://scripts/car_glow.gd")
+const CarRims = preload("res://scripts/car_rims.gd")
 const GameS = preload("res://scripts/game.gd")
 const Emblems := preload("res://scripts/emblems.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
@@ -28,6 +29,8 @@ var _spin := 0.0
 var dealer_cls := "D"
 var career_cls := "D"
 var garage_tab := "upgrades"
+var rim_filter := -1        # rim shop: -1 every rarity, else only that rarity
+var rim_pick := ""          # rim shop: the rim on show, "" when it's the car's fitted one
 var _refresh := false
 var _page_sc: ScrollContainer
 var dealer_sel := ""
@@ -161,6 +164,9 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	if OS.get_environment("APEX_DECALS") != "":
 		var dj = JSON.parse_string(OS.get_environment("APEX_DECALS"))
 		game.set_decals(game.current(), dj if dj is Array else [])
+		show_id = ""
+	if OS.get_environment("APEX_RIM") != "":
+		game.fit_rim(game.current(), OS.get_environment("APEX_RIM"))
 		show_id = ""
 	if OS.get_environment("APEX_RIDE") != "":
 		game.set_tune(game.current(), "ride", float(OS.get_environment("APEX_RIDE")))
@@ -505,6 +511,9 @@ func show_car(id: String) -> void:
 	turntable.add_child(inst)
 	_fix_mats(inst)
 	if game.owned(id):
+		if game.rim(id) != "":
+			CarRims.apply_static(inst, base, game.base(game.rim(id)))
+		inst.set_meta("rim", game.rim(id))
 		CarPaint.repaint(inst, id, game.paint(id))
 		CarDecals.ride_visual(inst, game.ride(id))
 		CarDecals.apply(inst, game.decals(id))
@@ -2515,10 +2524,13 @@ func _page_garage() -> void:
 			_go("garage")))
 	v.add_child(strip)
 	var tabs := UI.hbox(6)
-	for t in [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["paint", "Paint"], ["decals", "Decals"], ["info", "Info"]]:
+	if garage_tab != "wheels":
+		rim_pick = ""
+	_rim_show(id, rim_pick if rim_pick != "" else game.rim(id))
+	for t in [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["paint", "Paint"], ["wheels", "Wheels"], ["decals", "Decals"], ["info", "Info"]]:
 		var tb := Button.new()
 		tb.text = t[1]
-		tb.custom_minimum_size = Vector2(92, 42)
+		tb.custom_minimum_size = Vector2(76, 42)
 		tb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var on: bool = garage_tab == t[0]
 		UI.paint(tb, on, UI.CTA, 10, Vector4(18, 8, 18, 8), UI.CTA_TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
@@ -2558,10 +2570,137 @@ func _page_garage() -> void:
 			_tuning(v, id)
 		"paint":
 			_paint(v, id)
+		"wheels":
+			_rims(v, id)
 		"decals":
 			_decals(v, id)
 		"info":
 			_info(v, id)
+
+
+## Rims (update 89): every distinct wheel in the lineup, for any car. Tap one to see it on the car;
+## buying it fits it, and once bought for this car it can be swapped back and forth for free.
+func _rims(v: VBoxContainer, id: String) -> void:
+	var fitted: String = game.rim(id)
+	var shown := [rim_pick if rim_pick != "" else fitted]
+	var name_l := UI.label("", 18, UI.TEXT, UI.body(600))
+	name_l.clip_text = true
+	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var note := UI.label("", 14, UI.MUTED)
+	var act := UI.button("Fit", func(): pass, true, 190, 46)
+	var top := UI.hbox(10)
+	top.add_child(name_l)
+	top.add_child(act)
+	v.add_child(top)
+	v.add_child(note)
+	var names := ["All"]
+	for r in 5:
+		names.append(UI.rarity(r).name)
+	v.add_child(_choice_row("Rarity", names, rim_filter + 1, func(k: int):
+		rim_filter = k - 1
+		_go("garage")))
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	v.add_child(grid)
+	var atlas: Texture2D = load("res://assets/ui/rims_atlas.png")
+	var cards := []
+	var refresh := func():
+		var r: String = shown[0]
+		var own := r == "" or r == id
+		name_l.text = "Factory wheels" if own else "%s rims" % game.base(r).name
+		var have: bool = game.has_rim(id, r)
+		if r == game.rim(id) or (own and game.rim(id) == ""):
+			note.text = "Fitted to this car."
+			act.text = "Fitted"
+			act.disabled = true
+		elif have:
+			note.text = "Bought for this car, so swapping back is free."
+			act.text = "Fit"
+			act.disabled = false
+		else:
+			note.text = "Fitted to this car once bought. Sized to its own wheels, so handling doesn't change."
+			act.text = "Buy and fit  $" + GameS.fmt_money(CarRims.price(r))
+			act.disabled = game.money() < CarRims.price(r)
+		for c in cards:
+			c[0].queue_redraw()
+			c[0].text = _rim_tag(id, c[1])
+	act.pressed.connect(func():
+		var r: String = shown[0]
+		var was_have: bool = game.has_rim(id, r)
+		if game.fit_rim(id, r):
+			get_node("/root/Sfx").ui("car", "air_pump", -6.0)
+			if not was_have:
+				_toast("Bought and fitted")
+				_refresh_money()
+			rim_pick = ""
+			_rim_show(id, game.rim(id))
+			refresh.call()
+		else:
+			_toast("Not enough credits"))
+	var list: Array = [{"car": "", "price": 0}]
+	var idx := {}
+	var all: Array = CarRims.all()
+	for i in all.size():
+		idx[str(all[i].car)] = i
+		if str(all[i].car) == id:
+			continue
+		if rim_filter >= 0 and game.rarity(str(all[i].car)) != rim_filter:
+			continue
+		list.append(all[i])
+	for r in list:
+		var rid: String = str(r.car)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(76, 98)
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.add_theme_font_size_override("font_size", 13)
+		b.text = _rim_tag(id, rid)
+		var tex_id: String = rid if rid != "" else (id if idx.has(id) else "")
+		if tex_id != "" and atlas:
+			var at := AtlasTexture.new()
+			at.atlas = atlas
+			var n: int = idx[tex_id]
+			at.region = Rect2((n % 16) * 96, (n / 16) * 96, 96, 96)
+			b.icon = at
+		UI.rarity_paint(b, game.rarity(rid) if rid != "" else game.rarity(id), false, 10)
+		b.draw.connect(func():
+			if shown[0] == rid or (rid == "" and shown[0] == id):
+				b.draw_rect(Rect2(Vector2(1, 1), b.size - Vector2(2, 2)), UI.TEXT, false, 2.0))
+		b.pressed.connect(func():
+			UI._click()
+			shown[0] = rid
+			rim_pick = rid if rid != game.rim(id) else ""
+			_rim_show(id, rid)
+			refresh.call())
+		cards.append([b, rid])
+		grid.add_child(b)
+	refresh.call()
+	v.add_child(UI.label("%d rims, one from every car in the game. Rims are only for looks." % (all.size()), 14, UI.MUTED))
+
+
+func _rim_tag(id: String, rid: String) -> String:
+	if rid == "" or rid == id:
+		return "Factory"
+	if game.rim(id) == rid:
+		return "Fitted"
+	if game.has_rim(id, rid):
+		return "Owned"
+	return "$" + GameS.fmt_money(CarRims.price(rid))
+
+
+## Put a rim on the car on show (the factory wheels for "").
+func _rim_show(id: String, rid: String) -> void:
+	if show_inst == null or not is_instance_valid(show_inst) or show_id != id:
+		return
+	if str(show_inst.get_meta("rim", "")) == rid:
+		return
+	show_inst.set_meta("rim", rid)
+	var base: Dictionary = game.base(id)
+	CarRims.apply_static(show_inst, base, game.base(rid) if rid != "" and rid != id else {})
+	CarGlow.apply(show_inst, base.dims, game.glow(id))
 
 
 ## Pick a circuit for the test drive. Day, dry, the normal way round, no opponents.

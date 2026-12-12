@@ -613,6 +613,8 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		sp.tire_mu = float(sp.tire_mu) * WET_GRIP
 	var c := CarScript.new()
 	c.name = ("Player" if is_player else "AI_" + str(cars.size()))
+	if is_player and game.rim(id) != "":
+		sp.rim_spec = game.base(game.rim(id))
 	var scn: PackedScene = load("res://assets/cars/" + sp.file)
 	c.setup(sp, scn)
 	if is_player:

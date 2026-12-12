@@ -122,10 +122,10 @@ const THEMES := {
 		"amb": 0.62, "fog": Color(0.78, 0.86, 0.94), "fog_d": 0.0009, "exposure": 1.0,
 		"ground_a": Color(0.36, 0.52, 0.22), "ground_b": Color(0.27, 0.42, 0.17), "urban": 0.0,
 		"bld": [Color(0.95, 0.93, 0.86), Color(0.88, 0.82, 0.7), Color(0.78, 0.84, 0.86), Color(0.92, 0.86, 0.76)],
-		"bld_h": Vector2(6, 10), "style": Vector2(0.0, 0.2), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": true, "roof_col": Color(0.36, 0.3, 0.3),
+		"bld_h": Vector2(5, 8), "style": Vector2(0.0, 0.15), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": true, "roof_p": 1.0, "roof_col": Color(0.58, 0.27, 0.21),
 		"trees": ["CommonTree_1", "CommonTree_2", "BirchTree_1", "BirchTree_2", "Willow_1", "PineTree_2"], "tree_gap": 11.0, "tree_s": 2.8,
 		"band1": Color(0.1, 0.35, 0.2), "band2": Color(0.96, 0.96, 0.96), "rows": 1, "lamp": false, "neon": 0.0, "park": 0.6,
-		"setback": 5.0, "lot": Vector2(10, 18), "town": Vector2(-300, 620), "town_out": 1.0, "stone": Color(0.66, 0.64, 0.6),
+		"setback": 5.0, "lot": Vector2(9, 14), "town": Vector2(-300, 620), "town_out": 1.0, "stone": Color(0.66, 0.64, 0.6),
 	},
 	# the drag strip (build 33): open desert at the edge of town, a city skyline far off
 	"dragway": {
@@ -1336,7 +1336,7 @@ func _buildings() -> void:
 				var b := Basis(rdir.cross(Vector3.UP).normalized(), Vector3.UP, -rdir)
 				var xf := Transform3D(_sb(b, Vector3(w * 0.94, hgt, depth)), Vector3(pos.x, gy, pos.z))
 				_queue("bld", box_mesh(), xf, col, true, mats.building)
-				if theme.roofs and not tall and rng.randf() < 0.55:
+				if theme.roofs and not tall and rng.randf() < float(theme.get("roof_p", 0.55)):
 					var rxf := Transform3D(_sb(b, Vector3(w * 0.96, rng.randf_range(2.5, 4.0), depth * 1.02)), Vector3(pos.x, gy + hgt, pos.z))
 					_queue("roof", roof_mesh(), rxf, Color(), true, mats.roof)
 				elif not tall and rng.randf() < 0.35:
@@ -1727,18 +1727,18 @@ func _route_mark(m: Dictionary) -> void:
 			var a: int = int(m.s0_i)
 			var cnt: int = track.idx(int(m.s1_i) - a)
 			var names := ["PineTree_1", "PineTree_2", "PineTree_3"]
-			for k in 260:
+			for k in 620:
 				var i: int = track.idx(a + rng.randi() % maxi(cnt, 1))
 				var side := 1.0 if rng.randf() < 0.5 else -1.0
 				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
-				var p: Vector3 = track.pts[i] + track.right[i] * side * (w + rng.randf_range(5, 70))
+				var p: Vector3 = track.pts[i] + track.right[i] * side * (w + rng.randf_range(4, 50))
 				if not _clear(p, 2.0) or is_water(p):
 					continue
 				p.y = ground_h(p)
 				if k % 9 == 0:
 					place("Rock_%d" % (1 + k % 3), p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.5, 3.0))
 				else:
-					place(names[k % 3], p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(2.4, 3.6))
+					place(names[k % 3], p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(3.0, 4.4))
 		"lodge":
 			# the lodge past the finish: timber walls, a dark pitched roof, a stone chimney and warm windows
 			var i: int = track.idx(int(m.s_i))

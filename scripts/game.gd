@@ -8,6 +8,7 @@ const UI = preload("res://scripts/ui.gd")
 const Variants = preload("res://scripts/variants.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
 const CarGlow = preload("res://scripts/car_glow.gd")
+const CarRims = preload("res://scripts/car_rims.gd")
 const Toon = preload("res://scripts/toon.gd")
 const SAVE_PATH := "user://save.json"
 const VERSION := "0.2.0"
@@ -22,9 +23,9 @@ signal garage_changed
 
 const TRACK_IDS := ["riviera", "lakeside", "oldcity", "corniche", "marina", "neon"]
 ## Point to point routes (update 83 on): one run from a start line to a finish, with checkpoints.
-const ROUTE_IDS := ["cape", "citadel", "summit", "bay"]
+const ROUTE_IDS := ["cape", "citadel", "summit", "bay", "ridge"]
 ## Which class races each route in the career, as an extra event that a tier doesn't need.
-const ROUTE_CAREER := {"B": "cape", "C": "citadel", "R": "summit", "S": "bay"}
+const ROUTE_CAREER := {"B": "cape", "C": "citadel", "R": "summit", "S": "bay", "D": "ridge"}
 const CLASS_PAY := {"D": 4000, "C": 9000, "B": 20000, "A": 45000, "S": 100000, "R": 230000}
 const STYLE_PER := 30000.0   # style points that pay one event prize (update 79)
 const SPLIT := [1.0, 0.72, 0.52, 0.4, 0.3, 0.22, 0.16, 0.12, 0.09, 0.07, 0.05, 0.04]
@@ -931,6 +932,45 @@ func set_flame(id: String, hx: String) -> void:
 		return
 	save.owned[id].flame = hx
 	save_soon()
+
+
+## Rims (update 89): the rim fitted to an owned car ("" for its own), and the ones bought for it.
+## A rim is known by the id of the car it comes from (data/rims.json).
+func rim(id: String) -> String:
+	var r := str(entry(id).get("rim", "")) if owned(id) else ""
+	return r if CarRims.valid(r) else ""
+
+
+func rims_owned(id: String) -> Array:
+	return entry(id).get("rims", []) if owned(id) else []
+
+
+func has_rim(id: String, r: String) -> bool:
+	return r == "" or r == id or rims_owned(id).has(r)
+
+
+## Fit a rim: free when it's the car's own or already bought for this car, else it's bought now.
+func fit_rim(id: String, r: String) -> bool:
+	if not owned(id):
+		return false
+	if r == id:
+		r = ""
+	if r != "" and not CarRims.valid(r):
+		return false
+	if not has_rim(id, r):
+		var cost := CarRims.price(r)
+		if money() < cost:
+			return false
+		add_money(-cost, false)
+		var arr: Array = save.owned[id].get("rims", []).duplicate()
+		arr.append(r)
+		save.owned[id].rims = arr
+	if r == "":
+		save.owned[id].erase("rim")
+	else:
+		save.owned[id].rim = r
+	save_soon()
+	return true
 
 
 ## Stickers on an owned car (see car_decals.gd).

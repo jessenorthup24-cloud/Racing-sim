@@ -98,7 +98,7 @@ func _run() -> void:
 	for c in ["C", "B", "A", "S", "R"]:
 		states.append(["career", {"career_cls": c}])
 		states.append(["dealer", {"dealer_cls": c}])
-	for t in ["upgrades", "tuning", "paint", "decals", "info"]:
+	for t in ["upgrades", "tuning", "paint", "wheels", "decals", "info"]:
 		states.append(["garage", {"garage_tab": t}])
 	states.append(["dealer", {"dealer_cls": "All", "dealer_body": "all", "dealer_sort": 2}])
 	states.append(["dealer", {"dealer_cls": "All", "dealer_body": "pickup", "dealer_sort": 1}])

@@ -7,6 +7,7 @@ const Perf = preload("res://scripts/perf.gd")
 const CarPaint = preload("res://scripts/car_paint.gd")
 const CarLights = preload("res://scripts/car_lights.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
+const CarRims = preload("res://scripts/car_rims.gd")
 const AIR := 1.225
 const G := 9.81
 const LOAD_SENS := 0.09
@@ -247,6 +248,10 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 		model.add_child(lamps)
 		for m in lights_mat:
 			m.emission_energy_multiplier = 0.25
+	# rims (update 89): another car's wheels, fitted to this car's own wheel size
+	var rim_fit := {}
+	if not spec.get("rim_spec", {}).is_empty():
+		rim_fit = CarRims.swap(model, spec, spec.rim_spec)
 	var dims: Dictionary = spec.dims
 	var ws: Dictionary = spec.wheels
 	var fz_sum := 0.0
@@ -326,16 +331,20 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 			w.pivot.add_child(mi)
 			# the pack poses front wheels already steered (some cambered): straighten the fitted
 			# axle (tools/wheel_axes.py) onto the car's x axis and spin about the fitted hub
-			var ax_d: Array = spec.get("axles", {}).get(w.name, [])
-			var a := Vector3.RIGHT
-			if ax_d.size() == 6:
-				a = Vector3(ax_d[0], ax_d[1], ax_d[2])
-				w.hub = Vector3(ax_d[3], ax_d[4], ax_d[5])
-			a = (t.basis * a).normalized()
-			if a.x < 0.0:
-				a = -a
-			var fix := Basis(Quaternion(a, Vector3.RIGHT)) if a.x < 0.99995 else Basis()
-			w.mesh_basis = fix * t.basis
+			if rim_fit.has(w.name):
+				w.mesh_basis = rim_fit[w.name][0]
+				w.hub = rim_fit[w.name][1]
+			else:
+				var ax_d: Array = spec.get("axles", {}).get(w.name, [])
+				var a := Vector3.RIGHT
+				if ax_d.size() == 6:
+					a = Vector3(ax_d[0], ax_d[1], ax_d[2])
+					w.hub = Vector3(ax_d[3], ax_d[4], ax_d[5])
+				a = (t.basis * a).normalized()
+				if a.x < 0.0:
+					a = -a
+				var fix := Basis(Quaternion(a, Vector3.RIGHT)) if a.x < 0.99995 else Basis()
+				w.mesh_basis = fix * t.basis
 			mi.transform = Transform3D(w.mesh_basis, -(w.mesh_basis * w.hub))
 			w.mesh = mi
 	_body_mesh = model.find_child("Body*", true, false) as MeshInstance3D
