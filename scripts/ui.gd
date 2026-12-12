@@ -344,6 +344,83 @@ static func class_badge(cls: Dictionary, pi_v: int, size := 18) -> Control:
 	return p
 
 
+## Car rarity (update 70, Jesse): how special a car is among the cars of its class, so it never
+## repeats the class letter. Every car card takes its rarity's colour: a tinted card, a border,
+## a glow under the car and the word itself.
+const RARITIES := [
+	{"name": "Common", "color": Color("a3abb6")},
+	{"name": "Uncommon", "color": Color("43c95f")},
+	{"name": "Rare", "color": Color("3f8cff")},
+	{"name": "Epic", "color": Color("b15cff")},
+	{"name": "Legendary", "color": Color("ffa31f")},
+]
+
+
+static func rarity(r: int) -> Dictionary:
+	return RARITIES[clampi(r, 0, RARITIES.size() - 1)]
+
+
+## The card's own colour: dark, tinted towards the rarity, with a rarity border that is brighter
+## and thicker on the car picked.
+static func rarity_box(r: int, selected := false, radius := 12) -> StyleBoxFlat:
+	var col: Color = rarity(r).color
+	var bg := BG.lerp(col, 0.16 + 0.04 * r)
+	bg.a = 0.94
+	if selected:
+		bg = BG.lerp(col, 0.3)
+		bg.a = 0.97
+	var border := col.lightened(0.25) if selected else Color(col, 0.75)
+	return sb(bg, border, radius, 3 if selected else 2, Vector4(0, 0, 0, 0))
+
+
+static func rarity_paint(b: Button, r: int, selected := false, radius := 12) -> void:
+	var on := rarity_box(r, selected, radius)
+	var hov := rarity_box(r, true, radius)
+	b.add_theme_stylebox_override("focus", focus_box())
+	b.add_theme_stylebox_override("normal", on)
+	b.add_theme_stylebox_override("disabled", on)
+	b.add_theme_stylebox_override("hover", hov if not selected else on)
+	b.add_theme_stylebox_override("pressed", hov)
+	b.add_theme_stylebox_override("hover_pressed", hov)
+	press_fx(b)
+
+
+## A glow of the rarity's colour rising from the bottom of a card, behind the car picture.
+static func rarity_glow(r: int, strength := 1.0) -> TextureRect:
+	var col: Color = rarity(r).color
+	var g := Gradient.new()
+	g.set_color(0, Color(col, 0.0))
+	g.set_color(1, Color(col, (0.22 + 0.07 * r) * strength))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill_from = Vector2(0.5, 0.0)
+	gt.fill_to = Vector2(0.5, 1.0)
+	gt.width = 4
+	gt.height = 64
+	var tr := TextureRect.new()
+	tr.texture = gt
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tr.offset_left = 2
+	tr.offset_right = -2
+	tr.offset_bottom = -2
+	tr.offset_top = 2
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return tr
+
+
+## The rarity as a word on a filled pill, for name rows.
+static func rarity_tag(r: int, size := 13) -> Control:
+	var col: Color = rarity(r).color
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", sb(col, Color(0, 0, 0, 0), 6, 0, Vector4(8, 1, 8, 1)))
+	p.add_child(label(str(rarity(r).name).to_upper(), size, BG, display(700), HORIZONTAL_ALIGNMENT_CENTER))
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
 static func money(n: int, size := 22, color := TEXT) -> Label:
 	return label("$" + preload("res://scripts/game.gd").fmt_money(n), size, color, display(600))
 

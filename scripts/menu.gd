@@ -34,7 +34,8 @@ var drift_tier := 0        # the class tier open on the Drift page
 var drag_tier := 0         # the class tier open on the Drag page
 var series_sel := ""       # the series open on the Series page ("" lists them all)
 var dealer_body := "all"   # dealer filter by body type ("all" or a GameS.BODIES id)
-var dealer_sort := 0       # 0 price low-high, 1 price high-low, 2 PI, 3 name
+var dealer_sort := 0       # 0 price low-high, 1 price high-low, 2 PI, 3 name, 4 rarest
+var dealer_rarity := -1    # dealer filter by rarity (update 70): -1 all, 0 Common to 4 Legendary
 var _dealer_from := "home" # the page the dealer was opened from (its Back button)
 var left_shade: TextureRect
 var _full := false         # the dealer's full-screen layout is up
@@ -1508,6 +1509,25 @@ func _series_card(sr: Dictionary) -> Control:
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pic.add_child(stage)
 	var ex: String = game.body_example(sr.body)
+	# each car's part of the strip glows in its rarity's colour (update 70)
+	for gi in [[ex, 0.0, 0.6 if yours != "" else 1.0], [yours, 0.6, 1.0]]:
+		if str(gi[0]) == "":
+			continue
+		var gl := UI.rarity_glow(game.rarity(str(gi[0])), 1.2)
+		gl.anchor_left = gi[1]
+		gl.anchor_right = gi[2]
+		pic.add_child(gl)
+		var line := ColorRect.new()
+		line.color = Color(UI.rarity(game.rarity(str(gi[0]))).color, 0.9)
+		line.anchor_left = gi[1]
+		line.anchor_right = gi[2]
+		line.anchor_top = 1.0
+		line.anchor_bottom = 1.0
+		line.offset_top = -3
+		line.offset_left = 2 if gi[1] == 0.0 else 1
+		line.offset_right = -1 if gi[2] < 1.0 else -2
+		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pic.add_child(line)
 	if ex != "":
 		var et := TextureRect.new()
 		et.texture = _thumb(ex)
@@ -2461,6 +2481,7 @@ func _page_garage() -> void:
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nh.add_child(nm)
 	nh.add_child(UI.class_badge(game.cls(id), game.pi(id), 20))
+	nh.add_child(UI.rarity_tag(game.rarity(id), 14))
 	v.add_child(nh)
 	# owned strip
 	var strip := ScrollContainer.new()
@@ -2556,7 +2577,8 @@ func _test_drive_pick() -> void:
 func _thumb_button(id: String, selected: bool, cb: Callable) -> Control:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(140, 84)
-	UI.paint(b, selected, Color(1, 1, 1, 0.08), 12, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
+	UI.rarity_paint(b, game.rarity(id), selected, 12)
+	b.add_child(UI.rarity_glow(game.rarity(id)))
 	var tr := TextureRect.new()
 	tr.texture = _thumb(id)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -2580,7 +2602,8 @@ func _fit_card(id: String, cb: Callable) -> Control:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(196, 128)
 	b.clip_contents = true
-	UI.paint(b, false, Color(1, 1, 1, 0.07), 12, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.05), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
+	UI.rarity_paint(b, game.rarity(id), false, 12)
+	b.add_child(UI.rarity_glow(game.rarity(id)))
 	var tr := TextureRect.new()
 	tr.texture = _thumb(id)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -3130,6 +3153,7 @@ func _info(v: VBoxContainer, id: String) -> void:
 	var e: Dictionary = game.entry(id)
 	var lines := [
 		["Type", _type_name(b.type)],
+		["Rarity", "%s, among the %s class" % [str(UI.rarity(game.rarity(id)).name), str(b.get("cls", game.cls(id).id))]],
 		["Power", "%d hp  (%d kW)" % [int(sp.power_kw * 1.341), int(sp.power_kw)]],
 		["Weight", "%d kg, %d%% on the front" % [int(sp.mass), int(sp.weight_front * 100)]],
 		["Drive", "%s, %s diff" % [b.drive, "limited-slip" if sp.diff == "lsd" else "open"]],
@@ -3193,16 +3217,22 @@ func _dealer_list() -> Array:
 	var list: Array = game.cars.filter(func(c):
 		if dealer_cls != "All" and Perf.pi_class(int(c.pi)).id != dealer_cls:
 			return false
+		if dealer_rarity >= 0 and int(c.get("rarity", 0)) != dealer_rarity:
+			return false
 		return dealer_body == "all" or game.body(c.id) == dealer_body)
 	match dealer_sort:
 		0: list.sort_custom(func(x, y): return int(x.price) < int(y.price))
 		1: list.sort_custom(func(x, y): return int(x.price) > int(y.price))
 		2: list.sort_custom(func(x, y): return int(x.pi) > int(y.pi))
 		3: list.sort_custom(func(x, y): return String(x.name) < String(y.name))
+		4: list.sort_custom(func(x, y):
+			if int(x.get("rarity", 0)) != int(y.get("rarity", 0)):
+				return int(x.get("rarity", 0)) > int(y.get("rarity", 0))
+			return int(x.price) > int(y.price))
 	return list
 
 
-const DEALER_SORTS := ["Price: low to high", "Price: high to low", "Fastest first", "Name"]
+const DEALER_SORTS := ["Price: low to high", "Price: high to low", "Fastest first", "Name", "Rarest first"]
 
 
 func _page_dealer() -> void:
@@ -3227,7 +3257,7 @@ func _page_dealer() -> void:
 	bsc.custom_minimum_size = Vector2(0, 46)
 	var bh := UI.hbox(6)
 	bsc.add_child(bh)
-	var in_cls: Array = game.cars.filter(func(c): return dealer_cls == "All" or Perf.pi_class(int(c.pi)).id == dealer_cls)
+	var in_cls: Array = game.cars.filter(func(c): return (dealer_cls == "All" or Perf.pi_class(int(c.pi)).id == dealer_cls) and (dealer_rarity < 0 or int(c.get("rarity", 0)) == dealer_rarity))
 	var opts := [["all", "All types", in_cls.size()]]
 	for bd in GameS.BODIES:
 		var n := 0
@@ -3258,6 +3288,16 @@ func _page_dealer() -> void:
 	r3.add_child(UI.button("Sort: " + DEALER_SORTS[dealer_sort], func():
 		dealer_sort = (dealer_sort + 1) % DEALER_SORTS.size()
 		_go("dealer"), false, 230, 44))
+	# rarity filter (update 70): cycles All, Common ... Legendary, in the rarity's own colour
+	var rb := UI.button("Rarity: " + ("All" if dealer_rarity < 0 else str(UI.rarity(dealer_rarity).name)), func():
+		dealer_rarity = dealer_rarity + 1 if dealer_rarity < UI.RARITIES.size() - 1 else -1
+		dealer_sel = ""
+		_go("dealer"), false, 200, 44)
+	if dealer_rarity >= 0:
+		UI.rarity_paint(rb, dealer_rarity, true, 10)
+		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+			rb.add_theme_color_override(fc, UI.rarity(dealer_rarity).color.lightened(0.35))
+	r3.add_child(rb)
 	top.add_child(r3)
 
 	# bottom: the car picked, then the strip
@@ -3271,6 +3311,8 @@ func _page_dealer() -> void:
 		dealer_sel = ""
 		var none := UI.panel(Vector4(18, 14, 18, 14), UI.PANEL, 16)
 		var what := "No cars of that type" if dealer_body != "all" else "No cars"
+		if dealer_rarity >= 0:
+			what = "No %s cars%s" % [str(UI.rarity(dealer_rarity).name), " of that type" if dealer_body != "all" else ""]
 		none.add_child(UI.label(what + (" in class %s." % dealer_cls if dealer_cls != "All" else "."), 17, UI.MUTED))
 		bot.add_child(none)
 		show_car(game.current())
@@ -3288,6 +3330,7 @@ func _page_dealer() -> void:
 	var sid: String = dealer_sel
 	var pi_now: int = game.pi(sid) if game.owned(sid) else int(sel.pi)
 	nr.add_child(UI.class_badge(Perf.pi_class(pi_now), pi_now, 16))
+	nr.add_child(UI.rarity_tag(game.rarity(sid), 14))
 	iv.add_child(nr)
 	var stx := Perf.stats(Perf.build(sel))
 	iv.add_child(UI.label("%s      %d hp      %d kg      %s      %d mph" % [game.body_name(game.body(sid)), int(sel.power_kw * 1.341), int(sel.mass), sel.drive, int(stx.top_kmh / 1.609)], 14, UI.MUTED))
@@ -3354,18 +3397,14 @@ func _dealer_card(c: Dictionary) -> Control:
 	var sel: bool = c.id == dealer_sel
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(158, 128)
-	UI.paint(b, sel, Color(1, 1, 1, 0.08), 14, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.04), Color(0, 0, 0, 0), UI.MUTED, UI.ACCENT)
-	# a dark backing, inset so the selected border shows: the showroom spotlight behind the
-	# strip used to wash the cards out (polish pass 5)
-	var back := Panel.new()
-	back.add_theme_stylebox_override("panel", UI.sb(Color(0.05, 0.06, 0.085, 0.8), Color(0, 0, 0, 0), 12))
-	back.set_anchors_preset(Control.PRESET_FULL_RECT)
-	back.offset_left = 2
-	back.offset_top = 2
-	back.offset_right = -2
-	back.offset_bottom = -2
-	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(back)
+	# the card takes its rarity's colour (update 70, Jesse); it is dark enough that the showroom
+	# spotlight behind the strip no longer washes it out (polish pass 5)
+	var rar := int(c.get("rarity", 0))
+	UI.rarity_paint(b, rar, sel, 14)
+	b.add_child(UI.rarity_glow(rar))
+	var rl := UI.label(str(UI.rarity(rar).name).to_upper(), 10, UI.rarity(rar).color.lightened(0.2), UI.display(700))
+	rl.position = Vector2(10, 5)
+	rl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tr := TextureRect.new()
 	tr.texture = _thumb(c.id)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -3374,6 +3413,7 @@ func _dealer_card(c: Dictionary) -> Control:
 	tr.size = Vector2(150, 76)
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(tr)
+	b.add_child(rl)
 	var nm := UI.label(c.name.trim_prefix(c.make + " "), 13, UI.TEXT, UI.body(600))
 	nm.position = Vector2(10, 80)
 	nm.size = Vector2(140, 18)
@@ -3444,9 +3484,12 @@ func _start_inspect() -> void:
 	done.offset_top = 22
 	done.offset_bottom = 72
 	root.add_child(done)
-	var nm := UI.label(game.base(show_id).name, 22, UI.TEXT, UI.display(700))
-	nm.position = Vector2(28, 30)
-	root.add_child(nm)
+	var nmh := UI.hbox(12)
+	nmh.position = Vector2(28, 30)
+	nmh.add_child(UI.label(game.base(show_id).name, 22, UI.TEXT, UI.display(700)))
+	nmh.add_child(UI.rarity_tag(game.rarity(show_id), 14))
+	nmh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(nmh)
 	var hint := UI.label("Drag to turn  ·  pinch to zoom", 15, UI.MUTED, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
 	hint.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hint.offset_left = -300
@@ -3747,6 +3790,12 @@ func _starter_modal() -> void:
 	for id in choices:
 		var b: Dictionary = game.base(id)
 		var p := UI.panel(Vector4(16, 14, 16, 16), Color(0.07, 0.075, 0.09, 0.96))
+		var ps := UI.rarity_box(game.rarity(id), false, 18)
+		ps.content_margin_left = 16
+		ps.content_margin_top = 14
+		ps.content_margin_right = 16
+		ps.content_margin_bottom = 16
+		p.add_theme_stylebox_override("panel", ps)
 		p.custom_minimum_size = Vector2(320, 0)
 		var pv := UI.vbox(6)
 		p.add_child(pv)
@@ -3756,7 +3805,11 @@ func _starter_modal() -> void:
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.custom_minimum_size = Vector2(288, 150)
 		pv.add_child(tr)
-		pv.add_child(UI.caps(_type_name(b.type), 12))
+		var th := UI.hbox(8)
+		th.add_child(UI.caps(_type_name(b.type), 12))
+		th.add_child(UI.spacer(0, 0, true))
+		th.add_child(UI.rarity_tag(game.rarity(id), 11))
+		pv.add_child(th)
 		pv.add_child(UI.label(b.name, 22, UI.TEXT, UI.display(700)))
 		pv.add_child(UI.label("%d hp      %d kg      %s" % [int(b.power_kw * 1.341), int(b.mass), b.drive], 14, UI.MUTED))
 		var cid: String = id

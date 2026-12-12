@@ -776,6 +776,11 @@ func base(id: String) -> Dictionary:
 	return by_id.get(id, {})
 
 
+## Rarity 0 (Common) to 4 (Legendary), set per class in data/cars.json by tools/rarity.py.
+func rarity(id: String) -> int:
+	return int(base(id).get("rarity", 0))
+
+
 func owned(id: String) -> bool:
 	return save.owned.has(id)
 
