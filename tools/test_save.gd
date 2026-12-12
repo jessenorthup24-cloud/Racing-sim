@@ -159,7 +159,7 @@ func _run() -> void:
 	check("old save: broken champ dropped", g.save.champ.is_empty())
 	check("old save: bad record dropped", not g.save.records.has("a|D") and g.save.records.has("b|D"))
 	check("old save: stats merged", int(g.save.stats.wins) == 3 and g.save.stats.has("races"))
-	check("old save: settings sane", int(g.setting("quality")) <= 2 and int(g.setting("fps")) == 60 and g.setting("line") == "full" and g.setting("controls") == "buttons" and g.setting("abs") == true and int(g.setting("camera")) == 2)
+	check("old save: settings sane", int(g.setting("quality")) <= 2 and not g.save.settings.has("fps") and g.setting("line") == "full" and g.setting("controls") == "buttons" and g.setting("abs") == true and int(g.setting("camera")) == 2)
 	check("old save: new fields present", g.save.has("xp") and g.save.goals_claimed is Array)
 	g.free()
 	# 6b. lap records and ghosts from before the street circuits were reshaped (build 10) go, once
