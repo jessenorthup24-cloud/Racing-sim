@@ -217,10 +217,10 @@ func default_save() -> Dictionary:
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "profile": {"name": "", "emblem": "piston_skull"},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
-			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9, "music": 0.6,
+			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 30, "sfx": 0.9, "engine": 0.9, "music": 0.6,
 			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
-			"show_fps": false, "touch_layout": {}, "songs_off": [], "radio": true,
+			"show_fps": false, "touch_layout": {}, "songs_off": [], "radio": true, "fps_v75": false,
 		},
 	}
 
@@ -289,6 +289,12 @@ func load_game() -> void:
 	var old_v := str(save.get("version", "0.0.0"))
 	if (not had_file or old_v.naturalnocasecmp_to("0.1.4") < 0) and high_end_gpu() and int(save.settings.quality) == 1:
 		save.settings.quality = 2
+	# update 75 (Jesse): a steady, evenly paced 30 is the default; saves still on the old default
+	# of 60 (or on 120, no longer offered) move to it once, and a later pick of 60 sticks
+	if not save.settings.get("fps_v75", false):
+		save.settings.fps_v75 = true
+		if int(save.settings.fps) != 30:
+			save.settings.fps = 30
 	save.version = VERSION
 	if load_source in ["recovered", "backup"] or int(refund.total) > 0 or not merge_note.moved.is_empty() or not merge_note.refunded.is_empty():
 		save_game()
@@ -530,7 +536,7 @@ func _sanitize() -> void:
 	st.camera = clampi(st.camera, 0, 3)
 	st.quality = clampi(st.quality, 0, 2)
 	st.difficulty = clampi(st.difficulty, 0, DIFFS.size() - 1)
-	st.fps = st.fps if st.fps in [30, 60, 120] else 60
+	st.fps = 60 if int(st.fps) >= 60 else 30
 	st.steer_sens = clampf(st.steer_sens, 0.5, 2.0)
 	st.sfx = clampf(st.sfx, 0.0, 1.0)
 	st.engine = clampf(st.engine, 0.0, 1.0)
@@ -703,7 +709,12 @@ func apply_settings() -> void:
 	if music and music.is_inside_tree():
 		music.refresh()
 	Toon.on = bool(save.settings.get("toon", true)) and OS.get_environment("APEX_TOONOFF") == ""
-	Engine.max_fps = int(save.settings.fps)
+	Engine.max_fps = 60 if int(save.settings.fps) >= 60 else 30
+	# even pacing (update 75): the limiter keeps a fixed cadence of 33.3 ms (four refreshes of a
+	# 120 Hz screen, two of a 60 Hz one), and the jitter fix snaps the physics to it, so every
+	# frame runs the same number of 120 Hz physics steps (4 at 30, 2 at 60) instead of now 3,
+	# now 5, which shows as a stutter even when the average is right
+	Engine.physics_jitter_fix = 0.5
 	# no more physics catch-up per frame than the frame rate needs (plus one), so a slow frame
 	# slows the game for a moment instead of piling more work on the next one
 	Engine.max_physics_steps_per_frame = clampi(ceili(float(Engine.physics_ticks_per_second) / maxf(1.0, float(Engine.max_fps))) + 1, 2, 6)
@@ -747,14 +758,17 @@ func quality() -> int:
 ## at 1080 and the graphics chip draws 44% fewer pixels.
 func render_scale() -> float:
 	var q := quality()
-	var share: float = [0.7, 0.85, 1.0][q]
+	# at a steady 30 each frame has twice the time, so the 3D aims higher: Low 900 rows,
+	# Medium 1080 (full size on a 1080p screen), High 1440 (update 75)
+	var at30 := int(setting("fps")) < 60
+	var share: float = ([0.85, 1.0, 1.0] if at30 else [0.7, 0.85, 1.0])[q]
 	var vp := get_viewport()
 	if vp == null:
 		return share
 	var rows := float(DisplayServer.window_get_size().y)
 	if rows <= 0.0:
 		return share
-	return clampf(minf(share, float([720, 900, 1080][q]) / rows), 0.5, 1.0)
+	return clampf(minf(share, float(([900, 1080, 1440] if at30 else [720, 900, 1080])[q]) / rows), 0.5, 1.0)
 
 
 static func high_end_gpu() -> bool:

@@ -926,6 +926,10 @@ func recenter_tilt() -> void:
 
 
 # ------------------------------------------------------------------ per-frame
+var _pace_lo := 1.0
+var _pace_hi := 0.0
+
+
 func _process(delta: float) -> void:
 	if car == null or race == null:
 		return
@@ -933,15 +937,24 @@ func _process(delta: float) -> void:
 		tags.queue_redraw()
 	if fps_l and fps_l.visible:
 		_fps_t -= delta
+		# pacing (update 75): the spread of frame times over the last half second, so an even 30
+		# reads "pace ±1 ms" and a stutter shows as a wide spread even when the average looks fine
+		_pace_lo = minf(_pace_lo, delta)
+		_pace_hi = maxf(_pace_hi, delta)
 		if _fps_t <= 0.0:
 			_fps_t = 0.5
 			fps_l.text = "%d FPS" % roundi(Engine.get_frames_per_second())
+			if _pace_hi > 0.0:
+				fps_l.text += "  ·  pace ±%d ms" % roundi((_pace_hi - _pace_lo) * 500.0)
+			_pace_lo = 1.0
+			_pace_hi = 0.0
 			if race.cpu_ms > 0.0:
 				fps_l.text += "  ·  CPU %.0f ms" % race.cpu_ms
 			if race.gpu_ms > 0.0:
 				fps_l.text += "  ·  GPU %.0f ms" % race.gpu_ms
 			if race.cpu_ms > 0.0 or race.gpu_ms > 0.0:
-				fps_l.text += "  ·  %d%%" % roundi(get_viewport().scaling_3d_scale * 100.0)
+				var sc := get_viewport().scaling_3d_scale
+				fps_l.text += "  ·  %d%% (%dp)" % [roundi(sc * 100.0), roundi(DisplayServer.window_get_size().y * sc)]
 				var det: int = race.builder.detail if race.builder else 0
 				if det > 0:
 					fps_l.text += "  ·  detail -%d" % det

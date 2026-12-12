@@ -67,7 +67,8 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(toggle_row(game, "Speed lines", "speed_lines", "Lines at the screen edges at high speed"))
 	if in_race:
 		v.add_child(UI.label("Shadows and effects follow Quality fully from the next race.", 12, UI.MUTED))
-	v.add_child(choice_row("Frame rate", ["30", "60", "120"], [30, 60, 120].find(int(game.setting("fps"))), func(i): game.set_setting("fps", [30, 60, 120][i])))
+	v.add_child(choice_row("Frame rate", ["30 steady", "60"], 1 if int(game.setting("fps")) >= 60 else 0, func(i): game.set_setting("fps", [30, 60][i])))
+	v.add_child(UI.label("30 holds an even pace and a sharper picture. 60 is smoother when the phone keeps up.", 12, UI.MUTED))
 	v.add_child(toggle_row(game, "Show frame rate", "show_fps", "Frames per second in the corner during a race"))
 	v.add_child(choice_row("Units", ["MPH", "KM/H"], 0 if game.setting("units") == "mph" else 1, func(i): game.set_setting("units", "mph" if i == 0 else "kmh")))
 	v.add_child(slider_row("Engine volume", 0.0, 1.0, game.setting("engine"), func(x): game.set_setting("engine", x)))
