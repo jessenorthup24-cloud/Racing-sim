@@ -321,3 +321,4 @@ Second round, one update each:
 Full polish pass (Dec 12), one update per area:
 
 26. **Cars facing backwards** (update 66, live): 10 models (Car_082/085/127/153/155/203, RaceCar_048/059/062/076) were authored nose at +Z. tools/flip_cars.py bakes a 180 degree Y turn into their vertices, moves and renames the wheels (FL<->RR, FR<->RL), and updates wheels/axles/dims in cars.json and cars_base.json; cams.json re-baked and lamp .bin regenerated for them. Checked by rendering all 315 from both ends (tools/orient_sheet.gd).
+27. **Menus and showroom** (update 67, live): Home daily card counts dailies() (was hard-coded 3), UI.PANEL alpha 0.86 to 0.95, showroom fixtures at 0.672 rad + i*60 degrees (floor spill shader off matches), settings toggle rows centred, credits add Kokoro voices.

@@ -4,7 +4,7 @@ extends RefCounted
 # Apex GT: night-navy glass over the showroom, barrier-white text and main actions,
 # and the logo's racing red used only for selection, progress and focus.
 const BG := Color("131722")
-const PANEL := Color(0.086, 0.1, 0.137, 0.86)
+const PANEL := Color(0.086, 0.1, 0.137, 0.95)
 const PANEL2 := Color("1f2431")
 const LINE := Color(1, 1, 1, 0.09)
 const TEXT := Color("f2f4f7")

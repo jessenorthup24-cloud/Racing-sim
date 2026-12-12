@@ -169,9 +169,11 @@ static func toggle_row(game, name: String, key: String, hint: String) -> Control
 	vv.add_child(UI.label(name, 16, UI.TEXT, UI.body(500)))
 	if hint != "":
 		vv.add_child(UI.label(hint, 13, UI.MUTED))
+	vv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(vv)
 	h.add_child(UI.spacer(0, 0, true))
 	var b := CheckButton.new()
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.button_pressed = bool(game.setting(key))
 	b.toggled.connect(func(on):
 		UI._click()

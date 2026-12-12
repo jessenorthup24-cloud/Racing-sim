@@ -336,7 +336,7 @@ func _showroom() -> void:
 	sh.code = """shader_type spatial;
 uniform float n = 6.0;
 uniform float rad = 4.6;
-uniform float off = 0.5236;
+uniform float off = 0.672;
 varying vec3 wp;
 void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX,1.0)).xyz; }
 void fragment(){ float d = length(wp.xz);
@@ -412,7 +412,8 @@ func _fixtures() -> void:
 	stand.radial_segments = 16
 	stand.rings = 1
 	for i in N:
-		var ang := (float(i) + 0.5) * TAU / N
+		# turned so the camera looks in between two fixtures rather than over one
+		var ang := 0.672 + float(i) * TAU / N
 		var pos := Vector3(cos(ang) * RAD, 0.0, sin(ang) * RAD)
 		var base := MeshInstance3D.new()
 		base.mesh = stand
@@ -1306,7 +1307,7 @@ func _page_home() -> void:
 	var dh := UI.hbox(12)
 	var dv := UI.vbox(2)
 	dv.add_child(UI.label("Daily challenges", 17, UI.TEXT, UI.body(600)))
-	dv.add_child(UI.label("%d of 3 open today" % left if left > 0 else "All done today. New ones at midnight.", 15, UI.MUTED))
+	dv.add_child(UI.label("%d of %d open today" % [left, dl.size()] if left > 0 else "All done today. New ones at midnight.", 15, UI.MUTED))
 	dh.add_child(dv)
 	dh.add_child(UI.spacer(0, 0, true))
 	dh.add_child(UI.button("View", func(): _go("daily"), false, 110, 44))
@@ -2227,26 +2228,32 @@ func _pop_in(p: Control) -> void:
 func _keep_on_screen(p: Control) -> void:
 	var base_y: float = p.position.y
 	var busy := {"on": false}
+	# the dialog is held by a weak ref: it can be freed (closed) before a deferred or timed fix
+	# runs, and a lambda that captured a freed node logs an engine error when called
+	var pw: WeakRef = weakref(p)
 	var fix := func():
-		if not is_instance_valid(p) or busy.on:
+		var dp: Control = pw.get_ref()
+		if dp == null or busy.on:
 			return
 		busy.on = true
 		# wrapped text measures tall before it has a width; once settled, shrink to the content
-		var h: float = p.get_combined_minimum_size().y
-		if p.size.y > h + 0.5:
-			p.size = Vector2(p.size.x, h)
-		var par := p.get_parent_control()
+		var h: float = dp.get_combined_minimum_size().y
+		if dp.size.y > h + 0.5:
+			dp.size = Vector2(dp.size.x, h)
+		var par := dp.get_parent_control()
 		var vh: float = par.size.y if par else get_viewport().get_visible_rect().size.y
 		var y := base_y   # position is in the parent's coordinates (top of the dialog)
 		if y + h > vh - 14.0:
 			y = maxf(vh - 14.0 - h, 10.0)
-		p.position.y = y
-		p.pivot_offset = p.size * 0.5
+		dp.position.y = y
+		dp.pivot_offset = dp.size * 0.5
 		busy.on = false
 	p.resized.connect(func(): fix.call_deferred())
 	p.minimum_size_changed.connect(func(): fix.call_deferred())
 	fix.call()
-	get_tree().create_timer(0.25).timeout.connect(fix)
+	var tw := p.create_tween()
+	tw.tween_interval(0.25)
+	tw.tween_callback(fix)
 
 
 func _close_modal() -> void:
@@ -3648,7 +3655,7 @@ func _page_settings() -> void:
 					ota.dismissed = false
 					ota.check(true), false, 0, 46))
 	v.add_child(urow)
-	var cred := UI.label("Circuit layouts from bacinger/f1-circuits (MIT). Cars: Lowpoly Vehicle Mega Pack. Props: Kenney Racing Kit (CC0), Quaternius Ultimate Nature (CC0). Sound: Vehicle SFX by heyheythere. Fonts: Barlow Condensed and Inter (OFL).", 12, UI.MUTED)
+	var cred := UI.label("Circuit layouts from bacinger/f1-circuits (MIT). Cars: Lowpoly Vehicle Mega Pack. Props: Kenney Racing Kit (CC0), Quaternius Ultimate Nature (CC0). Sound: Vehicle SFX by heyheythere. Voices: Kokoro (Apache 2.0). Fonts: Barlow Condensed and Inter (OFL).", 12, UI.MUTED)
 	cred.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(cred)
 	v.add_child(UI.button("Reset progress", func():
