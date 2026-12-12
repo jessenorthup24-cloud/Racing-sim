@@ -26,6 +26,12 @@ var slip: Node       # slipstream rush (player)
 var absnd: Node
 var _scrape_g := 0.0
 var _shots: Array = []
+# update 64: a rival close by is louder (race sets this), and every rival's pitch bends as it
+# closes on or pulls away from where you hear it from (race sets the listener every frame)
+var near_boost := 0.0
+var _dop := 1.0
+static var listener_pos := Vector3.INF
+static var listener_vel := Vector3.ZERO
 var _shot_i := 0
 const START := {"car": "car_start", "sports_car": "sports_car_start", "muscle_car": "muscle_car_start", "supercar": "supercar_start",
 	"rally_car": "rally_car_start", "race_car": "race_car_start", "truck": "truck_start", "van": "van_start"}
@@ -167,13 +173,27 @@ func _process(delta: float) -> void:
 	if car == null or not active:
 		return
 	var k := 1.0 - exp(-delta * 22.0)
+	var lift := 0.0
+	if positional:
+		lift = near_boost
+		var dop := 1.0
+		if listener_pos != Vector3.INF:
+			var to: Vector3 = listener_pos - car.global_position
+			var d := to.length()
+			if d > 0.5:
+				to /= d
+				# sound speed 343 m/s, the shift a touch stronger than real so a pass reads
+				var vs: float = car.linear_velocity.dot(to) * 2.0
+				var vl: float = listener_vel.dot(to) * 2.0
+				dop = clampf((343.0 - vl) / (343.0 - vs), 0.8, 1.25)
+		_dop = lerpf(_dop, dop, 1.0 - exp(-delta * 8.0))
 	if electric:
 		var sp: float = clampf(absf(car.speed) / 75.0, 0.0, 1.0)
 		var w := [clampf(1.0 - sp * 2.5, 0.0, 1.0), clampf(1.0 - absf(sp - 0.45) * 2.6, 0.0, 1.0), clampf((sp - 0.4) * 2.0, 0.0, 1.0)]
 		for j in 3:
 			gains[j] = lerpf(gains[j], w[j] * (0.55 + 0.45 * car.throttle_eff), k)
-			loops[j][0].pitch_scale = 0.8 + sp * 0.5
-			_setv(loops[j][0], vol + maxf(linear_to_db(gains[j]), -80.0))
+			loops[j][0].pitch_scale = (0.8 + sp * 0.5) * _dop
+			_setv(loops[j][0], vol + lift + maxf(linear_to_db(gains[j]), -80.0))
 	else:
 		var e: Dictionary = ENGINES[engine]
 		var red: float = car.spec.redline
@@ -198,12 +218,12 @@ func _process(delta: float) -> void:
 		for j in loops.size():
 			gains[j] = lerpf(gains[j], want[j], k)
 			var p = loops[j][0]
-			p.pitch_scale = clampf(r / loops[j][1], 0.3, 3.0)
-			_setv(p, vol + maxf(linear_to_db(gains[j]), -80.0))
+			p.pitch_scale = clampf(r / loops[j][1] * _dop, 0.3, 3.0)
+			_setv(p, vol + lift + maxf(linear_to_db(gains[j]), -80.0))
 	# tyres
 	var sk: float = car.skid if car.grounded > 0 else 0.0
-	_setv(tyre, (vol - 4.0) + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0))
-	tyre.pitch_scale = 0.9 + sk * 0.2
+	_setv(tyre, (vol - 4.0) + lift * 1.5 + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0))
+	tyre.pitch_scale = (0.9 + sk * 0.2) * _dop
 	if wind:
 		var w := clampf((absf(car.speed) - 8.0) / 70.0, 0.0, 1.0)
 		_setv(wind, vol - 10.0 + maxf(linear_to_db(w), -80.0))

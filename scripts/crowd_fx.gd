@@ -94,6 +94,11 @@ var _place := 0
 var _t := 0.0
 var _rng := RandomNumberGenerator.new()
 var _had_bursts := false
+# update 64: the crowd you're driving past, a murmur most laps and a roar on the last one
+var _roar: AudioStreamPlayer
+var _roar_g := 0.0
+var _final := false
+var _finish_t := 0.0
 
 
 func setup(r) -> void:
@@ -111,6 +116,13 @@ func setup(r) -> void:
 		grid[c].append(i)
 	_make_flashes()
 	_make_flags()
+	_roar = AudioStreamPlayer.new()
+	_roar.stream = preload("res://scripts/car_audio.gd").stream("crowd", "roar_loop", true)
+	_roar.volume_db = -80.0
+	add_child(_roar)
+	if _roar.stream:
+		_roar.play()
+		_roar.stream_paused = true
 	for k in 2:
 		var p := AudioStreamPlayer3D.new()
 		p.unit_size = 14.0
@@ -208,8 +220,10 @@ func event(kind: String, data = null) -> void:
 				react(pp, 0.5 + float(data))
 		"final_lap":
 			wave_to = 0.65
+			_final = true
 		"finish":
 			wave_to = 1.0
+			_finish_t = 7.0
 			react(pp, 1.0)
 
 
@@ -229,6 +243,7 @@ func _process(dt: float) -> void:
 		if _place != 0 and p != 0 and p < _place and race.race_time > 4.0:
 			react(race.player.global_position, 0.6 + 0.1 * (_place - p))
 		_place = p
+	_roar_step(dt)
 	# bursts calm down over about four seconds
 	var any := false
 	var arr := PackedVector4Array()
@@ -385,3 +400,42 @@ func _make_flags() -> void:
 	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	mmi.visibility_range_end = 110.0
 	add_child(mmi)
+
+
+## How loud the crowd around you is: how many people stand within about 45 m of where you hear
+## the race from, quiet on most laps, a roar on the last one and at the flag.
+var _roar_poll := 0.0
+var _roar_want := 0.0
+
+
+func _roar_step(dt: float) -> void:
+	if _roar == null or _roar.stream == null:
+		return
+	_finish_t -= dt
+	_roar_poll -= dt
+	if _roar_poll <= 0.0:
+		_roar_poll = 0.3
+		var cam := get_viewport().get_camera_3d()
+		var dens := 0.0
+		if cam:
+			dens = clampf(float(near(cam.global_position, 45.0).size()) / 70.0, 0.0, 1.0)
+		var level := 0.16
+		if _final:
+			level = 0.75
+		if _finish_t > 0.0:
+			level = 1.0
+		elif race.phase == "finished":
+			level = 0.3
+		if not race.phase in ["racing", "finished"]:
+			level = 0.0
+		_roar_want = dens * level
+	_roar_g = move_toward(_roar_g, _roar_want, dt * 0.6)
+	if _roar_g < 0.01:
+		if not _roar.stream_paused:
+			_roar.stream_paused = true
+		return
+	if _roar.stream_paused:
+		_roar.stream_paused = false
+	var db := _vol() - 6.0 + linear_to_db(_roar_g)
+	if absf(_roar.volume_db - db) > 0.25:
+		_roar.volume_db = db

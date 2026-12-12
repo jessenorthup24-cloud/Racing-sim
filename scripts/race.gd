@@ -52,6 +52,7 @@ var finish_order: Array = []
 var player_finished := false
 var radio                  # Dee on the radio (update 62)
 var crowd_fx               # the crowd reacts (update 63)
+var _audible: Array = []   # rivals whose sound is on (update 64)
 var finish_t := 0.0
 var contacts := 0
 var tt_targets := []
@@ -1679,8 +1680,28 @@ func _process(delta: float) -> void:
 		_audio_t = 0.4
 		var others := cars.filter(func(x): return x != player)
 		others.sort_custom(func(a, b): return a.global_position.distance_squared_to(cam.global_position) < b.global_position.distance_squared_to(cam.global_position))
+		# the nearest few, plus (update 64) up to two more that are sliding or locking up within
+		# earshot, so a rival's squeal ahead is heard even when it isn't one of the nearest
+		var n_near: int = 4 if _q >= 2 else 3
+		var extra := 0
+		_audible.clear()
 		for i in others.size():
-			others[i].get_meta("audio").set_active(i < 3)
+			var on: bool = i < n_near
+			if not on and extra < 2 and others[i].skid > 0.4 and others[i].global_position.distance_squared_to(cam.global_position) < 90.0 * 90.0:
+				on = true
+				extra += 1
+			others[i].get_meta("audio").set_active(on)
+			if on:
+				_audible.append(others[i])
+	# where you hear the race from, and rivals alongside a little louder (update 64)
+	if cam:
+		CarAudio.listener_pos = cam.global_position
+		var tgt = cam.target if cam.target else player
+		CarAudio.listener_vel = tgt.linear_velocity if tgt is RigidBody3D else Vector3.ZERO
+		for c in _audible:
+			if is_instance_valid(c):
+				var d: float = c.global_position.distance_to(cam.global_position)
+				c.get_meta("audio").near_boost = 5.0 * clampf((16.0 - d) / 10.0, 0.0, 1.0)
 	if player_finished and phase == "finished" and results_ui == null:
 		finish_t -= delta
 		if finish_t <= 0.0:
@@ -2811,6 +2832,7 @@ func _resume() -> void:
 
 
 func _exit_tree() -> void:
+	CarAudio.listener_pos = Vector3.INF
 	# the menus go back to the resolution Quality sets
 	if _dyn_scale_changed and game:
 		game.apply_settings()
