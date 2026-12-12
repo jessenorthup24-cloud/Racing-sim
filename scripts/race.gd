@@ -93,6 +93,7 @@ var _phase_before := "racing"
 var _pad_look := false
 var tyres_on := false
 var drift_mode = null   # drift events: the scoring, clock and readout
+var _force_smoke := OS.get_environment("APEX_FORCESMOKE") != ""   # test hook: the player always smokes
 var skill = null        # style points chain in races: drift, overtakes, racing line (update 74)
 var drag_mode = null    # drag runs: the strip, the shifts and the timing (build 33)
 var replay     # tyre wear and pit stops (endurance events, 5+ lap races)
@@ -180,15 +181,25 @@ func _ready() -> void:
 	_reveal()
 	if OS.get_environment("APEX_PAUSESHOT") != "":
 		# a picture of the pause menu a few seconds into the race, then quit
-		await get_tree().create_timer(9.0, true, false, true).timeout
+		if OS.get_environment("APEX_PAUSEAT") != "":
+			# race seconds, not real ones: the test renderer runs well below real time
+			while race_time < float(OS.get_environment("APEX_PAUSEAT")):
+				await get_tree().process_frame
+		else:
+			await get_tree().create_timer(9.0, true, false, true).timeout
 		_pause()
 		await get_tree().create_timer(0.8, true, false, true).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/pause.png")
+		print("PAUSE player kmh %.0f skid %.2f smoke %s trails %s" % [player.speed_abs * 3.6, player.skid, player.get_meta("smoke").emitting, trails != null])
 		if OS.get_environment("APEX_PAUSESHOT") == "photo":
 			# photo mode from the pause menu: orbit a little, save a photo, picture the controls
 			_pause_photo()
-			photo._yaw += 1.1
+			# test: put the free camera round the car at this angle, looking at it
+			var ya := float(OS.get_environment("APEX_PHOTOYAW")) if OS.get_environment("APEX_PHOTOYAW") != "" else 1.1
+			var pb: Basis = player.global_transform.basis
+			photo._free.cam.global_position = player.global_position + (pb.z.rotated(Vector3.UP, ya)) * 6.5 + Vector3.UP * 1.6
+			photo._free.aim(player.global_position + Vector3.UP * 0.6)
 			photo._cycle_blur()
 			await get_tree().create_timer(0.3, true, false, true).timeout
 			await RenderingServer.frame_post_draw
@@ -1700,13 +1711,14 @@ func _process(delta: float) -> void:
 		RaceFx.update_rain(rain, cam, cam.target if cam else player)
 	if speed_lines and player:
 		StyleFx.update_speed_lines(speed_lines, player.speed_abs, phase == "racing" and cam.target == player and bool(game.setting("speed_lines")))
-	if trails:
+	if trails and phase != "replay":   # the replay draws them itself, after it moves the cars
 		trails.step(cars, cam, delta)
 	# smoke, skids, nearest engines
 	for c in cars:
 		var sm: GPUParticles3D = c.get_meta("smoke")
 		var near_cam: bool = cam == null or c.global_position.distance_squared_to(cam.global_position) < 70.0 * 70.0
-		sm.emitting = near_cam and c.skid > 0.35 and c.grounded >= 2 and not phase in ["rewind", "replay"]
+		var live: bool = phase != "rewind" and (phase != "replay" or replay.playing)   # the replay records skids (update 76)
+		sm.emitting = (near_cam and c.skid > 0.35 and c.grounded >= 2 and live) or (_force_smoke and c == player)
 		if sm.emitting:
 			sm.amount_ratio = clampf((c.skid - 0.3) / 0.4, 0.3, 1.0)
 		if not phase in ["rewind", "replay"]:
@@ -1910,7 +1922,7 @@ func _show_results() -> void:
 		get_viewport().get_texture().get_image().save_png("/tmp/results.png")
 		if OS.get_environment("APEX_REPLAY") != "":
 			_open_replay()
-			for shot in [["tv", 0, 6.0], ["chase", 1, 9.0], ["orbit", 2, 12.0]]:
+			for shot in [["tv", 0, 6.0], ["chase", 1, 9.0], ["orbit", 2, 12.0], ["free", 3, 10.0]]:
 				replay._set_cam(shot[1])
 				replay.t = shot[2]
 				await get_tree().create_timer(1.2).timeout

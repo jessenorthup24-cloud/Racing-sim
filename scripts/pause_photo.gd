@@ -1,10 +1,13 @@
 extends Node
 ## Photo mode from the pause menu (update 69): the race stays frozen at the moment you paused,
-## the HUD and the menu go away, and a free camera orbits the car you pick. Focus blur, wheel
-## spin blur and Save photo work as in the replay's photo mode. Back returns to the pause menu.
+## the HUD and the menu go away. Update 76 (Jesse): the camera is free and stays wherever you
+## move it (free_cam.gd), the focus blur no longer paints over tyre smoke and sparks, and the
+## brake light trails are redrawn for this camera so they stay on the lamps. Focus blur,
+## wheel spin blur and Save photo work as in the replay's photo mode. Back returns to the pause menu.
 
 const UI = preload("res://scripts/ui.gd")
 const PhotoFx = preload("res://scripts/photo_fx.gd")
+const FreeCam = preload("res://scripts/free_cam.gd")
 
 var race
 var active := false
@@ -18,13 +21,11 @@ var _car_l: Label
 var _hint: Label
 var _blur_b: Button
 var _blur := 1
-var _yaw := 0.0
-var _pitch := 0.22
-var _dist := 7.5
-var _drag := false
-var _drag_d := 0.0
 var _hidden: Array = []
 var _bare := false   # controls tucked away for a clean frame
+var _free
+var _bar: Control
+var _top: Control
 
 
 func setup(r) -> void:
@@ -53,18 +54,11 @@ func start() -> void:
 		_cam.near = 0.08
 		_cam.far = 2500.0
 		add_child(_cam)
-	# start just behind and above the car, where the race camera was looking from
-	var c = _watched()
-	var back: Vector3 = (_prev_cam.global_position - c.global_position) if _prev_cam else c.global_transform.basis.z * 6.0
-	back.y = 0.0
-	_yaw = atan2(back.x, back.z) if back.length() > 0.5 else atan2(c.global_transform.basis.z.x, c.global_transform.basis.z.z)
-	_pitch = 0.22
-	_dist = 7.5
-	_cam.make_current()
 	_build_ui()
-	_place()
+	# the free camera takes over from the race camera's view, so nothing jumps
+	_free.begin(_prev_cam)
 	_fx(true)
-	_flash("Drag to move round the car, pinch to zoom, tap for a clean frame.")
+	_flash("Drag to look, the pad moves, pinch to zoom, tap for a clean frame.")
 
 
 func stop() -> void:
@@ -72,6 +66,8 @@ func stop() -> void:
 		return
 	active = false
 	_fx(false)
+	if _free:
+		_free.end()
 	if _layer:
 		_layer.queue_free()
 		_layer = null
@@ -95,23 +91,13 @@ func _fx(on: bool) -> void:
 	PhotoFx.focus(_cam, _watched(), _blur if on else 0)
 
 
-func _place() -> void:
-	var c = _watched()
-	var target: Vector3 = c.global_position + Vector3.UP * 0.7
-	var off := Vector3(sin(_yaw) * cos(_pitch), sin(_pitch), cos(_yaw) * cos(_pitch)) * _dist
-	var p := target + off
-	# keep the camera above the road surface under it
-	var ground: float = c.global_position.y + 0.25
-	p.y = maxf(p.y, ground)
-	_cam.global_position = p
-	_cam.look_at(target, Vector3.UP)
-
-
 func _process(_d: float) -> void:
 	if not active:
 		return
-	_place()
 	PhotoFx.focus(_cam, _watched(), _blur)
+	# the trails are built for the camera looking at them: redraw them for this one
+	if race.trails:
+		race.trails.step(race.cars, _cam, 0.0, false)
 
 
 # ------------------------------------------------------------------ controls
@@ -119,11 +105,6 @@ func _build_ui() -> void:
 	_layer = CanvasLayer.new()
 	_layer.layer = 14
 	add_child(_layer)
-	var surf := Control.new()
-	surf.set_anchors_preset(Control.PRESET_FULL_RECT)
-	surf.mouse_filter = Control.MOUSE_FILTER_PASS
-	surf.gui_input.connect(_surface_input)
-	_layer.add_child(surf)
 	_ui = Control.new()
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_ui.theme = UI.theme()
@@ -149,10 +130,18 @@ func _build_ui() -> void:
 	h.add_child(UI.button("Back", stop, false, 110, 48))
 	h.add_child(UI.button("<", func(): _switch(-1), false, 56, 48))
 	h.add_child(UI.button(">", func(): _switch(1), false, 56, 48))
+	h.add_child(UI.button("Find car", _find_car, false, 130, 48))
 	h.add_child(UI.spacer(0, 0, true))
 	_blur_b = UI.button("", _cycle_blur, false, 210, 48)
 	h.add_child(_blur_b)
 	h.add_child(UI.button("Save photo", _save, true, 190, 48))
+	_bar = bar
+	_top = top
+	_free = FreeCam.new()
+	_free.setup(_cam)
+	_free.blockers = [bar, top]
+	_free.tapped.connect(_toggle_bare)
+	_layer.add_child(_free)
 	_hint = UI.label("", 16, UI.TEXT, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
 	_hint.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_hint.position = Vector2(-420, 24)
@@ -182,8 +171,21 @@ func _refresh() -> void:
 
 func _switch(d: int) -> void:
 	watch_i = (watch_i + d + race.cars.size()) % race.cars.size()
+	_find_car()
 	_fx(true)
 	_refresh()
+
+
+## Bring the car you are on back into view, from the side the camera is on.
+func _find_car() -> void:
+	if _free:
+		_free.frame(_watched().global_position + Vector3.UP * 0.7, 7.5)
+
+
+func _toggle_bare() -> void:
+	_bare = not _bare
+	_ui.visible = not _bare
+	_free.controls_shown = not _bare
 
 
 func _cycle_blur() -> void:
@@ -205,6 +207,8 @@ func _save() -> void:
 	if not active:
 		return
 	_ui.visible = false
+	_free.controls_shown = false
+	_free.queue_redraw()
 	var ha := _hint.modulate.a
 	_hint.modulate.a = 0.0
 	await RenderingServer.frame_post_draw
@@ -213,6 +217,7 @@ func _save() -> void:
 		return
 	var img := PhotoFx.stamp_logo(get_viewport().get_texture().get_image())
 	_ui.visible = not _bare
+	_free.controls_shown = not _bare
 	_hint.modulate.a = ha
 	last_photo = PhotoFx.save_image(img)
 	if last_photo != "":
@@ -225,35 +230,10 @@ func _save() -> void:
 		sfx.ui("racing", "checkpoint", -8.0)
 
 
-func _surface_input(ev: InputEvent) -> void:
-	if ev is InputEventScreenDrag or (ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_LEFT):
-		var rel: Vector2 = ev.relative
-		_drag_d += rel.length()
-		if _drag_d > 10.0:
-			_drag = true
-		_yaw -= rel.x * 0.008
-		_pitch = clampf(_pitch + rel.y * 0.005, -0.05, 1.3)
-	elif ev is InputEventScreenTouch or ev is InputEventMouseButton:
-		if ev is InputEventMouseButton and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			_dist = clampf(_dist * (0.9 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 1.1), 3.0, 30.0)
-			return
-		if ev.pressed:
-			_drag_d = 0.0
-		else:
-			if not _drag:
-				# a tap tucks the controls away for a clean frame, and brings them back
-				_bare = not _bare
-				_ui.visible = not _bare
-			_drag = false
-			_drag_d = 0.0
-
-
 func _input(ev: InputEvent) -> void:
 	if not active:
 		return
-	if ev is InputEventMagnifyGesture:
-		_dist = clampf(_dist / ev.factor, 3.0, 30.0)
-	elif ev is InputEventKey and ev.pressed and not ev.echo and ev.physical_keycode == KEY_ESCAPE:
+	if ev is InputEventKey and ev.pressed and not ev.echo and ev.physical_keycode == KEY_ESCAPE:
 		stop()
 		get_viewport().set_input_as_handled()
 	elif ev is InputEventJoypadButton and ev.pressed:
@@ -271,9 +251,3 @@ func _input(ev: InputEvent) -> void:
 			_:
 				return
 		get_viewport().set_input_as_handled()
-	for j in Input.get_connected_joypads():
-		var rx := Input.get_joy_axis(j, JOY_AXIS_RIGHT_X)
-		var ry := Input.get_joy_axis(j, JOY_AXIS_RIGHT_Y)
-		if absf(rx) > 0.2 or absf(ry) > 0.2:
-			_yaw -= rx * 0.04
-			_pitch = clampf(_pitch + ry * 0.02, -0.05, 1.3)

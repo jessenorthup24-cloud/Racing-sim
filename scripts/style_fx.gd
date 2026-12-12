@@ -185,7 +185,10 @@ class Trails extends MeshInstance3D:
 	func clear() -> void:
 		hist.clear()
 
-	func step(cars: Array, cam: Camera3D, delta: float) -> void:
+	## cam is the camera looking at the trails: they are flat ribbons turned to face it, so a
+	## photo or replay camera has to pass itself (update 76: built for the chase camera, they
+	## hung detached behind the lamps in other views). chase fades them out near the camera.
+	func step(cars: Array, cam: Camera3D, delta: float, chase := true) -> void:
 		_acc += delta
 		var take := _acc >= EVERY
 		if take:
@@ -194,6 +197,8 @@ class Trails extends MeshInstance3D:
 		if cam == null:
 			return
 		var eye := cam.global_position
+		var fa := 4.0 if chase else 0.5
+		var fb := 10.0 if chase else 1.5
 		var began := false
 		for c in cars:
 			var now := _lamps(c)
@@ -226,8 +231,8 @@ class Trails extends MeshInstance3D:
 					var w0 := side * WIDTH * (0.4 + 0.6 * f0)
 					var w1 := side * WIDTH * (0.4 + 0.6 * f1)
 					# fade out close to the camera, so the chase view is not crossed by wide stripes
-					var n0 := smoothstep(4.0, 10.0, eye.distance_to(prev))
-					var n1 := smoothstep(4.0, 10.0, eye.distance_to(cur))
+					var n0 := smoothstep(fa, fb, eye.distance_to(prev))
+					var n1 := smoothstep(fa, fb, eye.distance_to(cur))
 					var c0 := Color(1.0, 0.1, 0.05, f0 * f0 * glow * n0)
 					var c1 := Color(1.0, 0.1, 0.05, f1 * f1 * glow * n1)
 					if not began:

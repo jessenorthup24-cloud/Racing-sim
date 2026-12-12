@@ -191,7 +191,10 @@ static func focus(cam: Camera3D, car, level: int) -> void:
 		q.extra_cull_margin = 16384.0
 		var m := ShaderMaterial.new()
 		m.shader = _focus_shader
-		m.render_priority = 100
+		# drawn first among the see-through things (update 76): it blurs a copy of the solid scene,
+		# so drawn last it painted over the tyre smoke, sparks and light trails, which is why they
+		# went missing or looked cut off in photos. They now draw over it, sharp.
+		m.render_priority = -128
 		q.material_override = m
 		q.position = Vector3(0, 0, -1.0)
 		cam.add_child(q)

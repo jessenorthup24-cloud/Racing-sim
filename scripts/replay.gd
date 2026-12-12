@@ -7,8 +7,9 @@ extends Node
 const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
 const PhotoFx = preload("res://scripts/photo_fx.gd")
+const FreeCam = preload("res://scripts/free_cam.gd")
 const RATE := 20.0
-const N := 14   # px py pz qx qy qz qw steer speed rpm throttle lat_g long_g brake
+const N := 19   # px py pz qx qy qz qw steer speed rpm throttle lat_g long_g brake skid scrape(x y z v)
 const SPEEDS := [0.25, 0.5, 1.0, 2.0, 4.0]
 
 var race
@@ -20,7 +21,9 @@ var t := 0.0
 var playing := true
 var speed_i := 2
 var watch_i := 0
-var cam_mode := 0        # 0 TV, 1 chase, 2 orbit
+var cam_mode := 0        # 0 TV, 1 chase, 2 orbit, 3 free (update 76)
+const CAM_NAMES := ["TV", "Chase", "Orbit", "Free"]
+var _free                # free camera (free_cam.gd), shares _cam
 var _cam: Camera3D       # TV and orbit camera
 var _tv_pts: Array = []
 var _tv_i := -1
@@ -72,7 +75,11 @@ func record() -> void:
 		var xf: Transform3D = c.global_transform
 		var q := xf.basis.get_rotation_quaternion()
 		var st: float = c.vis_steer
-		a.append_array([xf.origin.x, xf.origin.y, xf.origin.z, q.x, q.y, q.z, q.w, st, c.speed, c.rpm, c.throttle_eff, c.lat_g, c.long_g, c.brake_light])
+		# update 76: tyre smoke and barrier sparks are recorded too, so the replay shows them
+		var sv: float = c.scrape_v if c.scrape_t > 0.0 else 0.0
+		var sp: Vector3 = c.scrape_point
+		a.append_array([xf.origin.x, xf.origin.y, xf.origin.z, q.x, q.y, q.z, q.w, st, c.speed, c.rpm, c.throttle_eff, c.lat_g, c.long_g, c.brake_light,
+			c.skid, sp.x, sp.y, sp.z, sv])
 		rec[c] = a
 
 
@@ -132,6 +139,13 @@ func stop() -> void:
 	active = false
 	_photo = false
 	_photo_fx()
+	for c in race.cars:
+		for m in ["smoke", "sparks", "spray"]:
+			if c.has_meta(m):
+				c.get_meta(m).speed_scale = 1.0
+				c.get_meta(m).emitting = false
+	if _free:
+		_free.end()
 	if _layer:
 		_layer.queue_free()
 		_layer = null
@@ -200,8 +214,16 @@ func _apply(time: float) -> void:
 		c.long_g = lerpf(a[i0 + 12], a[i1 + 12], k)
 		c.brake_light = lerpf(a[i0 + 13], a[i1 + 13], k)
 		c.grounded = 4
-		c.skid = 0.0
+		c.skid = lerpf(a[i0 + 14], a[i1 + 14], k)
 		c.off_road = 0.0
+		# sparks where the car met a barrier, while the replay plays
+		var sv: float = a[i0 + 18] if k < 0.5 else a[i1 + 18]
+		if sv > 0.0 and playing:
+			var j := i0 if k < 0.5 else i1
+			c.scrape_t = 0.06
+			c.scrape_point = Vector3(a[j + 15], a[j + 16], a[j + 17])
+			c.scrape_v = sv
+
 
 
 func _process(delta: float) -> void:
@@ -215,6 +237,7 @@ func _process(delta: float) -> void:
 			_refresh_ui()
 	_apply(t)
 	_update_cam(delta)
+	_effects(delta)
 	if _photo:
 		_photo_fx()
 	if _slider and not _slider.has_meta("drag"):
@@ -223,14 +246,36 @@ func _process(delta: float) -> void:
 		_time_l.text = "%s / %s" % [GameS.fmt_time(t), GameS.fmt_time(length())]
 
 
+## Smoke, sparks and spray run at the replay's speed (frozen while it is paused), and the light
+## trails are drawn for the camera in use, after the cars have moved (update 76: drawn before,
+## for the chase camera, they hung a car length behind the lamps).
+func _effects(delta: float) -> void:
+	var rate: float = SPEEDS[speed_i] if playing else 0.0
+	for c in race.cars:
+		for m in ["smoke", "sparks", "spray"]:
+			if c.has_meta(m):
+				c.get_meta(m).speed_scale = rate
+	if race.trails:
+		var cur := get_viewport().get_camera_3d()
+		race.trails.step(race.cars, cur, delta * rate, cur == race.cam)
+
+
 func _watched():
 	var cs: Array = race.cars
 	return cs[clampi(watch_i, 0, cs.size() - 1)]
 
 
 func _set_cam(m: int) -> void:
+	var from := get_viewport().get_camera_3d()
 	cam_mode = m
 	var c = _watched()
+	if m == 3:
+		# free: starts from the view you were on and stays where you leave it
+		_free.begin(from)
+		_free.controls_shown = true
+		_refresh_ui()
+		return
+	_free.end()
 	if m == 1:
 		race.cam.target = c
 		race.cam.mode = 0
@@ -336,7 +381,7 @@ func _build_ui() -> void:
 	h.add_child(_time_l)
 	h.add_child(UI.button("<", func(): _switch_car(-1), false, 48, 48))
 	h.add_child(UI.button(">", func(): _switch_car(1), false, 48, 48))
-	_cam_b = UI.button("TV", func(): _set_cam((cam_mode + 1) % 3), false, 96, 48)
+	_cam_b = UI.button("TV", func(): _set_cam((cam_mode + 1) % CAM_NAMES.size()), false, 96, 48)
 	h.add_child(_cam_b)
 	h.add_child(UI.button("Photo", _photo_mode, false, 96, 48))
 	h.add_child(UI.button("Done", stop, false, 96, 48))
@@ -365,6 +410,14 @@ func _build_ui() -> void:
 	_blur_b.visible = false
 	_layer.add_child(_blur_b)
 	_blur_text()
+	_free = FreeCam.new()
+	_free.setup(_cam)
+	_free.blockers = [bar, top, _save_b, _blur_b]
+	_free.tapped.connect(func():
+		if _photo:
+			_leave_photo())
+	_layer.add_child(_free)
+	_free.end()
 	UI.fade_in(_ui, 0.25)
 	_refresh_ui()
 	if race.game.pad_mode:
@@ -376,7 +429,7 @@ func _refresh_ui() -> void:
 		return
 	_play_b.text = "Pause" if playing else ("Replay" if t >= length() else "Play")
 	_speed_b.text = ("%sx" % str(SPEEDS[speed_i])).replace("0.", ".")
-	_cam_b.text = ["TV", "Chase", "Orbit"][cam_mode]
+	_cam_b.text = CAM_NAMES[cam_mode]
 	var c = _watched()
 	_car_l.text = "%s, %s" % [race.state[c].name, race.game.base(c.car_id).name if race.game.by_id.has(c.car_id) else c.display_name]
 
@@ -389,13 +442,13 @@ func _switch_car(d: int) -> void:
 func _photo_mode() -> void:
 	_photo = true
 	playing = false
-	if cam_mode == 0:
-		_set_cam(2)
+	if cam_mode != 3:
+		_set_cam(3)
 	_ui.visible = false
 	_save_b.visible = true
 	_blur_b.visible = PHOTO_BLUR_READY
 	_photo_fx()
-	_flash_hint("Photo mode: drag to look around, Save photo keeps it, tap anywhere else for the controls.")
+	_flash_hint("Photo mode: drag to look, the pad moves, pinch to zoom, tap for the replay controls.")
 
 
 func _leave_photo() -> void:
@@ -443,6 +496,8 @@ func _save_photo() -> void:
 		return
 	_save_b.visible = false
 	_blur_b.visible = false
+	_free.controls_shown = false
+	_free.queue_redraw()
 	var hint_a := _photo_hint.modulate.a
 	_photo_hint.modulate.a = 0.0
 	await RenderingServer.frame_post_draw
@@ -452,6 +507,7 @@ func _save_photo() -> void:
 	var img := PhotoFx.stamp_logo(get_viewport().get_texture().get_image())
 	_save_b.visible = _photo
 	_blur_b.visible = _photo and PHOTO_BLUR_READY
+	_free.controls_shown = true
 	_photo_hint.modulate.a = hint_a
 	last_photo = PhotoFx.save_image(img)
 	if last_photo != "":
@@ -465,6 +521,8 @@ func _save_photo() -> void:
 
 
 func _surface_input(ev: InputEvent) -> void:
+	if cam_mode == 3:
+		return   # the free camera reads its own touches
 	if ev is InputEventScreenDrag or (ev is InputEventMouseMotion and ev.button_mask & MOUSE_BUTTON_MASK_LEFT):
 		var rel: Vector2 = ev.relative
 		_drag_d += rel.length()
@@ -505,7 +563,7 @@ func _unhandled_input(ev: InputEvent) -> void:
 			JOY_BUTTON_RIGHT_SHOULDER:
 				_switch_car(1)
 			JOY_BUTTON_Y:
-				_set_cam((cam_mode + 1) % 3)
+				_set_cam((cam_mode + 1) % CAM_NAMES.size())
 			JOY_BUTTON_X:
 				_photo_mode()
 			JOY_BUTTON_A:
