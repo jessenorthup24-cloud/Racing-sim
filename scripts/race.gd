@@ -70,6 +70,7 @@ var _headless := false
 var autopilot := false
 var _traj: FileAccess   # set by tools: the AI drives the player's car
 var rline: Node3D
+var photo   # pause menu photo mode (update 69)
 var grid_pos := 1
 var passes := 0   # on-track position changes (test log)
 var _order: Array = []
@@ -183,6 +184,23 @@ func _ready() -> void:
 		await get_tree().create_timer(0.8, true, false, true).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/pause.png")
+		if OS.get_environment("APEX_PAUSESHOT") == "photo":
+			# photo mode from the pause menu: orbit a little, save a photo, picture the controls
+			_pause_photo()
+			photo._yaw += 1.1
+			photo._cycle_blur()
+			await get_tree().create_timer(0.3, true, false, true).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/pause_photo_ui0.png")
+			await get_tree().create_timer(2.5, true, false, true).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/pause_photo_ui.png")
+			await photo._save()
+			await get_tree().create_timer(0.4, true, false, true).timeout
+			photo.stop()
+			await get_tree().create_timer(0.5, true, false, true).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/pause_after.png")
 		get_tree().quit()
 
 
@@ -2611,6 +2629,9 @@ func _pause_menu() -> void:
 	if cfg.mode != "champ":
 		v.add_child(UI.button("Restart", func(): game.go_scene("res://scenes/race.tscn")))
 	v.add_child(UI.button("Settings", _pause_settings))
+	# the frozen moment as a photo: free camera round any car (update 69)
+	if phase != "loading" and not cars.is_empty():
+		v.add_child(UI.button("Photo mode", _pause_photo))
 	if hud.tilt:
 		v.add_child(UI.button("Recenter tilt", func():
 			hud.recenter_tilt()
@@ -2638,6 +2659,20 @@ func _pause_menu() -> void:
 	else:
 		v.add_child(UI.button("Quit to menu", _quit_race))
 	_pad_focus_in.call_deferred(paused_ui)
+
+
+func _pause_photo() -> void:
+	if photo == null:
+		photo = preload("res://scripts/pause_photo.gd").new()
+		photo.setup(self)
+		add_child(photo)
+	photo.start()
+
+
+## Photo mode closed: back to the pause menu, still paused.
+func photo_closed() -> void:
+	if paused_ui:
+		_pause_menu()
 
 
 ## The game's settings over the paused race; changes take effect as soon as you go back.
@@ -2813,6 +2848,8 @@ func _retire() -> void:
 
 ## Controller on the pause and results screens: Start or B resumes, focus lands on a button.
 func _always_input(event: InputEvent) -> void:
+	if photo and photo.active:
+		return
 	if paused_ui and event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_START, JOY_BUTTON_B]:
 		_resume()
 		get_viewport().set_input_as_handled()

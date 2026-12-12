@@ -250,6 +250,31 @@ static func stamp_logo(img: Image) -> Image:
 	return out
 
 
+## Save a finished photo where the phone's gallery finds it, in Pictures/Apex GT. Returns the
+## path it went to, or "" when the phone wouldn't allow it (shared by replay and pause photo mode).
+static func save_image(img: Image) -> String:
+	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
+	var name := "ApexGT_%s.png" % stamp
+	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	if OS.get_name() == "Android" and OS.get_environment("APEX_PHOTO_LOCAL") == "":
+		# update 58: Android keeps the game out of Pictures, so hand the photo to the phone's
+		# media store, which files it in the gallery (Jesse's S24 refused the direct write)
+		var err := save_android(img.save_png_to_buffer(), name)
+		if err != "":
+			print("PHOTO android save failed: ", err)
+			return ""
+		return "Pictures/Apex GT".path_join(name)
+	if dir == "" or OS.get_environment("APEX_PHOTO_LOCAL") != "":
+		dir = OS.get_user_data_dir()
+	dir = dir.path_join("Apex GT")
+	if not DirAccess.make_dir_recursive_absolute(dir) in [OK, ERR_ALREADY_EXISTS]:
+		return ""
+	var path := dir.path_join(name)
+	if img.save_png(path) == OK and FileAccess.file_exists(path):
+		return path
+	return ""
+
+
 ## Android: put the photo in the gallery through the media store, in Pictures/Apex GT.
 ## Returns "" on success, or what went wrong (for the log).
 static func save_android(png: PackedByteArray, name: String) -> String:

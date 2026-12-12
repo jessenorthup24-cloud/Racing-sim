@@ -453,27 +453,10 @@ func _save_photo() -> void:
 	_save_b.visible = _photo
 	_blur_b.visible = _photo and PHOTO_BLUR_READY
 	_photo_hint.modulate.a = hint_a
-	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
-	var name := "ApexGT_%s.png" % stamp
-	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
-	var ok := false
-	if OS.get_name() == "Android" and OS.get_environment("APEX_PHOTO_LOCAL") == "":
-		# update 58: Android keeps the game out of Pictures, so hand the photo to the phone's
-		# media store, which files it in the gallery (Jesse's S24 refused the direct write)
-		var err := PhotoFx.save_android(img.save_png_to_buffer(), name)
-		ok = err == ""
-		dir = "Pictures/Apex GT"
-		if not ok:
-			print("PHOTO android save failed: ", err)
-	elif dir != "" and OS.get_environment("APEX_PHOTO_LOCAL") == "":
-		dir = dir.path_join("Apex GT")
-		if DirAccess.make_dir_recursive_absolute(dir) in [OK, ERR_ALREADY_EXISTS]:
-			ok = img.save_png(dir.path_join(name)) == OK and FileAccess.file_exists(dir.path_join(name))
-	if ok:
-		last_photo = dir.path_join(name)
+	last_photo = PhotoFx.save_image(img)
+	if last_photo != "":
 		_flash_hint("Saved to your gallery, in Pictures, Apex GT")
 	else:
-		last_photo = ""
 		_flash_hint("Your phone didn't let the game save there. Your phone's screenshot still works.")
 	print("PHOTO SAVED ", last_photo)
 	var sfx := get_node_or_null("/root/Sfx")
