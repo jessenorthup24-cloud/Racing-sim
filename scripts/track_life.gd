@@ -3,7 +3,8 @@ extends Node3D
 ## Jesse's aircraft pack), and on night variants fireworks over the city now and then, with a bigger volley over the line when you finish.
 ##
 ## Cheap for phones: the helicopter is one small model with no shadow, and the fireworks are a
-## pool of three particle bursts reused over and over, with no lights.
+## pool of three particle bursts reused over and over, with no lights. At night the helicopter
+## carries one searchlight with no shadow (update 71).
 
 const HELI := "res://assets/props/helicopter/helicopter.glb"
 const ROTOR_SPEED := 13.0       # rad/s: quick enough to read as spinning, slow enough not to strobe
@@ -18,6 +19,21 @@ var heli: Node3D
 var rotor: Node3D
 var tail: Node3D
 var beacon: MeshInstance3D
+# rotors spin about their own hubs (update 71, Jesse: the propeller was wobbly). The model's two
+# rotor meshes came out of the pack tipped 25 degrees about x, so turning them about their node's
+# up axis swung a tilted disc round. Each is levelled once and then spun about its true axis.
+const ROTOR_TILT := -0.4366     # radians about x that level both rotor discs
+const ROTOR_HUB := Vector3(0.009, 0.068, 0.033)   # blade centre in the rotor mesh
+const TAIL_HUB := Vector3(0.003, 0.02, -0.02)
+var _rotor_base: Transform3D
+var _tail_base: Transform3D
+var _rotor_a := 0.0
+var _tail_a := 0.0
+# night searchlight (update 71): one spot light with no shadow, plus a faint beam
+var spot: SpotLight3D
+var beam: MeshInstance3D
+var _spot_aim := Vector3.ZERO
+const SPOT_ANGLE := 11.0
 var _heli_snd: AudioStreamPlayer3D
 var _hvel := Vector3.ZERO
 var _alt := 60.0
@@ -61,6 +77,10 @@ func _make_heli() -> void:
 	heli.add_child(model)
 	rotor = model.find_child("rotor", true, false)
 	tail = model.find_child("tail", true, false)
+	if rotor:
+		_rotor_base = rotor.transform
+	if tail:
+		_tail_base = tail.transform
 	for m in heli.find_children("*", "GeometryInstance3D", true, false):
 		(m as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		(m as GeometryInstance3D).gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -80,6 +100,8 @@ func _make_heli() -> void:
 	beacon.scale = Vector3.ONE * 0.6
 	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	model.add_child(beacon)
+	if b.night:
+		_make_spot(clampi(b.quality, 0, 2))
 	_heli_snd = AudioStreamPlayer3D.new()
 	_heli_snd.stream = preload("res://scripts/car_audio.gd").stream("ambience", "helicopter_loop", true)
 	_heli_snd.unit_size = 34.0
@@ -117,9 +139,11 @@ func _process(dt: float) -> void:
 
 func _fly(dt: float) -> void:
 	if rotor:
-		rotor.rotate_object_local(Vector3.UP, ROTOR_SPEED * dt)
+		_rotor_a = fmod(_rotor_a + ROTOR_SPEED * dt, TAU)
+		rotor.transform = _rotor_base * _spin_about(ROTOR_HUB, Vector3.UP, _rotor_a)
 	if tail:
-		tail.rotate_object_local(Vector3.BACK, TAIL_SPEED * dt)
+		_tail_a = fmod(_tail_a + TAIL_SPEED * dt, TAU)
+		tail.transform = _tail_base * _spin_about(TAIL_HUB, Vector3.BACK, _tail_a)
 	if beacon:
 		beacon.visible = fmod(_t, 1.2) < 0.15
 	var s = _subject()
@@ -162,6 +186,92 @@ func _fly(dt: float) -> void:
 		_bank = lerpf(_bank, clampf(-lat * 0.035, -0.4, 0.4), 1.0 - exp(-dt * 2.0))
 	var pitch := -clampf(flat.length() / 85.0, 0.0, 1.0) * 0.22
 	heli.global_transform.basis = Basis(Vector3.UP, _yaw) * Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, _bank)
+	if spot:
+		_sweep(dt, s, sv)
+	if OS.get_environment("APEX_HELICAM") != "":
+		_heli_cam()
+
+
+## A level rotor disc turned by a about axis through its hub: level first, then spin.
+func _spin_about(hub: Vector3, axis: Vector3, a: float) -> Transform3D:
+	var level := Basis(Vector3.RIGHT, ROTOR_TILT)
+	var h := level * hub
+	return Transform3D(Basis.IDENTITY, h) * Transform3D(Basis(axis, a), Vector3.ZERO) * Transform3D(level, -h)
+
+
+# ---- night searchlight ----
+
+## The light hangs under the nose and sweeps the road round the car it follows, now and then
+## settling on the car itself. No shadow, a short range and one light: cheap on High. The beam
+## is an additive cone that fades along its length, so the light reads in the night air.
+func _make_spot(_q: int) -> void:
+	spot = SpotLight3D.new()
+	spot.light_color = Color(1.0, 0.95, 0.85)
+	spot.light_energy = 14.0
+	spot.light_specular = 0.25
+	spot.spot_angle = SPOT_ANGLE
+	spot.spot_angle_attenuation = 0.6
+	spot.spot_attenuation = 0.4
+	spot.spot_range = 60.0
+	spot.shadow_enabled = false
+	spot.light_bake_mode = Light3D.BAKE_DISABLED
+	add_child(spot)
+	beam = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.006                                     # x length: about 0.2 m at the lamp
+	cm.bottom_radius = tan(deg_to_rad(SPOT_ANGLE)) * 1.0   # scaled with the beam's length
+	cm.height = 1.0
+	cm.radial_segments = 12
+	cm.rings = 1
+	cm.cap_top = false
+	cm.cap_bottom = false
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode blend_add, unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
+uniform float strength = 0.3;
+void fragment() {
+	float along = UV.y;                     // 0 at the lamp, 1 at the ground
+	float edge = abs(dot(normalize(NORMAL), normalize(VIEW)));
+	ALBEDO = vec3(1.0, 0.94, 0.82) * strength * (1.0 - along) * (1.0 - along) * edge;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	cm.material = mat
+	beam.mesh = cm
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beam.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	add_child(beam)
+
+
+func _sweep(dt: float, s: Node3D, _sv: Vector3) -> void:
+	# the crew scans the road under and just behind the helicopter, where the chase camera sees the
+	# pool of light coming up; when the car is close it holds the car for a few seconds
+	var ground: Vector3 = heli.global_position
+	ground.y = s.global_position.y
+	var to_car: Vector3 = s.global_position - ground
+	var near := to_car.length() < 45.0
+	var aim: Vector3 = ground + to_car.limit_length(18.0)
+	var lock := near and fmod(_t, 16.0) > 11.0
+	if lock:
+		aim = s.global_position
+	else:
+		var r := 8.0 + 5.0 * sin(_t * 0.31)
+		aim += Vector3(cos(_t * 0.9), 0.0, sin(_t * 0.67 + 0.8)) * r
+	_spot_aim = aim if _spot_aim == Vector3.ZERO else _spot_aim.lerp(aim, 1.0 - exp(-dt * (3.0 if lock else 2.0)))
+	var from: Vector3 = heli.global_transform * Vector3(0.0, 0.6, -2.2)   # under the nose
+	var d := _spot_aim - from
+	var len := d.length()
+	if len < 1.0:
+		return
+	var dir := d / len
+	var up := Vector3.UP if absf(dir.y) < 0.98 else Vector3.FORWARD
+	spot.global_transform = Transform3D(Basis.looking_at(dir, up), from)
+	spot.spot_range = len + 14.0
+	# the cylinder stands on y, lamp end at +y: lay it along the beam, scaled to the ground
+	var side := dir.cross(up).normalized()
+	var fwd := side.cross(dir)
+	beam.global_transform = Transform3D(Basis(side * len, -dir * len, fwd * len), from + dir * len * 0.5)
 
 
 # ---- fireworks (night variants) ----
@@ -263,3 +373,19 @@ func _ramp(cols: Array) -> GradientTexture1D:
 	var t := GradientTexture1D.new()
 	t.gradient = g
 	return t
+
+
+## Test hook (APEX_HELICAM=1): a camera off to the side of the helicopter, for screenshots of the
+## rotors and the searchlight.
+var _hc: Camera3D
+func _heli_cam() -> void:
+	if _hc == null:
+		_hc = Camera3D.new()
+		_hc.fov = 55.0
+		_hc.far = 2000.0
+		add_child(_hc)
+	var mid: Vector3 = heli.global_position.lerp(_spot_aim if spot else heli.global_position + Vector3.DOWN * 10.0, 0.45)
+	var side: Vector3 = heli.global_transform.basis.x
+	_hc.global_position = mid + side * 34.0 + Vector3.UP * 4.0
+	_hc.look_at(mid, Vector3.UP)
+	_hc.make_current()
