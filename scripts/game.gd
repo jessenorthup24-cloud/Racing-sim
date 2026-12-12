@@ -26,6 +26,11 @@ const TRACK_IDS := ["riviera", "lakeside", "oldcity", "corniche", "marina", "neo
 const ROUTE_IDS := ["cape", "citadel", "summit", "bay", "ridge", "dunes"]
 ## Which class races each route in the career, as an extra event that a tier doesn't need.
 const ROUTE_CAREER := {"B": "cape", "C": "citadel", "R": "summit", "S": "bay", "D": "ridge", "A": "dunes"}
+## The Grand Tour (update 93): six rounds, one per route, opened once all six have been raced.
+## The field takes the class of the car it was started with. [route, time of day, weather] per round.
+const GRAND_TOUR := "grand_tour"
+const GRAND_TOUR_ROUNDS := [["cape", "day", "dry"], ["citadel_r", "dusk", "dry"], ["bay", "night", "wet"],
+	["ridge_r", "day", "fog"], ["dunes", "dusk", "dry"], ["summit", "night", "dry"]]
 const CLASS_PAY := {"D": 4000, "C": 9000, "B": 20000, "A": 45000, "S": 100000, "R": 230000}
 const STYLE_PER := 30000.0   # style points that pay one event prize (update 79)
 const SPLIT := [1.0, 0.72, 0.52, 0.4, 0.3, 0.22, 0.16, 0.12, 0.09, 0.07, 0.05, 0.04]
@@ -231,7 +236,7 @@ func default_save() -> Dictionary:
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
 		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
-		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "profile": {"name": "", "emblem": "piston_skull"},
+		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "profile": {"name": "", "emblem": "piston_skull"},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -298,6 +303,23 @@ func load_game() -> void:
 			else:
 				save[k] = d[k]
 	_sanitize()
+	# saves from before the Grand Tour (update 93): count the routes already raced, from the
+	# route variants opened, the career runs and the class records
+	if d != null and not d.has("routes_raced"):
+		var rr := []
+		var keys := []
+		for v in save.variants:
+			keys.append(Variants.parse(str(v)).base if Variants.valid(str(v)) else str(v))
+		for k in save.records:
+			keys.append(str(k).get_slice("|", 0).get_slice("@", 0).trim_suffix("_r"))
+		for c in ROUTE_CAREER:
+			if save.career.has(c + "_p2p"):
+				keys.append(ROUTE_CAREER[c])
+		for k in keys:
+			for rid in ROUTE_IDS:
+				if str(k).begins_with(rid) and not rid in rr:
+					rr.append(rid)
+		save.routes_raced = rr
 	# saves from before driver levels: credit the races already run
 	if d != null and not d.has("xp"):
 		var st: Dictionary = save.stats
@@ -1716,6 +1738,8 @@ func events() -> Array:
 
 
 func event(id: String) -> Dictionary:
+	if id == GRAND_TOUR:
+		return grand_tour_event()
 	for e in _events:
 		if e.id == id:
 			return e
@@ -1767,7 +1791,39 @@ func _build_events() -> void:
 			e.conds = conds
 
 
+## The Grand Tour as an event (update 93). Its class is the one it was started in, or the current
+## car's class before then, so the field always matches the car you enter with.
+func grand_tour_event() -> Dictionary:
+	var cs = save.champ.get(GRAND_TOUR)
+	var c: String = str(cs.get("cls", "")) if cs is Dictionary else ""
+	if Perf.class_index(c) < 0 or c == "":
+		c = cls(current()).id if current() != "" else "D"
+	var tr := []
+	var conds := []
+	for row in GRAND_TOUR_ROUNDS:
+		tr.append(row[0])
+		conds.append([row[1], row[2]])
+	return {"id": GRAND_TOUR, "cls": c, "type": "champ", "name": "Grand Tour", "tracks": tr, "laps": 1, "field": 10,
+		"reward": int(CLASS_PAY[c] * 4), "conds": conds, "grand": true}
+
+
+## Routes raced at least once (base ids), for the Grand Tour's lock.
+func routes_raced() -> Array:
+	var out := []
+	for t in save.get("routes_raced", []):
+		var b := str(t).trim_suffix("_r")
+		if b in ROUTE_IDS and not b in out:
+			out.append(b)
+	return out
+
+
+func grand_tour_open() -> bool:
+	return routes_raced().size() >= ROUTE_IDS.size()
+
+
 func event_desc(e: Dictionary) -> String:
+	if e.get("grand", false):
+		return "All six routes back to back, points 25-18-15-12-10-8-6-4-2-1. The field matches your car's class."
 	match e.type:
 		"race":
 			if tracks.get(str(e.tracks[0]), {}).get("p2p", false):
@@ -1841,6 +1897,9 @@ func start_event(e: Dictionary) -> void:
 	if not class_ok(car, e.cls):
 		push_warning("start_event: %s (PI %d) is not class %s" % [car, pi(car), e.cls])
 		return
+	if e.get("grand", false) and not grand_tour_open() and not save.champ.has(e.id):
+		push_warning("start_event: the Grand Tour opens once all six routes are raced")
+		return
 	return_page = "career"
 	var di := event_diff(e.id)
 	var diff: Dictionary = DIFFS[di]
@@ -1858,6 +1917,8 @@ func start_event(e: Dictionary) -> void:
 		else:
 			field = with_rival(opponents(car, e.field, diff.skill, hash(e.id), e.cls), e.cls)
 			save.champ[e.id] = {"round": 0, "points": {}, "field": field, "diff": di}
+			if e.get("grand", false):
+				save.champ[e.id].cls = e.cls
 	elif e.type == "duel":
 		field = opponents(car, 1, minf(1.0, diff.skill + 0.04), seed_v, e.cls)
 		field[0].name = RIVALS[e.cls]
@@ -2213,6 +2274,14 @@ func finish_race(r: Dictionary) -> Dictionary:
 	var clean_run := false
 	var fastest: bool = r.get("fastest", false)
 	var wet_race: bool = str(p.get("weather", "dry")) == "wet"
+	var base_t := str(p.get("track", "")).trim_suffix("_r")
+	if racing and pos >= 1 and base_t in ROUTE_IDS:
+		var rr: Array = save.get("routes_raced", [])
+		if not base_t in rr:
+			rr.append(base_t)
+			save.routes_raced = rr
+			if rr.size() == ROUTE_IDS.size() and not save.champ.has(GRAND_TOUR) and not save.career.has(GRAND_TOUR):
+				notes.append("All six routes raced: the Grand Tour is open in Career")
 	if racing and pos >= 1:
 		var base_pay := int(p.reward * SPLIT[mini(pos - 1, SPLIT.size() - 1)] * mult * (0.45 if p.mode == "champ" else 1.0))
 		gained = maxi(int(r.get("grid", pos)) - pos, 0)
@@ -2317,7 +2386,9 @@ func finish_race(r: Dictionary) -> Dictionary:
 			if bonus > 0:
 				lines.append(["Championship P%d" % place, bonus])
 			champ_info.final = place
-			if place == 1:
+			if place == 1 and p.event == GRAND_TOUR:
+				st0.grand_tours = int(st0.get("grand_tours", 0)) + 1
+			elif place == 1:
 				st0.titles = int(st0.get("titles", 0)) + 1
 				var tc: Array = st0.get("title_classes", [])
 				if not p.cls in tc:
@@ -2469,6 +2540,8 @@ const GOALS := [
 	["gold12", "Stopwatch", "Earn 12 gold medals", "golds", 12, 45000],
 	["title1", "Champion", "Win a championship", "titles", 1, 20000],
 	["title6", "Grand slam", "Win the championship in every class", "title_classes", 6, 150000],
+	["routes6", "Explorer", "Race all six point to point routes", "routes", 6, 20000],
+	["gtour1", "Grand tourer", "Win the Grand Tour", "grand_tours", 1, 80000],
 	["own3", "Collector", "Own 3 cars", "owned", 3, 10000],
 	["own10", "Car park", "Own 10 cars", "owned", 10, 40000],
 	["own30", "Museum", "Own 30 cars", "owned", 30, 120000],
@@ -2518,6 +2591,8 @@ func goal_value(key: String) -> int:
 			return w
 		"series_done":
 			return (save.series_done as Array).size()
+		"routes":
+			return routes_raced().size()
 	if key.begins_with("win_"):
 		return int((st.get("class_wins", {}) as Dictionary).get(key.substr(4), 0))
 	return int(st.get(key, 0))
@@ -2557,6 +2632,14 @@ func dailies() -> Array:
 	var t3: String = TRACK_IDS[rng.randi() % TRACK_IDS.size()] + ("_r" if rng.randf() < 0.5 else "")
 	out.append({"id": date + "_win", "type": "race", "name": "Daily Sprint", "track": t1, "laps": 2, "field": 9, "reward": int(pay * 1.6), "desc": "Win a two-lap sprint in your current car."})
 	out.append({"id": date + "_tt", "type": "tt", "name": "Daily Hot Lap", "track": t2, "laps": 3, "field": 0, "reward": int(pay * 1.2), "desc": "Set a lap fast enough for silver or better."})
+	# some days the sprint is a point to point run instead (update 93)
+	var rng3 := RandomNumberGenerator.new()
+	rng3.seed = hash(date + "_p2p")
+	if rng3.randf() < 0.4:
+		var rt: String = ROUTE_IDS[rng3.randi() % ROUTE_IDS.size()] + ("_r" if rng3.randf() < 0.5 else "")
+		out[0].track = rt
+		out[0].laps = 1
+		out[0].desc = "Win a point to point run on %s in your current car." % tracks[rt].name
 	out.append({"id": date + "_comeback", "type": "overtake", "name": "Daily Comeback", "track": t3, "laps": 2, "field": 9, "reward": int(pay * 1.8), "goal": 3, "desc": "Start last of ten and finish on the podium."})
 	for d in out:
 		d.done = d.id in save.daily.done

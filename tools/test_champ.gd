@@ -85,6 +85,49 @@ func _run() -> void:
 	g._sanitize()
 	var old_t: Array = g.champ_table(g.save.champ.get("C_champ", {"points": {}}))
 	check(old_t.is_empty() or old_t[0].name == "You", "an older season without finishes still ranks by points", old_t)
+	# the Grand Tour (update 93): locked until all six routes are raced
+	g.save.routes_raced = []
+	check(not g.grand_tour_open(), "Grand Tour locked with no routes raced")
+	var gt0: Dictionary = g.grand_tour_event()
+	check(gt0.cls == g.cls(g.current()).id and gt0.tracks.size() == 6, "Grand Tour takes the current car's class, six rounds", [gt0.cls, gt0.tracks])
+	for rid in ["cape", "citadel_r", "summit", "bay", "ridge", "dunes_r"]:
+		g.pending = {"mode": "quick", "track": rid, "laps": 1, "car": g.current(), "field": [{"id": g.current(), "name": "A"}], "grid": "mid",
+			"reward": 1000, "cls": gt0.cls, "goal": 0, "round": 0, "weather": "dry", "time": "day"}
+		var rq: Dictionary = g.finish_race({"position": 2, "best_lap": 0.0, "damage": {}, "contacts": 0, "medal": 0, "order": order(["A", "You"]), "distance": 3000.0, "grid": 2, "fastest": false})
+		if rid == "dunes_r":
+			check(rq.notes.has("All six routes raced: the Grand Tour is open in Career"), "the last route opens the Grand Tour", rq.notes)
+	check(g.grand_tour_open() and g.routes_raced().size() == 6, "all six routes raced: open", g.routes_raced())
+	var titles0 := int(g.save.stats.get("titles", 0))
+	g.save.champ["grand_tour"] = {"round": 0, "points": {}, "field": [{"id": g.current(), "name": "A"}], "diff": 1, "cls": "C"}
+	check(g.event("grand_tour").cls == "C", "a Grand Tour under way keeps the class it started in", g.event("grand_tour").cls)
+	g.save.champ["grand_tour"].cls = gt0.cls
+	var money1: int = g.money()
+	var rg := {}
+	for i in 6:
+		var eg: Dictionary = g.event("grand_tour")
+		g.pending = {"mode": "champ", "event": "grand_tour", "track": eg.tracks[i], "laps": 1, "car": g.current(), "field": [], "grid": "mid",
+			"reward": eg.reward, "cls": eg.cls, "goal": 0, "round": i, "weather": "dry", "time": "day"}
+		rg = g.finish_race({"position": 1, "best_lap": 0.0, "damage": {}, "contacts": 0, "medal": 0, "order": order(["You", "A", "B"]), "distance": 5000.0, "grid": 3, "fastest": false})
+	check(rg.champ.get("final", 0) == 1 and rg.champ.of == 6, "six wins take the Grand Tour", rg.champ)
+	check(int(g.save.stats.get("grand_tours", 0)) == 1 and int(g.save.stats.get("titles", 0)) == titles0, "counted as a Grand Tour, not a class title", g.save.stats)
+	check(not g.save.champ.has("grand_tour") and bool(g.career_state("grand_tour").get("done", false)), "the tour is cleared and marked won")
+	check(g.money() - money1 >= int(g.grand_tour_event().reward), "the tour pays its bonus", g.money() - money1)
+	# an older save: the routes already raced are counted from its variants and records
+	g.save.variants = ["bay@night-wet", "riviera@dusk-dry"]
+	g.save.records = {"cape@day-fog|D": 120.0, "citadel_r|D": 99.0}
+	g.save_game()
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("user://save.json"))
+	raw.erase("routes_raced")
+	var wf := FileAccess.open("user://save.json", FileAccess.WRITE)
+	wf.store_string(JSON.stringify(raw))
+	wf.close()
+	g.load_game()
+	var rr: Array = g.routes_raced()
+	rr.sort()
+	check(rr == ["bay", "cape", "citadel"], "an older save counts the routes it already raced", rr)
+	# daily: the sprint is sometimes a route, always a real track
+	var dl: Array = g.dailies()
+	check(g.tracks.has(str(dl[0].track)), "daily sprint track exists", dl[0].track)
 	print("CHAMP TESTS ", "OK" if fails == 0 else "FAILED (%d)" % fails)
 	for p in FILES:
 		DirAccess.remove_absolute(p)

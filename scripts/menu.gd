@@ -210,6 +210,16 @@ func _menu_shots(pages: PackedStringArray) -> void:
 				get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_car_%s_f%02d.png" % [n, parts[1], k])
 			n += 1
 			continue
+		if parts[0] == "gtour":
+			# the Grand Tour's event card (update 93)
+			_go("career")
+			_event_modal(game.grand_tour_event())
+			for i in 20:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_gtour.png" % n)
+			n += 1
+			continue
 		if parts[0] == "dragrun":
 			# a drag run's card: you and the rival, PI against PI
 			_go("drag")
@@ -1425,6 +1435,7 @@ func _page_career() -> void:
 	info.add_child(UI.label(_fit_word(cur, career_cls), 14, UI.GOOD if ok else UI.BAD, UI.body(600)))
 	v.add_child(info)
 	v.add_child(_story_card(career_cls))
+	v.add_child(_grand_tour_card())
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
@@ -1434,6 +1445,63 @@ func _page_career() -> void:
 		if e.cls != career_cls:
 			continue
 		grid.add_child(_event_card(e))
+
+
+## The Grand Tour (update 93): one card above every class's events. Locked, it lists the routes
+## still to race; open, it opens the event like any other card.
+func _grand_tour_card() -> Control:
+	var e: Dictionary = game.grand_tour_event()
+	var open: bool = game.grand_tour_open() or game.save.champ.has(e.id)
+	var st: Dictionary = game.career_state(e.id)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.sb(Color(UI.GOLD, 0.07 if open else 0.035), Color(UI.GOLD, 0.45 if open else 0.18), 16, 1, Vector4(18, 14, 18, 14)))
+	var v := UI.vbox(3)
+	p.add_child(v)
+	var top := UI.hbox(8)
+	top.add_child(UI.caps("Finale  ·  6 routes", 12, UI.GOLD))
+	top.add_child(UI.spacer(0, 0, true))
+	if game.save.champ.has(e.id):
+		var cs: Dictionary = game.save.champ[e.id]
+		top.add_child(UI.caps("Class %s  ·  Round %d/6  ·  P%d" % [e.cls, int(cs.round) + 1, game._champ_place(game.champ_table(cs))], 11, UI.GOLD))
+	elif st.get("done", false):
+		top.add_child(UI.caps("Won", 11, UI.GOOD))
+	elif not open:
+		top.add_child(UI.caps("Locked", 11, UI.MUTED))
+	v.add_child(top)
+	v.add_child(UI.label("Grand Tour", 24, UI.TEXT if open else UI.MUTED, UI.display(700)))
+	if open:
+		var sub := "Every route back to back. The field matches your car's class."
+		if game.save.champ.has(e.id):
+			sub = "Class %s field. Continue with a class %s car." % [e.cls, e.cls]
+		var bh := UI.hbox(10)
+		var sl := UI.label(sub, 14, UI.MUTED)
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD
+		sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bh.add_child(sl)
+		bh.add_child(UI.money(e.reward, 20, UI.GOLD))
+		v.add_child(bh)
+	else:
+		var raced: Array = game.routes_raced()
+		var left := []
+		for rid in GameS.ROUTE_IDS:
+			if not rid in raced:
+				left.append(game.tracks[rid].name)
+		var ll := UI.label("Race all six point to point routes to open it: %d of 6 done. Still to race: %s." % [raced.size(), ", ".join(left)], 14, UI.MUTED)
+		ll.autowrap_mode = TextServer.AUTOWRAP_WORD
+		v.add_child(ll)
+		v.add_child(UI.label("Any mode counts, Quick race included.", 13, Color(UI.MUTED, 0.8)))
+	if open:
+		var btn := Button.new()
+		btn.flat = true
+		btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+		btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+		btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), Color(0, 0, 0, 0), 16))
+		btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.07), UI.GOLD, 16))
+		btn.pressed.connect(func():
+			UI._click()
+			_event_modal(game.grand_tour_event()))
+		p.add_child(btn)
+	return p
 
 
 ## The class's chapter of the career story (build 48). A chapter opens once the class before it
@@ -2153,7 +2221,10 @@ func _ai_level_row(v: Control, e: Dictionary, pay_l: Label, on_l: Label, base_pa
 func _event_modal(e: Dictionary) -> void:
 	var v := _modal(560)
 	var ec: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
-	v.add_child(UI.caps("%s class only, PI %d to %d" % [e.cls, int(ec.min), int(ec.max)], 13))
+	if e.get("grand", false) and not game.save.champ.has(e.id):
+		v.add_child(UI.caps("Field matches your car: class %s, PI %d to %d" % [e.cls, int(ec.min), int(ec.max)], 13))
+	else:
+		v.add_child(UI.caps("%s class only, PI %d to %d" % [e.cls, int(ec.min), int(ec.max)], 13))
 	v.add_child(UI.heading(e.name, 40))
 	var l := UI.label(game.event_desc(e), 16, UI.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
@@ -2200,12 +2271,13 @@ func _event_modal(e: Dictionary) -> void:
 		v.add_child(lb)
 		if not fits.is_empty():
 			v.add_child(UI.label("Switch to one of yours that fits:", 14, UI.MUTED))
+			var eid: String = e.id
 			v.add_child(_fit_strip(fits, func(id: String):
 				game.set_current(id)
 				show_car(id)
 				_close_modal()
 				_go("career")
-				_event_modal(e)))
+				_event_modal(game.event(eid))))
 	elif dmg > 0.3:
 		v.add_child(UI.label("Your car is %d%% damaged. Repair it in the garage for full performance." % int(dmg * 100), 15, UI.BAD))
 	var bh := UI.hbox(10)

@@ -29,6 +29,8 @@ const LINES := {
 	"tyres": ["Tyres are going off. Be gentle in the slow corners."],
 	"win": ["Get in! That's the win! Absolutely brilliant!", "Yes! First place! They never saw you coming!", "Winner! I told them you had it in you!", "That's how it's done! Take a bow, superstar!", "Champagne's on me tonight! What a drive!"],
 	"podium": ["Podium! Get up there and soak it in!", "Top three! Next time, we take the top step.", "On the podium! Lovely stuff, we're getting close."],
+	"tour_start": ["Grand Tour, round one. Six routes, one title. Let's make it count.", "Here we go, the Grand Tour. Pace yourself, it's a long trip."],
+	"tour_last": ["Final round of the Grand Tour. Everything's on this one.", "Last route of the tour. Bring the title home."],
 	"finish": ["That's the flag. Head up, we'll find more speed next time.", "Chequered flag. Back to the garage, I've got ideas.", "Done and dusted. We'll come back stronger."],
 }
 ## more important calls can come sooner after the last one
@@ -95,7 +97,11 @@ func event(kind: String, data = null) -> void:
 		return
 	match kind:
 		"green":
-			_say("start")
+			var c = race.cfg if race and "cfg" in race else {}
+			if c is Dictionary and str(c.get("event", "")) == "grand_tour" and int(c.get("round", -1)) in [0, 5]:
+				_say("tour_start" if int(c.round) == 0 else "tour_last")
+			else:
+				_say("start")
 		"lap":
 			var done: int = data.done      # laps done before this one
 			var laps: int = data.laps
