@@ -22,9 +22,9 @@ signal garage_changed
 
 const TRACK_IDS := ["riviera", "lakeside", "oldcity", "corniche", "marina", "neon"]
 ## Point to point routes (update 83 on): one run from a start line to a finish, with checkpoints.
-const ROUTE_IDS := ["cape", "citadel", "summit"]
+const ROUTE_IDS := ["cape", "citadel", "summit", "bay"]
 ## Which class races each route in the career, as an extra event that a tier doesn't need.
-const ROUTE_CAREER := {"B": "cape", "C": "citadel", "R": "summit"}
+const ROUTE_CAREER := {"B": "cape", "C": "citadel", "R": "summit", "S": "bay"}
 const CLASS_PAY := {"D": 4000, "C": 9000, "B": 20000, "A": 45000, "S": 100000, "R": 230000}
 const STYLE_PER := 30000.0   # style points that pay one event prize (update 79)
 const SPLIT := [1.0, 0.72, 0.52, 0.4, 0.3, 0.22, 0.16, 0.12, 0.09, 0.07, 0.05, 0.04]

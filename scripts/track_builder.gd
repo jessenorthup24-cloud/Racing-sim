@@ -103,6 +103,30 @@ const THEMES := {
 		"band1": Color(0.55, 0.05, 0.6), "band2": Color(0.98, 0.85, 0.2), "rows": 2, "lamp": true, "neon": 1.0, "park": 0.0, "lot": Vector2(26, 64),
 		"town": Vector2(-300, 2620), "town_out": 1.0, "stone": Color(0.55, 0.55, 0.58),
 	},
+	# Bay Tunnel Express (update 87): glass towers at night, the bay, then the container port
+	"bay": {
+		"sun": Vector2(38, 60), "sun_col": Color(0.6, 0.68, 0.95), "sun_e": 0.42, "night": true,
+		"sky_top": Color(0.01, 0.02, 0.06), "sky_hor": Color(0.1, 0.1, 0.2), "sky_bot": Color(0.05, 0.05, 0.08), "stars": 0.8, "glow": Color(0.35, 0.22, 0.18),
+		"amb": 1.2, "amb_col": Color(0.42, 0.45, 0.58), "fog": Color(0.12, 0.12, 0.2), "fog_d": 0.0012, "exposure": 1.1,
+		"ground_a": Color(0.32, 0.32, 0.33), "ground_b": Color(0.26, 0.27, 0.28), "urban": 1.0,
+		"bld": [Color(0.55, 0.6, 0.66), Color(0.38, 0.42, 0.48), Color(0.7, 0.72, 0.75), Color(0.3, 0.33, 0.38), Color(0.8, 0.78, 0.74)],
+		"bld_h": Vector2(18, 70), "style": Vector2(0.4, 1.0), "tower": 0.35, "tower_h": Vector2(90, 180), "roofs": false,
+		"trees": ["CommonTree_1", "CommonTree_3", "PalmTree_3"], "tree_gap": 30.0, "tree_s": 2.6,
+		"band1": Color(0.75, 0.08, 0.12), "band2": Color(0.96, 0.96, 0.96), "rows": 3, "lamp": true, "neon": 0.15, "park": 0.0,
+		"town": Vector2(-300, 1000), "town_out": 1.0, "skyline": true, "cover": false, "stone": Color(0.62, 0.62, 0.64),
+	},
+	# Ridgeline Lakes (update 88): a bright day in the lake country, a small village, then woods up to the ridge
+	"ridge": {
+		"sun": Vector2(55, 140), "sun_col": Color(1.0, 0.97, 0.9), "sun_e": 1.25, "night": false,
+		"sky_top": Color(0.18, 0.44, 0.86), "sky_hor": Color(0.78, 0.88, 0.97), "sky_bot": Color(0.4, 0.45, 0.4), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.62, "fog": Color(0.78, 0.86, 0.94), "fog_d": 0.0009, "exposure": 1.0,
+		"ground_a": Color(0.36, 0.52, 0.22), "ground_b": Color(0.27, 0.42, 0.17), "urban": 0.0,
+		"bld": [Color(0.95, 0.93, 0.86), Color(0.88, 0.82, 0.7), Color(0.78, 0.84, 0.86), Color(0.92, 0.86, 0.76)],
+		"bld_h": Vector2(6, 10), "style": Vector2(0.0, 0.2), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": true, "roof_col": Color(0.36, 0.3, 0.3),
+		"trees": ["CommonTree_1", "CommonTree_2", "BirchTree_1", "BirchTree_2", "Willow_1", "PineTree_2"], "tree_gap": 11.0, "tree_s": 2.8,
+		"band1": Color(0.1, 0.35, 0.2), "band2": Color(0.96, 0.96, 0.96), "rows": 1, "lamp": false, "neon": 0.0, "park": 0.6,
+		"setback": 5.0, "lot": Vector2(10, 18), "town": Vector2(-300, 620), "town_out": 1.0, "stone": Color(0.66, 0.64, 0.6),
+	},
 	# the drag strip (build 33): open desert at the edge of town, a city skyline far off
 	"dragway": {
 		"sun": Vector2(9, 250), "sun_col": Color(1.0, 0.7, 0.48), "sun_e": 1.1, "night": false, "dusk": true,
@@ -1252,6 +1276,8 @@ func _tunnels() -> void:
 		if theme.has("rock"):
 			_headland(a, cnt)
 			continue
+		if not theme.get("cover", true):   # a tunnel under the water: nothing on top
+			continue
 		# a hotel block sits on top of the tunnel, as in the real one
 		var col := Color(0.95, 0.92, 0.86, 0.5)
 		var xf := Transform3D(_sb(Basis(track.right[mid_i], Vector3.UP, -track.fwd[mid_i]), Vector3(60, 22, cnt * track.step * 0.8)), mp + Vector3(0, 8.0, 0))
@@ -1677,7 +1703,7 @@ func _route_mark(m: Dictionary) -> void:
 				var p: Vector3 = track.pts[i] + track.right[i] * side * (w + rng.randf_range(34, 70))
 				if not is_water(p):
 					continue
-				_yacht(Vector3(p.x, -0.7, p.z), track.fwd[i], rng.randf_range(16, 34))
+				_yacht(Vector3(p.x, -0.7, p.z), track.fwd[i], rng.randf_range(16, 34) * float(m.get("size", 1.0)))
 				made += 1
 		"bridge":
 			# stone piers under the road where it crosses the cove
@@ -1696,6 +1722,55 @@ func _route_mark(m: Dictionary) -> void:
 					var pb := Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i])
 					_queue("pier", box_mesh(), Transform3D(_sb(pb, Vector3((track.half[i] + 1.5) * 2.0, hgt, 3.0)), Vector3(p.x, low - 0.4, p.z)), Color(), false, stone)
 				k += 12
+		"pines":
+			# a pine wood on both sides of the switchbacks, with a few boulders
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var names := ["PineTree_1", "PineTree_2", "PineTree_3"]
+			for k in 260:
+				var i: int = track.idx(a + rng.randi() % maxi(cnt, 1))
+				var side := 1.0 if rng.randf() < 0.5 else -1.0
+				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				var p: Vector3 = track.pts[i] + track.right[i] * side * (w + rng.randf_range(5, 70))
+				if not _clear(p, 2.0) or is_water(p):
+					continue
+				p.y = ground_h(p)
+				if k % 9 == 0:
+					place("Rock_%d" % (1 + k % 3), p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.5, 3.0))
+				else:
+					place(names[k % 3], p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(2.4, 3.6))
+		"lodge":
+			# the lodge past the finish: timber walls, a dark pitched roof, a stone chimney and warm windows
+			var i: int = track.idx(int(m.s_i))
+			var side: float = float(m.side)
+			var r: Vector3 = track.right[i]
+			var f: Vector3 = track.fwd[i]
+			var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+			var c: Vector3 = track.pts[i] + r * side * (w + 22.0)
+			c.y = ground_h(c)
+			var lb := Basis(r, Vector3.UP, -f)
+			var wood := StandardMaterial3D.new()
+			wood.albedo_color = Color(0.5, 0.33, 0.2)
+			wood.roughness = 1.0
+			var roof := StandardMaterial3D.new()
+			roof.albedo_color = Color(0.22, 0.2, 0.2)
+			roof.roughness = 1.0
+			var stone := _stone_mat()
+			_queue("stone", box_mesh(), Transform3D(_sb(lb, Vector3(16.0, 1.6, 30.0)), c + Vector3(0, 0.3, 0)), Color(), true, stone)
+			_queue("lodge", box_mesh(), Transform3D(_sb(lb, Vector3(14.0, 7.0, 28.0)), c + Vector3(0, 4.6, 0)), Color(), true, wood)
+			var pm := PrismMesh.new()
+			pm.size = Vector3(1, 1, 1)
+			_queue("lodgeroof", pm, Transform3D(_sb(Basis(r, Vector3.UP, f), Vector3(17.0, 6.0, 31.0)), c + Vector3(0, 11.1, 0)), Color(), true, roof)
+			_queue("stone", box_mesh(), Transform3D(_sb(lb, Vector3(2.4, 15.0, 2.4)), c + f * 10.0 + Vector3(0, 8.0, 0)), Color(), true, stone)
+			var glow := _emissive(Color(1.0, 0.78, 0.45), 1.6)
+			for k in 5:
+				var wp: Vector3 = c + f * (-10.0 + k * 5.0) - r * side * 7.05 + Vector3(0, 4.8, 0)
+				_box(wp, Vector3(2.2, 2.0, 0.15), r * side, glow, false)
+			# a flag pole on the lawn at the line
+			var fp: Vector3 = track.pts[i] + r * side * (w + 6.0)
+			fp.y = ground_h(fp)
+			_queue("stone", box_mesh(), Transform3D(_sb(lb, Vector3(0.25, 10.0, 0.25)), fp + Vector3(0, 5.0, 0)), Color(), false, stone)
+			_box(fp + Vector3(0, 9.0, 0) + f * 1.2, Vector3(0.1, 1.4, 2.2), f, _emissive(Color(0.1, 0.4, 0.25), 0.2), false)
 		"olives":
 			var a: int = int(m.s0_i)
 			var cnt: int = track.idx(int(m.s1_i) - a)
@@ -1769,6 +1844,103 @@ func _route_mark(m: Dictionary) -> void:
 				_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(0.3, 4.5, 0.3)), lp), Color(), false, stone)
 				_box(lp + Vector3(0, 4.6, 0), Vector3(0.6, 0.5, 0.6), f, _emissive(Color(1.0, 0.85, 0.6), 3.0), false)
 				light_points.append(lp + Vector3(0, 4.6, 0))
+		"pylons":
+			# the skyway's cable stayed towers: an A frame each side of the road, cables fanning to the deck
+			var i: int = track.idx(int(m.s_i))
+			var p: Vector3 = track.pts[i]
+			var r: Vector3 = track.right[i]
+			var f: Vector3 = track.fwd[i]
+			var xb := Basis(r, Vector3.UP, -f)
+			var stone := _stone_mat()
+			var top := 58.0
+			for sd in [-1.0, 1.0]:
+				var w: float = (track.wall_r[i] if sd > 0 else track.wall_l[i]) + 2.0
+				var base: Vector3 = p + r * sd * w
+				var low := minf(ground_h(base), -1.0)
+				_queue("pylon", box_mesh(), Transform3D(_sb(xb, Vector3(2.4, top + p.y - low, 3.4)), Vector3(base.x, low, base.z)), Color(), true, stone)
+				for k in 6:
+					for dirn in [-1.0, 1.0]:
+						var a: Vector3 = base + Vector3(0, top - k * 3.0, 0) + Vector3(0, p.y - base.y, 0)
+						var b: Vector3 = p + r * sd * (w - 1.0) + f * dirn * (24.0 + k * 22.0) + Vector3(0, 1.2, 0)
+						var mid: Vector3 = (a + b) * 0.5
+						var dir: Vector3 = (a - b).normalized()
+						var xa: Vector3 = dir.cross(Vector3.UP).normalized()
+						var cb := Basis(xa, dir, xa.cross(dir).normalized())
+						_queue("cable", box_mesh(), Transform3D(_sb(cb, Vector3(0.18, (a - b).length(), 0.18)), b), Color(), false, mats.dark)
+			_queue("pylon", box_mesh(), Transform3D(_sb(xb, Vector3(track.wall_l[i] + track.wall_r[i] + 6.4, 2.4, 3.0)), p + r * (track.wall_r[i] - track.wall_l[i]) * 0.5 + Vector3(0, top - 6.0, 0)), Color(), true, stone)
+			if night or dusk:
+				for sd in [-1.0, 1.0]:
+					var w2: float = (track.wall_r[i] if sd > 0 else track.wall_l[i]) + 2.0
+					var lp: Vector3 = p + r * sd * w2 + Vector3(0, top + 0.6, 0)
+					_box(lp, Vector3(0.8, 0.8, 0.8), f, _emissive(Color(1.0, 0.2, 0.15), 4.0), false)
+		"containers":
+			# stacks of shipping containers in rows beside the yard lanes, one batch per colour
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var cols := [Color(0.72, 0.16, 0.12), Color(0.12, 0.32, 0.62), Color(0.85, 0.55, 0.12), Color(0.15, 0.5, 0.32), Color(0.62, 0.62, 0.6), Color(0.45, 0.22, 0.5)]
+			var k := 0
+			while k <= cnt:
+				var i: int = track.idx(a + k)
+				k += 7
+				for sd in [-1.0, 1.0]:
+					var w: float = (track.wall_r[i] if sd > 0 else track.wall_l[i]) + 3.0
+					for row in 2:
+						var pos: Vector3 = track.pts[i] + track.right[i] * sd * (w + 1.4 + row * 3.0)
+						if not _clear(pos, 1.6) or is_water(pos):
+							continue
+						var gy := ground_h(pos)
+						var hb := Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i])
+						var levels := 1 + rng.randi() % 4
+						for lv in levels:
+							var ci: int = rng.randi() % cols.size()
+							_queue("box%d" % ci, box_mesh(), Transform3D(_sb(hb, Vector3(2.5, 2.6, 12.0)), Vector3(pos.x, gy + lv * 2.62, pos.z)), Color(), lv == 0, _awning_mat(cols[ci]))
+		"cranes":
+			# gantry cranes straddling the road, with the boom out over the yard
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var crane := _awning_mat(Color(0.9, 0.62, 0.1))
+			for t in 3:
+				var i: int = track.idx(a + int(cnt * (0.2 + t * 0.3)))
+				var p: Vector3 = track.pts[i]
+				var r: Vector3 = track.right[i]
+				var f: Vector3 = track.fwd[i]
+				var xb := Basis(r, Vector3.UP, -f)
+				var span: float = track.wall_l[i] + track.wall_r[i] + 10.0
+				var mid: Vector3 = p + r * (track.wall_r[i] - track.wall_l[i]) * 0.5
+				for sd in [-1.0, 1.0]:
+					for fz in [-6.0, 6.0]:
+						var leg: Vector3 = mid + r * sd * span * 0.5 + f * fz
+						_queue("crane", box_mesh(), Transform3D(_sb(xb, Vector3(1.2, 30.0, 1.2)), Vector3(leg.x, ground_h(leg) - 0.3, leg.z)), Color(), true, crane)
+					_queue("crane", box_mesh(), Transform3D(_sb(xb, Vector3(1.0, 1.0, 13.0)), mid + r * sd * span * 0.5 + Vector3(0, 14.0, 0)), Color(), false, crane)
+				_queue("crane", box_mesh(), Transform3D(_sb(xb, Vector3(span + 46.0, 2.2, 2.6)), mid + r * 14.0 + Vector3(0, 30.0, 0)), Color(), true, crane)
+				_queue("crane", box_mesh(), Transform3D(_sb(xb, Vector3(5.0, 4.0, 5.0)), mid + r * 6.0 + Vector3(0, 26.0, 0)), Color(), false, crane)
+				if night or dusk:
+					var lp: Vector3 = mid + Vector3(0, 32.5, 0)
+					_box(lp, Vector3(0.7, 0.7, 0.7), f, _emissive(Color(1.0, 0.25, 0.15), 4.0), false)
+					light_points.append(mid + Vector3(0, 29.0, 0))
+		"ships":
+			# container ships moored along the quay: a dark hull, stacked boxes, a white bridge house
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var hull := _awning_mat(Color(0.12, 0.14, 0.18))
+			var house := _awning_mat(Color(0.92, 0.92, 0.9))
+			var k := 30
+			while k < cnt:
+				var i: int = track.idx(a + k)
+				k += 95
+				var sd: float = float(m.side)
+				var w: float = track.wall_r[i] if sd > 0 else track.wall_l[i]
+				var c: Vector3 = track.pts[i] + track.right[i] * sd * (w + 22.0)
+				if not is_water(c):
+					continue
+				var hb := Basis(track.right[i], Vector3.UP, -track.fwd[i])
+				var ln := rng.randf_range(120.0, 160.0)
+				_queue("hull", box_mesh(), Transform3D(_sb(hb, Vector3(26.0, 14.0, ln)), Vector3(c.x, -6.0, c.z)), Color(), true, hull)
+				_queue("house", box_mesh(), Transform3D(_sb(hb, Vector3(22.0, 14.0, 12.0)), Vector3(c.x, 8.0, c.z) - track.fwd[i] * (ln * 0.38)), Color(), true, house)
+				var cols := [Color(0.72, 0.16, 0.12), Color(0.12, 0.32, 0.62), Color(0.85, 0.55, 0.12), Color(0.15, 0.5, 0.32)]
+				for z in range(-4, 4):
+					var ci: int = rng.randi() % cols.size()
+					_queue("box%d" % ci, box_mesh(), Transform3D(_sb(hb, Vector3(20.0, rng.randf_range(2.6, 10.4), 12.0)), Vector3(c.x, 8.0, c.z) + track.fwd[i] * (z * 13.0 + 6.0)), Color(), false, _awning_mat(cols[ci]))
 		"ramparts":
 			# the old town wall beside the road: stone blocks with battlements on top
 			var a: int = int(m.s0_i)

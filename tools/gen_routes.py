@@ -75,6 +75,54 @@ ROUTES = {
         marks=[dict(type='billboards', s0=-200, s1=2400), dict(type='bridge', s0=2600, s1=3560),
                dict(type='mesas', s0=3700, s1=5800), dict(type='lookout', s=6160, side=1)],
     ),
+    # update 87: glass towers, a tunnel under the bay, the skyway bridge, the container port
+    'bay': dict(
+        name='Bay Tunnel Express', city='Marina Bay', inspired='a city to port run under the bay', theme='bay', width=12.0,
+        segs=[
+            ('S', 360), ('L', 40, 90), ('S', 110), ('R', 40, 90), ('S', 120), ('L', 50, 90), ('S', 100),   # Financial District, to 894
+            ('S', 200), ('R', 500, 25), ('S', 150), ('L', 500, 25), ('S', 130),                          # Bay Tunnel, to 1810
+            ('S', 150),                                                                                  # Tunnel Exit, checkpoint 1
+            ('L', 120, 60), ('S', 300), ('R', 700, 40), ('S', 400), ('L', 150, 50),                      # Skyway Bridge, to 3406
+            ('S', 200), ('R', 30, 90),                                                                   # Port Gate, checkpoint 2
+            ('S', 150), ('L', 25, 90), ('S', 120), ('R', 60, 35), ('L', 60, 35), ('S', 160), ('R', 25, 90),
+            ('S', 200), ('L', 40, 60), ('R', 40, 60), ('S', 140), ('R', 28, 90), ('S', 160),             # Container Yard, to 4863
+            ('L', 300, 25),                                                                              # Quay Finish: straight to 5600
+        ],
+        finish=5600.0,
+        cps=[1900.0, 3560.0],
+        elev=[(-300, 6), (0, 6), (900, 4), (1000, 1.0), (1100, -8), (1200, -15), (1350, -18), (1500, -15), (1600, -8),
+              (1720, 1.0), (1800, 3), (1960, 4), (2200, 10), (2500, 22), (3000, 22), (3300, 12), (3606, 3), (5900, 3)],
+        deck=[(2150, 3350, -6.0)],
+        water=[(1080, 1640, 0), (2150, 3350, 0), (4870, 5900, -1)],
+        tunnels=[(1000, 1720)],
+        marks=[dict(type='bridge', s0=2150, s1=3350), dict(type='pylons', s=2750),
+               dict(type='containers', s0=3620, s1=4870), dict(type='cranes', s0=3620, s1=4870),
+               dict(type='ships', s0=4870, s1=5800, side=-1)],
+    ),
+    # update 88: a lake village, the shore road, the mill bridge, the rollers and the pine switchbacks up to the ridge lodge
+    'ridge': dict(
+        name='Ridgeline Lakes', city='Lakeside', inspired='a lake village road up to a ridge lodge', theme='ridge', width=10.0,
+        segs=[
+            ('S', 380), ('R', 120, 45), ('S', 126),                                              # Village Green, to 600
+            ('L', 200, 40), ('S', 120), ('R', 180, 45), ('S', 150), ('L', 220, 35), ('S', 140),
+            ('R', 150, 50), ('S', 100), ('L', 250, 30), ('S', 13),                               # Lakeshore, to 1800
+            ('S', 50), ('R', 300, 8), ('S', 58),                                                 # Mill Bridge, checkpoint 1, to 1950
+            ('S', 300), ('L', 600, 10), ('S', 300), ('R', 600, 10), ('S', 240),                  # The Rollers, to 3000
+            ('L', 30, 150), ('S', 140), ('R', 28, 160), ('S', 140), ('L', 18, 180), ('S', 140),
+            ('R', 28, 160), ('S', 140), ('L', 30, 150), ('S', 120), ('R', 200, 30), ('S', 45),   # Pine Switchbacks, to 4200
+            ('S', 250), ('R', 400, 20), ('S', 200), ('L', 300, 25),                              # Ridge Run
+        ],                                                                                       # Lodge Finish: straight to 5000
+        finish=5000.0,
+        cps=[1880.0, 4200.0],
+        elev=[(-300, 2), (0, 2), (600, 3), (1780, 4), (1840, 7), (1930, 7), (1990, 8),
+              (2060, 9), (2160, 13), (2270, 10), (2380, 15), (2490, 12), (2600, 18), (2720, 15), (2840, 21), (2940, 19),
+              (3000, 20), (4200, 52), (4700, 58), (5000, 60), (5300, 60)],
+        deck=[(1830, 1945, -3.0)],
+        water=[(600, 1790, -1), (1835, 1940, 0)],
+        tunnels=[],
+        marks=[dict(type='bridge', s0=1830, s1=1945), dict(type='yachts', s0=650, s1=1750, side=-1, size=0.4),
+               dict(type='pines', s0=2950, s1=4300), dict(type='lodge', s=5130, side=1)],
+    ),
     # update 84: downhill from the hilltop citadel through the walled old town to the sea wall
     'citadel': dict(
         name='Citadel Descent', city='Castel Alto', inspired='a fortress town road down to the harbour', theme='citadel', width=11.0,
@@ -160,6 +208,7 @@ def build(rid, R, reverse=False):
     water = R['water']
     tunnels = R['tunnels']
     deck = list(R.get('deck', []))     # (from, to, ground height): a raised road, the ground stays low under it
+    bed = list(R.get('bed', []))       # (from, to, ground height): ground set to this over a sunken road (a tunnel under the bay)
     cps = list(R['cps'])
     marks = [dict(m) for m in R['marks']]
     if reverse:
@@ -170,6 +219,7 @@ def build(rid, R, reverse=False):
         water = [(rs(b), rs(a), -side) for a, b, side in water]
         tunnels = [(rs(b), rs(a)) for a, b in tunnels]
         deck = [(rs(b), rs(a), g) for a, b, g in deck]
+        bed = [(rs(b), rs(a), g) for a, b, g in bed]
         cps = sorted(rs(c) for c in cps)
         for m in marks:
             if 's' in m:
@@ -287,6 +337,9 @@ def build(rid, R, reverse=False):
     for a0, b0, gh in deck:
         dm = (sr[L] >= a0) & (sr[L] <= b0)
         Yg[dm] = np.minimum(Yg[dm], gh)
+    for a0, b0, gh in bed:
+        dm = (sr[L] >= a0) & (sr[L] <= b0)
+        Yg[dm] = gh
     hnear = Yg[nidx]
     K = min(240, len(P2))
     dk, ik = gt.query(Q, k=K, distance_upper_bound=260.0)
@@ -305,7 +358,7 @@ def build(rid, R, reverse=False):
         rel = np.stack([Q[:, 0] - P2[nidx, 0], -(Q[:, 1] - P2[nidx, 2])], 1)
         lat = (rel * rgt).sum(1)
         for a0, b0, side in water:
-            wat |= (sn >= a0) & (sn <= b0) & (lat * side > 0) & (dist_g > 26)
+            wat |= (sn >= a0) & (sn <= b0) & ((side == 0) | (lat * side > 0)) & (dist_g > 26)
         # keep water out of pockets on the land side of other road
         wat = gaussian_filter(wat.reshape(GH, GW).astype(float), 4.0).ravel() > 0.5
     depth = np.clip((dist_g - 26) / 18, 0, 1) * 4.2
