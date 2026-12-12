@@ -220,7 +220,7 @@ func default_save() -> Dictionary:
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps": 60, "sfx": 0.9, "engine": 0.9, "music": 0.6,
 			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
-			"show_fps": false, "touch_layout": {}, "songs_off": [],
+			"show_fps": false, "touch_layout": {}, "songs_off": [], "radio": true,
 		},
 	}
 

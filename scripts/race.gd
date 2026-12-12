@@ -50,6 +50,7 @@ var lights_n := 0
 var hold := 0.0
 var finish_order: Array = []
 var player_finished := false
+var radio                  # Dee on the radio (update 62)
 var finish_t := 0.0
 var contacts := 0
 var tt_targets := []
@@ -397,6 +398,10 @@ func _build() -> void:
 		trails = StyleFx.Trails.new()
 		add_child(trails)
 	hud.setup(self, player)
+	if not cfg.mode in ["tt", "practice", "test", "drift", "drag"] and cfg.get("field", []).size() > 0:
+		radio = preload("res://scripts/radio.gd").new()
+		add_child(radio)
+		radio.setup(self)
 	if game.music:
 		game.music.now_playing.connect(hud.music_toast)
 		game.music.play("race")
@@ -1134,6 +1139,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _go() -> void:
 	phase = "racing"
+	if radio:
+		radio.event("green")
 	builder.set_start_lights(0)
 	hud.set_lights(5, true)
 	get_tree().create_timer(1.2).timeout.connect(func(): hud.set_lights(0))
@@ -1223,6 +1230,8 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 			if is_best:
 				get_node("/root/Sfx").ui("racing", "best_time", -6.0)
 		else:
+			if radio and st.lap < laps:
+				radio.event("lap", {"final": st.lap + 1 == laps, "done": st.lap, "laps": laps, "best": is_best})
 			if st.lap + 1 == laps:
 				hud.show_message("Final lap", GameS.fmt_time(lt), 2.2)
 				get_node("/root/Sfx").ui("racing", "final_lap", -6.0)
@@ -1334,6 +1343,8 @@ func _on_player_impact(_c, strength: float, _pos: Vector3, _other) -> void:
 		if cfg.mode == "clean" and contacts == 1:
 			hud.show_message("Contact", "Clean race bonus lost", 2.0, UI.BAD)
 	cam.shake(clampf(strength * 0.8, 0.05, 0.6))
+	if radio:
+		radio.event("hit", strength)
 	if game.setting("haptics"):
 		Input.vibrate_handheld(int(30 + strength * 120))
 
@@ -1682,6 +1693,8 @@ func _player_finish() -> void:
 	finish_t = 3.0
 	var st: Dictionary = state[player]
 	get_node("/root/Sfx").ui("racing", "race_finish", -4.0)
+	if radio:
+		radio.event("finish", int(st.get("pos", 0)))
 	if drag_mode:
 		var et_p: float = float(drag_mode.et.get(player, 0.0))
 		if drag_mode.won:

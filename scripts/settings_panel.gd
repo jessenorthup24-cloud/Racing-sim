@@ -72,6 +72,7 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(choice_row("Units", ["MPH", "KM/H"], 0 if game.setting("units") == "mph" else 1, func(i): game.set_setting("units", "mph" if i == 0 else "kmh")))
 	v.add_child(slider_row("Engine volume", 0.0, 1.0, game.setting("engine"), func(x): game.set_setting("engine", x)))
 	v.add_child(slider_row("Music volume", 0.0, 1.0, game.setting("music"), func(x): game.set_setting("music", x)))
+	v.add_child(toggle_row(game, "Dee on the radio", "radio", "Short calls from Dee during a race: gaps, places, the last lap" + (", from the next race" if in_race else "")))
 	if not in_race:
 		v.add_child(songs_row(game))
 	v.add_child(toggle_row(game, "Vibration", "haptics", ""))
