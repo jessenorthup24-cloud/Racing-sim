@@ -422,14 +422,16 @@ static func rarity_tag(r: int, size := 13) -> Control:
 
 
 const USE_TAGS := {
-	"circuit": {"name": "Circuit", "color": Color("6fb7ff"), "desc": "grip and braking for bends; slower down a drag strip than most cars of its PI"},
-	"drag": {"name": "Drag", "color": Color("ffb14a"), "desc": "quick off the line and strong at the top end; beats most cars of its PI down a drag strip"},
-	"allround": {"name": "All-round", "color": Color("b9c0cc"), "desc": "about as quick down a drag strip as other cars of its PI"},
+	"speed": {"name": "Top speed", "color": Color("ff6b5a"), "desc": "top speed is its best stat for its class, so it shines on long straights and in the half mile"},
+	"accel": {"name": "Acceleration", "color": Color("ffb14a"), "desc": "pulling power once rolling is its best stat for its class, so it shines in drag races and out of slow bends"},
+	"traction": {"name": "Traction", "color": Color("6fe08a"), "desc": "getting the power down off the line is its best stat for its class, so it launches and exits bends well"},
+	"handling": {"name": "Handling", "color": Color("6fb7ff"), "desc": "grip in bends is its best stat for its class, so it shines on circuits and twisty routes"},
+	"balanced": {"name": "Balanced", "color": Color("b9c0cc"), "desc": "no stat stands out for its class, so it is about even in a straight line and in bends"},
 }
 
-## What a car is best at (update 97), as an outlined pill beside its rarity.
+## A car's strongest stat for its class (update 99), as an outlined pill beside its rarity.
 static func use_tag(kind: String, size := 13) -> Control:
-	var t: Dictionary = USE_TAGS.get(kind, USE_TAGS.allround)
+	var t: Dictionary = USE_TAGS.get(kind, USE_TAGS.handling)
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", sb(Color(t.color, 0.12), t.color, 6, 1, Vector4(8, 0, 8, 0)))
 	p.add_child(label(str(t.name).to_upper(), size, t.color, display(700), HORIZONTAL_ALIGNMENT_CENTER))

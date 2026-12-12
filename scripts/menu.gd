@@ -40,7 +40,7 @@ var series_sel := ""       # the series open on the Series page ("" lists them a
 var dealer_body := "all"   # dealer filter by body type ("all" or a GameS.BODIES id)
 var dealer_sort := 0       # 0 price low-high, 1 price high-low, 2 PI, 3 name, 4 rarest
 var dealer_rarity := -1    # dealer filter by rarity (update 70): -1 all, 0 Common to 4 Legendary
-var dealer_use := OS.get_environment("APEX_DEALER_USE")       # dealer filter by what a car is best at (update 97): "" all, "circuit", "drag", "allround"
+var dealer_use := OS.get_environment("APEX_DEALER_USE")       # dealer filter by strongest stat (update 99): "" all, "speed", "accel", "traction", "handling", "balanced"
 var _dealer_from := "home" # the page the dealer was opened from (its Back button)
 var left_shade: TextureRect
 var _full := false         # the dealer's full-screen layout is up
@@ -2144,7 +2144,7 @@ func _drag_modal(e: Dictionary) -> void:
 			show_car(oid)
 			_close_modal()
 			_drag_modal(e)))
-	var tip := UI.label("On the strip, power and weight count for more than grip. Cars tagged Drag do best here, and engine, weight and gearbox upgrades help most.", 14, UI.MUTED)
+	var tip := UI.label("On the strip, power and weight count for more than grip. Cars whose strongest stat is Acceleration or Traction do best here, and engine, weight and gearbox upgrades help most.", 14, UI.MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(tip)
 	var bh := UI.hbox(10)
@@ -3520,7 +3520,7 @@ func _info(v: VBoxContainer, id: String) -> void:
 	var lines := [
 		["Type", _type_name(b.type)],
 		["Rarity", "%s, among the %s class" % [str(UI.rarity(game.rarity(id)).name), str(b.get("cls", game.cls(id).id))]],
-		["Best at", "%s: %s" % [str(UI.USE_TAGS[game.car_tag(id)].name), str(UI.USE_TAGS[game.car_tag(id)].desc)]],
+		["Strongest", "%s: %s" % [str(UI.USE_TAGS[game.car_tag(id)].name), str(UI.USE_TAGS[game.car_tag(id)].desc)]],
 		["Power", "%d hp  (%d kW)" % [int(sp.power_kw * 1.341), int(sp.power_kw)]],
 		["Weight", "%d kg, %d%% on the front" % [int(sp.mass), int(sp.weight_front * 100)]],
 		["Drive", "%s, %s diff" % [b.drive, "limited-slip" if sp.diff == "lsd" else "open"]],
@@ -3668,9 +3668,9 @@ func _page_dealer() -> void:
 		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 			rb.add_theme_color_override(fc, UI.rarity(dealer_rarity).color.lightened(0.35))
 	r3.add_child(rb)
-	# what it is best at (update 97): cycles All, Circuit, Drag, All-round
-	var uses := ["", "circuit", "drag", "allround"]
-	var ub := UI.button("Best at: " + ("All" if dealer_use == "" else str(UI.USE_TAGS[dealer_use].name)), func():
+	# strongest stat (update 99): cycles All, Top speed, Acceleration, Traction, Handling, Balanced
+	var uses := ["", "speed", "accel", "traction", "handling", "balanced"]
+	var ub := UI.button("Strongest: " + ("All" if dealer_use == "" else str(UI.USE_TAGS[dealer_use].name)), func():
 		dealer_use = uses[(uses.find(dealer_use) + 1) % uses.size()]
 		dealer_sel = ""
 		_go("dealer"), false, 200, 44)
@@ -3694,7 +3694,7 @@ func _page_dealer() -> void:
 		if dealer_rarity >= 0:
 			what = "No %s cars%s" % [str(UI.rarity(dealer_rarity).name), " of that type" if dealer_body != "all" else ""]
 		if dealer_use != "":
-			what += " best at %s" % str(UI.USE_TAGS[dealer_use].name).to_lower()
+			what += " strongest in %s" % str(UI.USE_TAGS[dealer_use].name).to_lower()
 		none.add_child(UI.label(what + (" in class %s." % dealer_cls if dealer_cls != "All" else "."), 17, UI.MUTED))
 		bot.add_child(none)
 		show_car(game.current())

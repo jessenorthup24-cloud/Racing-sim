@@ -943,12 +943,12 @@ func cls(id: String) -> Dictionary:
 
 var _car_tags := {}
 
-## "circuit", "drag" or "allround": what the car is best at, from data/car_tags.json
-## (tools/gen_car_tags.gd, update 97).
+## "speed", "accel", "traction", "handling" or "balanced": the car's strongest stat for its class, from
+## data/car_tags.json (tools/gen_car_tags.gd, update 99).
 func car_tag(id: String) -> String:
 	if _car_tags.is_empty() and FileAccess.file_exists("res://data/car_tags.json"):
 		_car_tags = JSON.parse_string(FileAccess.get_file_as_string("res://data/car_tags.json"))
-	return str(_car_tags.get(id, "allround"))
+	return str(_car_tags.get(id, "handling"))
 
 
 func price(id: String) -> int:
