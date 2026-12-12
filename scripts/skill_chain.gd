@@ -1,0 +1,230 @@
+extends Control
+## Skill points in races (update 74, Jesse): drifting, overtaking and riding the racing line score
+## points into a chain. While a chain runs, a thin line leads from the car to a small box that
+## counts up and fills toward the next multiplier step. A chain is banked after BANK_GAP seconds
+## with nothing scored (the box flashes green and fades) and lost on a real hit or a long trip off
+## the road (red, then gone). Banked points add up to the race's style score on the results.
+##
+## Cheap: one Control that draws a line, two rectangles and two strings, and only while a chain
+## runs or fades.
+
+const UI = preload("res://scripts/ui.gd")
+const GameS = preload("res://scripts/game.gd")
+
+const BANK_GAP := 2.5          # seconds with nothing scored that bank the chain
+const DRIFT_MIN := 12.0        # degrees of slide that count as a drift
+const DRIFT_FULL := 35.0
+const DRIFT_KMH := 40.0
+const DRIFT_RATE := 220.0      # points a second at full angle and 100 km/h
+const LINE_NEAR := 1.1         # metres from the racing line that count as on it
+const LINE_KMH := 50.0
+const LINE_RATE := 45.0        # points a second at 100 km/h
+const OVERTAKE := 300
+const STEP := 1000.0           # raw points for each +0.5 on the multiplier
+const MAX_MULT := 4.0
+const HIT := 0.3               # an impact this strong loses the chain
+
+var race
+var car
+var total := 0                 # banked this race
+var best_chain := 0
+var chain := 0.0               # raw points in the chain
+var bonus_steps := 0           # extra multiplier steps from overtakes and new skills
+var idle := 0.0
+var label := ""                # the skill scoring right now
+var _last_kind := ""
+var _state := 0                # 0 hidden, 1 running, 2 banked, 3 lost
+var _fade := 0.0
+var _shown := 0.0              # the number on the box, counting up to the chain
+var _anchor := Vector2.ZERO
+var _box := Vector2.ZERO
+var _seen := false
+var _pop := 0.0
+var _off_t := 0.0
+var _font: Font
+var _font_b: Font
+
+
+func setup(r, c) -> void:
+	race = r
+	car = c
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_font = UI.body(600)
+	_font_b = UI.display(700)
+	car.impact.connect(_on_impact)
+
+
+func mult() -> float:
+	return minf(MAX_MULT, 1.0 + 0.5 * (floorf(chain / STEP) + bonus_steps))
+
+
+func pending() -> int:
+	return int(chain * mult())
+
+
+## How full the box is: progress toward the next multiplier step.
+func fill() -> float:
+	if mult() >= MAX_MULT:
+		return 1.0
+	return fmod(chain, STEP) / STEP
+
+
+func overtake() -> void:
+	_score("OVERTAKE", OVERTAKE)
+	bonus_steps += 1
+	_pop = 1.0
+
+
+func _score(kind: String, pts: float) -> void:
+	if _state != 1:
+		_state = 1
+		chain = 0.0
+		bonus_steps = 0
+		_shown = 0.0
+		_last_kind = ""
+		_fade = 0.0
+		_seen = false
+	if kind != _last_kind and _last_kind != "" and kind != "OVERTAKE":
+		bonus_steps += 1   # mixing skills builds the multiplier
+	if kind != "OVERTAKE":
+		_last_kind = kind
+	label = kind
+	chain += pts
+	idle = 0.0
+
+
+func step(dt: float) -> void:
+	var kmh: float = car.linear_velocity.length() * 3.6
+	var scored := false
+	# drift: the slide angle against the nose, on the road
+	var vl: Vector3 = car.global_transform.basis.inverse() * car.linear_velocity
+	vl.y = 0.0
+	var ang := absf(rad_to_deg(atan2(vl.x, -vl.z))) if vl.length() > 3.0 else 0.0
+	if car.grounded >= 3 and ang > DRIFT_MIN and ang < 80.0 and kmh > DRIFT_KMH and car.off_road < 0.5:
+		var af := clampf((ang - DRIFT_MIN) / (DRIFT_FULL - DRIFT_MIN), 0.0, 1.0)
+		_score("DRIFT", DRIFT_RATE * af * (kmh / 100.0) * dt)
+		scored = true
+	elif kmh > LINE_KMH and car.off_road < 0.1 and race.track:
+		# riding the racing line: close to the line's lateral offset at this point of the lap
+		var st: Dictionary = race.state.get(car, {})
+		var i: int = int(st.get("idx", 0))
+		var tr = race.track
+		if i >= 0 and i < tr.line.size():
+			var lat: float = (car.global_position - tr.pts[i]).dot(tr.right[i])
+			if absf(lat - tr.line[i]) < LINE_NEAR:
+				_score("RACE LINE", LINE_RATE * (kmh / 100.0) * dt)
+				scored = true
+	# a long trip off the road ends the chain
+	if car.off_road > 0.5:
+		_off_t += dt
+		if _off_t > 1.2 and _state == 1:
+			lose()
+	else:
+		_off_t = 0.0
+	if _state == 1 and not scored:
+		idle += dt
+		if idle > BANK_GAP:
+			_bank()
+	_shown = lerpf(_shown, float(pending()), 1.0 - exp(-dt * 9.0))
+	if _state >= 2:
+		_fade += dt
+		if _fade > 1.1:
+			_state = 0
+	_pop = maxf(0.0, _pop - dt * 3.0)
+	if _state != 0 or _seen:
+		queue_redraw()
+
+
+func _bank() -> void:
+	var p := pending()
+	if p < 20:
+		_state = 0
+		queue_redraw()
+		return
+	total += p
+	best_chain = maxi(best_chain, p)
+	_shown = float(p)
+	label = "BANKED"
+	_state = 2
+	_fade = 0.0
+	_pop = 1.0
+	var sfx := get_node_or_null("/root/Sfx")
+	if sfx:
+		sfx.ui("racing", "checkpoint", -14.0, 1.2)
+
+
+func lose() -> void:
+	if _state != 1:
+		return
+	label = "LOST"
+	_state = 3
+	_fade = 0.0
+
+
+## The race is over: bank whatever is running.
+func finish() -> void:
+	if _state == 1:
+		_bank()
+
+
+func _on_impact(_c, strength: float, _pos: Vector3, _other) -> void:
+	if strength > HIT:
+		lose()
+
+
+func _draw() -> void:
+	_seen = _state != 0
+	if _state == 0:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	# the line starts at the car's right rear quarter
+	var b: Basis = car.global_transform.basis
+	var p3: Vector3 = car.global_position + b.x * 1.0 + b.z * 1.2 + Vector3.UP * 0.5
+	if cam.is_position_behind(p3):
+		return
+	var vs := get_viewport_rect().size
+	var k := vs.y / 720.0
+	var a := cam.unproject_position(p3)
+	_anchor = a if _anchor == Vector2.ZERO else _anchor.lerp(a, 0.35)
+	var bw := 164.0 * k
+	var bh := 42.0 * k
+	var want := _anchor + Vector2(150.0 * k, -80.0 * k)
+	want.x = clampf(want.x, 12.0 * k, vs.x - bw * 0.5 - 12.0 * k)
+	want.y = clampf(want.y, 120.0 * k, vs.y - 200.0 * k)
+	_box = want if _box == Vector2.ZERO else _box.lerp(want, 0.25)
+	var alpha := 1.0 if _state == 1 else clampf(1.0 - (_fade - 0.5) / 0.6, 0.0, 1.0)
+	var col := Color(1, 1, 1, 0.92 * alpha)
+	var acc := UI.GOLD
+	if _state == 2:
+		col = Color(UI.GOOD, alpha)
+		acc = UI.GOOD
+	elif _state == 3:
+		col = Color(UI.BAD, alpha)
+		acc = UI.BAD
+	var lw := maxf(1.0, 1.6 * k)
+	# the leader: out from the car, then up to the middle of the box's bottom edge
+	var elbow := Vector2(_box.x, _anchor.y)
+	draw_circle(_anchor, 2.6 * k, col)
+	draw_line(_anchor, elbow, col, lw, true)
+	draw_line(elbow, _box, col, lw, true)
+	var s := 1.0 + _pop * 0.12
+	var r := Rect2(_box - Vector2(bw * 0.5 * s, bh * s), Vector2(bw * s, bh * s))
+	draw_rect(r, Color(0.04, 0.05, 0.07, 0.62 * alpha), true)
+	# the box fills toward the next multiplier step
+	var f := fill() if _state == 1 else 1.0
+	draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), Color(acc, 0.24 * alpha), true)
+	draw_rect(r, col, false, lw)
+	var txt := "+" + GameS.fmt_money(int(round(_shown)))
+	var fs := int(24.0 * k * s)
+	var tw := _font_b.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string(_font_b, Vector2(r.get_center().x - tw * 0.5, r.position.y + r.size.y * 0.5 + fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(acc.lightened(0.15), alpha))
+	# what is scoring, and the multiplier, above the box
+	var cap := label
+	if _state == 1 and mult() > 1.0:
+		cap += "   x" + (str(mult()) if fmod(mult(), 1.0) > 0.01 else str(int(mult())))
+	var cs := int(14.0 * k)
+	draw_string(_font, Vector2(r.position.x + 3.0 * k, r.position.y - 4.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(0, 0, 0, 0.55 * alpha))
+	draw_string(_font, Vector2(r.position.x + 2.0 * k, r.position.y - 5.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(1, 1, 1, 0.85 * alpha))

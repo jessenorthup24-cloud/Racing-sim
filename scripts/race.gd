@@ -93,6 +93,7 @@ var _phase_before := "racing"
 var _pad_look := false
 var tyres_on := false
 var drift_mode = null   # drift events: the scoring, clock and readout
+var skill = null        # style points chain in races: drift, overtakes, racing line (update 74)
 var drag_mode = null    # drag runs: the strip, the shifts and the timing (build 33)
 var replay     # tyre wear and pit stops (endurance events, 5+ lap races)
 var _spin_test := float(OS.get_environment("APEX_SPIN_AT")) if OS.get_environment("APEX_SPIN_AT") != "" else -1.0
@@ -472,6 +473,11 @@ func _build() -> void:
 		cam.side_fwd = drag_mode.dir
 		cam.mode = 0
 		cam.snap()
+	if not cfg.mode in ["drift", "drag"]:
+		skill = preload("res://scripts/skill_chain.gd").new()
+		skill.name = "Skill"
+		hud.root.add_child(skill)
+		skill.setup(self, player)
 	replay = preload("res://scripts/replay.gd").new()
 	replay.name = "Replay"
 	add_child(replay)
@@ -891,6 +897,8 @@ func _physics_process(delta: float) -> void:
 				_player_finish()
 		elif ghost and not state[player].finished:
 			ghost.record(race_time - state[player].lap_start, player.global_transform)
+		if skill and phase == "racing" and not player_finished:
+			skill.step(delta)
 	# player input
 	if drag_mode:
 		if phase == "lights":
@@ -1046,6 +1054,8 @@ func rewind_now() -> void:
 	_phase_before = phase
 	phase = "rewind"
 	_stuck_t = 0.0
+	if skill:
+		skill.lose()   # a rewind drops the running chain
 	rewind.start()
 
 
@@ -1313,6 +1323,8 @@ func _positions() -> void:
 		if order[i] == player and old != i + 1 and phase == "racing" and race_time > 3.0:
 			get_node("/root/Sfx").ui("racing", "position_up" if i + 1 < old else "position_down", -12.0)
 			hud.position_changed(i + 1 < old)
+			if skill and i + 1 < old:
+				skill.overtake()
 	# wrong way and stuck checks for the player
 	var ps: Dictionary = state[player]
 	var f: Vector3 = track.fwd[ps.idx]
@@ -1339,6 +1351,8 @@ func _reset_player() -> void:
 		return
 	var i: int = track.idx(state[player].idx - 3)
 	player.reset_to(track.pose(i, track.line[i]))
+	if skill:
+		skill.lose()
 	_stuck_t = 0.0
 	if drift_mode:
 		drift_mode.lose("Reset")
@@ -1743,6 +1757,8 @@ func _player_finish() -> void:
 	player_finished = true
 	phase = "finished"
 	finish_t = 3.0
+	if skill:
+		skill.finish()
 	var st: Dictionary = state[player]
 	get_node("/root/Sfx").ui("racing", "race_finish", -4.0)
 	if radio:
@@ -1875,6 +1891,9 @@ func _show_results() -> void:
 			get_viewport().get_texture().get_image().save_png("/tmp/title.png")
 			card.queue_free()
 		await card.tree_exited
+	if skill:
+		out["style"] = skill.total
+		out["style_best"] = skill.best_chain
 	results_ui = _results_panel(rows, out)
 	hud.visible = false   # the driving controls and gauges have no use behind the results
 	overlay.add_child(results_ui)
@@ -2276,6 +2295,17 @@ func _winnings_box(out: Dictionary) -> Control:
 	cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ch.add_child(cl)
 	v.add_child(ch)
+	if out.has("style"):
+		# style points from the skill chain: for show, not money (update 74)
+		var sh := UI.hbox(10)
+		var sn := UI.label("Style points", 15, UI.MUTED, UI.body(600))
+		sn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sh.add_child(sn)
+		var best := int(out.get("style_best", 0))
+		var sv := UI.label(GameS.fmt_money(int(out.style)) + (("   best chain " + GameS.fmt_money(best)) if best > 0 else ""), 16, UI.GOLD, UI.body(600))
+		sv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		sh.add_child(sv)
+		v.add_child(sh)
 	var money := func(x: float) -> String:
 		return ("-$" if x < -0.5 else "$") + GameS.fmt_money(absi(int(round(x))))
 	var sfx := get_node("/root/Sfx")
