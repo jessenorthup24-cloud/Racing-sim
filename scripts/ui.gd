@@ -422,9 +422,9 @@ static func rarity_tag(r: int, size := 13) -> Control:
 
 
 const USE_TAGS := {
-	"circuit": {"name": "Circuit", "color": Color("6fb7ff"), "desc": "grip and braking for bends; quicker round a lap than in a straight line"},
-	"drag": {"name": "Drag", "color": Color("ffb14a"), "desc": "quick off the line and strong at the top end; quicker in a straight line than round a lap"},
-	"allround": {"name": "All-round", "color": Color("b9c0cc"), "desc": "as good in a straight line as round a lap"},
+	"circuit": {"name": "Circuit", "color": Color("6fb7ff"), "desc": "grip and braking for bends; slower down a drag strip than most cars of its PI"},
+	"drag": {"name": "Drag", "color": Color("ffb14a"), "desc": "quick off the line and strong at the top end; beats most cars of its PI down a drag strip"},
+	"allround": {"name": "All-round", "color": Color("b9c0cc"), "desc": "about as quick down a drag strip as other cars of its PI"},
 }
 
 ## What a car is best at (update 97), as an outlined pill beside its rarity.

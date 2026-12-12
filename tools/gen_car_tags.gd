@@ -1,11 +1,13 @@
 extends SceneTree
-## Tags each car with what it is best at (update 97): Drag, Circuit or All-round. Within its own
-## class, a car whose quarter mile ranks well above its PI rank is a Drag car (power and weight),
-## one whose PI ranks well above its quarter mile is a Circuit car (grip, brakes, aero), and the
-## rest are All-round. Writes data/car_tags.json.
+## Tags each car with what it is best at: Drag, Circuit or All-round. PI rates lap pace, so within
+## each class a straight line is fitted through quarter mile time against PI. A car that runs the
+## quarter mile GAP seconds or more quicker than that line (a typical car of the same PI) is a Drag
+## car; GAP or more slower and its pace comes from grip, brakes and aero, so it's a Circuit car; the
+## rest are All-round. (Update 98: a fit in seconds, not ranks, so the quickest cars at the top of a
+## class are tagged too.) Writes data/car_tags.json.
 ##   godot --headless --path . -s res://tools/gen_car_tags.gd
 const Perf = preload("res://scripts/perf.gd")
-const GAP := 0.2
+const GAP := 0.3
 
 
 func _init() -> void:
@@ -19,13 +21,19 @@ func _init() -> void:
 	var count := {}
 	for k in by_cls:
 		var list: Array = by_cls[k]
-		var n := maxi(list.size() - 1, 1)
-		var by_pi := list.duplicate()
-		by_pi.sort_custom(func(a, b): return float(a.pi) > float(b.pi))
-		var by_et := list.duplicate()
-		by_et.sort_custom(func(a, b): return float(a._et) < float(b._et))
+		var mx := 0.0
+		var my := 0.0
 		for c in list:
-			var d := float(by_et.find(c)) / n - float(by_pi.find(c)) / n
+			mx += float(c.pi) / list.size()
+			my += float(c._et) / list.size()
+		var sxy := 0.0
+		var sxx := 0.0
+		for c in list:
+			sxy += (float(c.pi) - mx) * (float(c._et) - my)
+			sxx += pow(float(c.pi) - mx, 2)
+		var slope := sxy / maxf(sxx, 1e-6)
+		for c in list:
+			var d := float(c._et) - (my + slope * (float(c.pi) - mx))
 			var tag := "drag" if d <= -GAP else ("circuit" if d >= GAP else "allround")
 			out[c.id] = tag
 			count[tag] = int(count.get(tag, 0)) + 1
