@@ -1797,7 +1797,7 @@ func _classification() -> Array:
 			var done := maxf(st.progress, 1.0)
 			var pace := done / maxf(race_time, 1.0)
 			t = race_time + maxf(total - done, 0.0) / maxf(pace, 5.0)
-		rows.append({"name": st.name, "car": c.display_name, "time": t, "best": st.best, "player": c == player, "done": st.finished, "progress": float(st.progress)})
+		rows.append({"name": st.name, "car": c.display_name, "car_id": str(c.car_id), "time": t, "best": st.best, "player": c == player, "done": st.finished, "progress": float(st.progress)})
 	# cars still running keep their order on the road: a projection from average pace could put a
 	# car that is behind on track ahead of the one in front of it (polish pass 2, build 28)
 	var running := rows.filter(func(r): return not r.done)
@@ -1876,6 +1876,7 @@ func _show_results() -> void:
 			card.queue_free()
 		await card.tree_exited
 	results_ui = _results_panel(rows, out)
+	hud.visible = false   # the driving controls and gauges have no use behind the results
 	overlay.add_child(results_ui)
 	_pad_focus_in.call_deferred(results_ui)
 	if out.get("level_up", false) or out.has("tier_done") or "New class record" in out.get("notes", []):
@@ -2023,11 +2024,13 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		nl.custom_minimum_size = Vector2(150, 0)
 		nl.clip_text = true
 		h.add_child(nl)
-		var cl := UI.label(r.car, 15, UI.MUTED)
+		# the car's name in its rarity's colour (update 72)
+		var rc: Color = UI.rarity(game.rarity(str(r.get("car_id", "")))).color if game.by_id.has(str(r.get("car_id", ""))) else UI.MUTED
+		var cl := UI.label(r.car, 15, rc.lerp(UI.MUTED, 0.35))
 		cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cl.clip_text = true
 		h.add_child(cl)
-		h.add_child(UI.label("Best " + GameS.fmt_time(r.best), 14, UI.MUTED))
+		h.add_child(UI.label(("Best " + GameS.fmt_time(r.best)) if r.best > 0.0 else "No full lap", 14, UI.MUTED))
 		var tl := UI.label(GameS.fmt_time(r.time) if r.pos == 1 else "+%.3f" % (r.time - leader), 17, UI.TEXT, UI.display(600))
 		tl.custom_minimum_size = Vector2(110, 0)
 		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -2607,7 +2610,9 @@ func _pause() -> void:
 	if game.music:
 		game.music.duck(true)
 	paused_ui = ColorRect.new()
-	(paused_ui as ColorRect).color = Color(0.02, 0.025, 0.035, 0.75)
+	(paused_ui as ColorRect).color = Color(0.02, 0.025, 0.035, 0.6)
+	# the race HUD steps aside while paused, so the menu stands on its own (polish pass, update 72)
+	hud.visible = false
 	paused_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	paused_ui.theme = UI.theme()
 	paused_ui.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -2619,12 +2624,23 @@ func _pause() -> void:
 func _pause_menu() -> void:
 	for c in paused_ui.get_children():
 		c.queue_free()
-	var v := UI.vbox(12)
-	v.set_anchors_preset(Control.PRESET_CENTER)
-	v.position = Vector2(-340 if cfg.mode == "test" else -160, -200)
+	# a panel in the middle, with where you stand in the race under the heading (update 72)
+	var pp := UI.panel(Vector4(26, 20, 26, 22), UI.PANEL, 20)
+	pp.set_anchors_preset(Control.PRESET_CENTER)
+	pp.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	pp.grow_vertical = Control.GROW_DIRECTION_BOTH
+	if cfg.mode == "test":
+		pp.position.x -= 180
+	paused_ui.add_child(pp)
+	var v := UI.vbox(10)
 	v.custom_minimum_size = Vector2(320, 0)
-	paused_ui.add_child(v)
-	v.add_child(UI.heading("Paused", 48))
+	pp.add_child(v)
+	v.add_child(UI.heading("Paused", 44))
+	var where := _pause_line()
+	if where != "":
+		var wl := UI.label(where, 14, UI.MUTED)
+		wl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(wl)
 	v.add_child(UI.button("Resume", _resume, true))
 	if cfg.mode != "champ":
 		v.add_child(UI.button("Restart", func(): game.go_scene("res://scenes/race.tscn")))
@@ -2673,6 +2689,25 @@ func _pause_photo() -> void:
 func photo_closed() -> void:
 	if paused_ui:
 		_pause_menu()
+
+
+## Track and conditions, then where you stand: position and lap in a race, or the lap count.
+func _pause_line() -> String:
+	if not game.tracks.has(cfg.track):
+		return ""
+	var t: String = game.tracks[cfg.track].name
+	if cfg.has("variant"):
+		t += "  ·  " + Variants.conditions(cfg.variant)
+	if player == null or not state.has(player) or drift_mode or drag_mode:
+		return t
+	var st: Dictionary = state[player]
+	var bits: Array = []
+	if cars.size() > 1 and not cfg.mode in ["tt", "practice", "test"]:
+		bits.append("P%d of %d" % [int(st.get("pos", 1)), cars.size()])
+	bits.append("Lap %d of %d" % [clampi(int(st.get("lap", 1)), 1, int(cfg.laps)), int(cfg.laps)])
+	if float(st.get("best", 0.0)) > 0.0:
+		bits.append("Best " + GameS.fmt_time(st.best))
+	return t + "\n" + "  ·  ".join(bits)
 
 
 ## The game's settings over the paused race; changes take effect as soon as you go back.
@@ -2743,11 +2778,13 @@ func _apply_live_settings() -> void:
 func _test_presets() -> void:
 	if not game.owned(cfg.car):
 		return
+	var tp := UI.panel(Vector4(22, 18, 22, 20), UI.PANEL, 20)
+	tp.set_anchors_preset(Control.PRESET_CENTER)
+	tp.position = Vector2(30, -150)
+	paused_ui.add_child(tp)
 	var v := UI.vbox(10)
-	v.set_anchors_preset(Control.PRESET_CENTER)
-	v.position = Vector2(20, -200)
 	v.custom_minimum_size = Vector2(320, 0)
-	paused_ui.add_child(v)
+	tp.add_child(v)
 	var tune: Dictionary = game.entry(cfg.car).get("tune", {})
 	var cur := int(tune.get("preset", -1.0)) if tune.has("preset") else (0 if tune.is_empty() or tune.keys() == ["ride"] else -1)
 	v.add_child(UI.caps("Tuning preset" + ("" if cur >= 0 else "  ·  custom"), 12))
@@ -2872,6 +2909,7 @@ func _resume() -> void:
 	if paused_ui:
 		paused_ui.queue_free()
 		paused_ui = null
+	hud.visible = results_ui == null
 
 
 func _exit_tree() -> void:
