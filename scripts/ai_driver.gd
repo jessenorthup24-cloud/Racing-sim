@@ -194,7 +194,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		return
 	_cars = cars
 	var pos: Vector3 = car.global_position
-	idx = track.track_index(pos, idx, 20)
+	idx = int(car.get_meta("track_idx", -1)) if car.has_meta("track_idx") else track.track_index(pos, idx, 20)
 	s = track.progress(pos, idx)
 	lat = track.lateral(pos, idx)
 	var v: float = car.speed
@@ -628,7 +628,11 @@ func on_hit(o, strength: float) -> void:
 
 
 func _gap(o) -> float:
-	var oi: int = track.track_index(o.global_position, o.get_meta("track_idx", idx), 30)
+	# the race finds every car's place on the track each physics step (track_idx); searching for it
+	# again here, for every rival from every rival, was most of the AI's time (perf pass, build 80)
+	var oi: int = int(o.get_meta("track_idx", -1))
+	if oi < 0:
+		oi = track.track_index(o.global_position, idx, 30)
 	var os: float = track.progress(o.global_position, oi)
 	var d := os - s
 	if d > track.length * 0.5:

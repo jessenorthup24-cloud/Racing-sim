@@ -34,6 +34,9 @@ const URGENT := ["rival_lock", "hit_heavy", "final_lap", "win", "podium", "finis
 
 var race
 var _card: Control
+var _card_sub: Label
+var _card_text: Label
+var _card_tw: Tween
 var _voice: AudioStreamPlayer
 var _click: AudioStreamPlayer
 var _since := 99.0          # seconds since the last call
@@ -50,6 +53,7 @@ var _started := false
 var _queue: Array = []      # [id, sub] waiting for a gap between calls
 var enabled := true
 var lines_said := 0         # test stat
+var _clips := {}            # loaded voice clips by path
 
 
 func setup(r) -> void:
@@ -60,6 +64,15 @@ func setup(r) -> void:
 	_voice.finished.connect(func(): _duck(false))
 	_click = AudioStreamPlayer.new()
 	add_child(_click)
+	# load every clip now, under the loading screen: loading one from storage the moment Dee
+	# speaks was a stutter, worst at the green light (perf pass, build 80)
+	if enabled:
+		_clips["click"] = load(VOICE_DIR + "click.ogg") if ResourceLoader.exists(VOICE_DIR + "click.ogg") else null
+		for id in LINES:
+			for k in LINES[id].size():
+				var path := VOICE_DIR + "%s_%d.ogg" % [id, k + 1]
+				if ResourceLoader.exists(path):
+					_clips[path] = load(path)
 
 
 func _vol() -> float:
@@ -190,14 +203,14 @@ func _play(id: String, sub: String) -> void:
 	if OS.get_environment("APEX_TEST") != "":
 		print("RADIO t%.1f %s: %s %s" % [race.race_time, id, text, sub])
 	_show(text, sub)
-	var click = load(VOICE_DIR + "click.ogg") if ResourceLoader.exists(VOICE_DIR + "click.ogg") else null
+	var click = _clips.get("click")
 	if click:
 		_click.stream = click
 		_click.volume_db = _vol() - 10.0
 		_click.play()
 	var path := VOICE_DIR + "%s_%d.ogg" % [id, k + 1]
-	if ResourceLoader.exists(path):
-		_voice.stream = load(path)
+	if _clips.get(path) != null:
+		_voice.stream = _clips[path]
 		_voice.volume_db = _vol() - 1.0
 		# a moment after the click, like someone keying the radio
 		get_tree().create_timer(0.12).timeout.connect(func():
@@ -217,8 +230,25 @@ func _duck(on: bool) -> void:
 func _show(text: String, sub: String) -> void:
 	if race.hud == null or race.hud.root == null:
 		return
-	if is_instance_valid(_card):
-		_card.queue_free()
+	# the card is built once (under the loading screen) and reused for every call, since
+	# building it at the green light cost a stutter (perf pass, build 80)
+	if not is_instance_valid(_card):
+		_build_card()
+	_card_sub.text = sub
+	_card_sub.visible = sub != ""
+	_card_text.text = text
+	_card.visible = true
+	_card.modulate.a = 0.0
+	if _card_tw and _card_tw.is_valid():
+		_card_tw.kill()
+	_card_tw = _card.create_tween()
+	_card_tw.tween_property(_card, "modulate:a", 1.0, 0.2)
+	_card_tw.tween_interval(3.4)
+	_card_tw.tween_property(_card, "modulate:a", 0.0, 0.5)
+	_card_tw.tween_callback(_card.hide)
+
+
+func _build_card() -> void:
 	var pc := UI.panel(Vector4(16, 10, 18, 12), Color(0.05, 0.055, 0.07, 0.72), 14)
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pc.anchor_top = 0.36
@@ -241,20 +271,15 @@ func _show(text: String, sub: String) -> void:
 	var v := UI.vbox(2)
 	var top := UI.hbox(8)
 	top.add_child(UI.caps("Dee", 11, UI.ACCENT))
-	if sub != "":
-		top.add_child(UI.caps(sub, 11))
+	_card_sub = UI.caps("x", 11)
+	top.add_child(_card_sub)
 	v.add_child(top)
-	var l := UI.label(text, 17, UI.TEXT, UI.body(600))
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD
-	l.custom_minimum_size = Vector2(300, 0)
-	v.add_child(l)
+	_card_text = UI.label("", 17, UI.TEXT, UI.body(600))
+	_card_text.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_card_text.custom_minimum_size = Vector2(300, 0)
+	v.add_child(_card_text)
 	h.add_child(v)
 	pc.add_child(h)
 	race.hud.root.add_child(pc)
 	_card = pc
-	pc.modulate.a = 0.0
-	var tw := pc.create_tween()
-	tw.tween_property(pc, "modulate:a", 1.0, 0.2)
-	tw.tween_interval(3.4)
-	tw.tween_property(pc, "modulate:a", 0.0, 0.5)
-	tw.tween_callback(pc.queue_free)
+	pc.visible = false

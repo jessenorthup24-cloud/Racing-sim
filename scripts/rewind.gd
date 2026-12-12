@@ -4,7 +4,7 @@ extends Node
 ## Three uses per race; each one takes 15% off the credits for that race.
 
 const UI = preload("res://scripts/ui.gd")
-const RATE := 20.0
+const RATE := 10.0   # snapshots a second (perf pass, build 80: was 20; the 5x playback needs no more)
 const KEEP := 10.0
 const BACK := 5.0
 const USES := 3
@@ -179,6 +179,7 @@ func _apply(s: Dictionary) -> void:
 		c.damage = d.dmg.duplicate()
 		c.set_meta("hits", d.hits)
 		c.restore_body(d.mesh)
+		c._vis_queue.clear()   # scuffs and dents still waiting belong to the future that was undone
 		if d.has("scuff"):
 			c.scuff = d.scuff.duplicate(true)
 			c.show_scuffs(true)

@@ -770,6 +770,27 @@ func music_toast(title: String) -> void:
 	tw.tween_callback(pc.queue_free)
 
 
+var _warm_keep := {}
+
+
+## Draws every HUD label's letters once under the loading screen, so the first gap or delta
+## readout in the race doesn't stutter while its font is drawn (perf pass, build 80).
+func warm_glyphs(s: String) -> void:
+	for l in [gap_l, delta_l, dmg_l, assist_l, goal_l, pos_l, lap_l, time_l, best_l, speed_l, gear_l]:
+		if l:
+			_warm_keep[l] = [l.text, l.visible]
+			l.text = s
+			l.visible = true
+
+
+func end_warm_glyphs() -> void:
+	for l in _warm_keep:
+		if is_instance_valid(l):
+			l.text = _warm_keep[l][0]
+			l.visible = _warm_keep[l][1]
+	_warm_keep.clear()
+
+
 func show_message(text: String, sub := "", t := 2.0, color := UI.TEXT) -> void:
 	msg.text = text.to_upper()
 	msg.add_theme_color_override("font_color", color)

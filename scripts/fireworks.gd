@@ -14,7 +14,7 @@ var _life := 7.0
 
 ## Place the cannons along the track ahead of `car`, spaced so the car reaches each pair just
 ## after it fires. `quality` 0 halves the particle counts.
-func setup(track, car: Node3D, quality: int) -> void:
+func setup(track, car: Node3D, quality: int, silent := false) -> void:
 	var v: float = maxf(car.linear_velocity.length() if "linear_velocity" in car else 30.0, 12.0)
 	var i0: int = track.nearest(car.global_position)
 	var n: int = track.pts.size()
@@ -35,7 +35,7 @@ func setup(track, car: Node3D, quality: int) -> void:
 			_queue.append([k * GAP, c, "flash"])
 			_queue.append([k * GAP + 0.55, c, "burst"])
 	var sfx := get_node_or_null("/root/Sfx")
-	if sfx:
+	if sfx and not silent:
 		for k in PAIRS:
 			get_tree().create_timer(k * GAP).timeout.connect(func(): sfx.ui("racing", "firework_launch", -6.0, 0.95 + 0.08 * k))
 		get_tree().create_timer(0.8).timeout.connect(func(): sfx.ui("racing", "firework_crackle", -5.0))

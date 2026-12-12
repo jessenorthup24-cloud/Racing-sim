@@ -410,12 +410,13 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	# slowly turns around on the one rear tyre left; real makers soften the rear on cars this
 	# tall, so the rear bar counts for less the higher the weight sits (polish pass, build 27).
 	# Tuned bars still move the balance the same way, just from a safer start.
-	var arb_k := [spec.arb_f, spec.arb_r * _rear_roll_trim]
 	for axle in 2:
 		var wl: Wheel = wheels[axle * 2]
 		var wr: Wheel = wheels[axle * 2 + 1]
-		var roll := (wl.comp - wr.comp) * wl.k * float(arb_k[axle]) * 1.2
-		for w in [wl, wr]:
+		var arb: float = spec.arb_f if axle == 0 else spec.arb_r * _rear_roll_trim
+		var roll := (wl.comp - wr.comp) * wl.k * arb * 1.2
+		for side in 2:
+			var w: Wheel = wl if side == 0 else wr
 			if not w.contact:
 				continue
 			var cv: float = (w.comp - w.comp_prev) / dt
@@ -704,13 +705,20 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 	st.apply_central_force(vdir.cross(up) * -side * pull)
 
 
+var _driven_cache: Array = []
+
+
+## The wheels the engine drives (made once; the drive layout doesn't change in a race).
 func _driven_wheels() -> Array:
-	match spec.drive:
-		"FWD":
-			return [wheels[0], wheels[1]]
-		"RWD":
-			return [wheels[2], wheels[3]]
-	return wheels
+	if _driven_cache.size() == 0:
+		match spec.drive:
+			"FWD":
+				_driven_cache = [wheels[0], wheels[1]]
+			"RWD":
+				_driven_cache = [wheels[2], wheels[3]]
+			_:
+				_driven_cache = wheels
+	return _driven_cache
 
 
 func _ratio() -> float:
@@ -835,12 +843,11 @@ func _split_torque(t_axle: float) -> void:
 	if t_axle == 0.0:
 		return
 	var lsd: float = spec.lsd if spec.diff == "lsd" else 0.0
-	var axles := []
 	match spec.drive:
 		"FWD":
-			axles = [[0, 1.0]]
+			_axle_torque(0, t_axle, lsd)
 		"RWD":
-			axles = [[1, 1.0]]
+			_axle_torque(1, t_axle, lsd)
 		_:
 			var fs: float = spec.awd_front
 			# centre coupling: send torque away from the axle that spins faster
@@ -848,16 +855,18 @@ func _split_torque(t_axle: float) -> void:
 			var or_: float = (absf(wheels[2].omega) + absf(wheels[3].omega)) * 0.5
 			var bias := clampf((or_ - of_) * 0.08, -0.25, 0.25)
 			fs = clampf(fs + bias, 0.15, 0.85)
-			axles = [[0, fs], [1, 1.0 - fs]]
-	for a in axles:
-		var t: float = t_axle * a[1]
-		var wl: Wheel = wheels[a[0] * 2]
-		var wr: Wheel = wheels[a[0] * 2 + 1]
-		var diffw := wl.omega - wr.omega
-		# open diff splits evenly; the LSD moves torque toward the slower wheel
-		var lock := clampf(diffw * lsd * 120.0, -absf(t) * 0.45, absf(t) * 0.45)
-		wl.drive_t = t * 0.5 - lock
-		wr.drive_t = t * 0.5 + lock
+			_axle_torque(0, t_axle * fs, lsd)
+			_axle_torque(1, t_axle * (1.0 - fs), lsd)
+
+
+func _axle_torque(axle: int, t: float, lsd: float) -> void:
+	var wl: Wheel = wheels[axle * 2]
+	var wr: Wheel = wheels[axle * 2 + 1]
+	var diffw := wl.omega - wr.omega
+	# open diff splits evenly; the LSD moves torque toward the slower wheel
+	var lock := clampf(diffw * lsd * 120.0, -absf(t) * 0.45, absf(t) * 0.45)
+	wl.drive_t = t * 0.5 - lock
+	wr.drive_t = t * 0.5 + lock
 
 
 func _brakes() -> void:
@@ -1072,7 +1081,33 @@ func _wheel_vis_angle(w) -> float:
 	return s * (inner if right_wheel == (s > 0) else outer)
 
 
+## Scuffs and dents are looks only, and each costs a few milliseconds to draw. In a pile-up
+## several cars made theirs in the same frame, a stutter (perf pass, build 80); now they wait in
+## a short queue and only one car makes one a frame. The player's own never waits.
+static var _vis_frame := -1
+var _vis_queue: Array = []
+
+
+func _queue_vis(item: Array) -> void:
+	if _vis_queue.size() < 8:
+		_vis_queue.append(item)
+
+
+func _vis_step() -> void:
+	var f := Engine.get_process_frames()
+	if not is_player and f == _vis_frame:
+		return
+	_vis_frame = f
+	var it: Array = _vis_queue.pop_front()
+	if it[0] == "dent":
+		_deform(it[1], it[2], it[3])
+	else:
+		add_scuff(to_global(it[1]), it[2])
+
+
 func _process(delta: float) -> void:
+	if not _vis_queue.is_empty():
+		_vis_step()
 	_update_vis_steer(delta)
 	for w in wheels:
 		if w.pivot == null:
@@ -1129,7 +1164,7 @@ func _check_contacts(st: PhysicsDirectBodyState3D) -> void:
 					# grinding along a barrier wears the paint on that side (looks only)
 					_scrape_acc += 0.0015 * clampf(speed_abs / 30.0, 0.3, 1.5)
 					if _scrape_acc > 0.03:
-						add_scuff(cp, _scrape_acc)
+						_queue_vis(["scuff", to_local(cp), _scrape_acc])
 						_scrape_acc = 0.0
 					break
 	for i in n:
@@ -1176,10 +1211,10 @@ func _apply_damage(world_pos: Vector3, sev: float, strength: float, imp: Vector3
 		misalign = (0.05 * damage.susp) * (1.0 if lp.x > 0.0 else -1.0)
 	# the look follows the hit itself: scuffed paint for a touch, dents for a real knock
 	if strength > 0.03:
-		add_scuff(world_pos, 0.08 + strength * 0.5 + sev)
+		_queue_vis(["scuff", to_local(world_pos), 0.08 + strength * 0.5 + sev])
 	if strength > 0.12 and _deform_cooldown <= 0.0:
 		_deform_cooldown = 0.35
-		_deform(lp, minf(strength * 0.7 + sev, 1.0), (global_transform.basis.inverse() * imp).normalized())
+		_queue_vis(["dent", lp, minf(strength * 0.7 + sev, 1.0), (global_transform.basis.inverse() * imp).normalized()])
 
 
 ## Scuff the paint where the car was hit or scraped (world position), by `amount` (0..1).

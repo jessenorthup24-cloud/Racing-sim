@@ -235,6 +235,31 @@ func _warm_up() -> void:
 	if _headless or OS.get_environment("APEX_NOWARM") != "":
 		return
 	var t0 := Time.get_ticks_msec()
+	# the win confetti is made only at the finish; build its shaders now too, out of sight of
+	# the player (perf pass, build 80: it was a stutter as you crossed the line in first)
+	var fw_warm := preload("res://scripts/fireworks.gd").new()
+	add_child(fw_warm)
+	fw_warm.setup(track, player, _q, true)
+	fw_warm.set_process(false)
+	# the big race messages and Dee's radio card draw their letters for the first time at the
+	# green light, which cost a stutter; draw every letter once now, under the loading screen
+	var abc := "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 .,!?'·:"
+	hud.show_message(abc, abc, 0.05)
+	if radio:
+		radio._show(abc, abc.to_upper())
+	hud.warm_glyphs("▲▼−+%/ " + abc)
+	# and the sounds of the start and the race, loaded from storage now rather than when first heard
+	for nm in ["countdown_beep", "countdown_go", "position_up", "position_down", "position_lost", "lap_complete", "final_lap",
+			"race_finish", "best_time", "checkpoint", "new_record", "firework_launch", "firework_crackle", "cash_tick", "cash_in"]:
+		CarAudio.stream("racing", nm)
+	# the one-shot car sounds too: crashes, gear changes, backfires (a first crash was a stutter)
+	for folder in ["crashes", "driving", "tyres"]:
+		var seen := {}
+		for f in DirAccess.get_files_at("res://assets/sfx/" + folder):
+			var base := f.trim_suffix(".import").trim_suffix(".remap")
+			if base.ends_with(".ogg") and not base.ends_with("_loop.ogg") and not seen.has(base):
+				seen[base] = true
+				CarAudio.stream(folder, base.trim_suffix(".ogg"))
 	var shown: Array = []
 	var parts: Array = []
 	var stack: Array = [self]
@@ -283,6 +308,11 @@ func _warm_up() -> void:
 	cam.global_transform = keep_xf
 	cam.fov = keep_fov
 	cam.set_physics_process(true)
+	fw_warm.queue_free()
+	hud.show_message("", "", 0.0)
+	hud.end_warm_glyphs()
+	if radio and is_instance_valid(radio._card):
+		radio._card.hide()
 	for n in shown:
 		if is_instance_valid(n):
 			n.visible = false
@@ -1599,6 +1629,8 @@ var _dyn_cpu := 0.0
 var _dyn_scale_changed := false
 var _dyn_calm := 0.0      # seconds left before the next change is allowed
 var _dyn_good := 0        # windows in a row with room to spare
+var _dyn_need := 3        # calm windows needed before stepping back up (doubles after a bounce)
+var _dyn_up_at := -100.0  # race time of the last step back up
 var gpu_ms := 0.0
 var cpu_ms := 0.0
 var _ai_tick := 0
@@ -1639,6 +1671,11 @@ func _dyn_res(delta: float) -> void:
 		if _dyn_calm > 0.0:
 			return
 		var gpu_bound := gpu_ms > budget * 0.8 or (cpu_ms < budget * 0.75)
+		# a step back up that had to be undone soon after: wait twice as long before the next one,
+		# so the picture doesn't keep going sharp and soft (perf pass, build 80)
+		if race_time - _dyn_up_at < 15.0:
+			_dyn_need = mini(_dyn_need * 2, 30)
+			_dyn_up_at = -100.0
 		# update 51: the 3D size first drops only to 85% of its top; then the track draws less
 		# (spectators, prop shadows, shadow reach), which costs the same at any size, and only
 		# then does the size go on down. High kept its sharpness and still fell short before,
@@ -1663,8 +1700,9 @@ func _dyn_res(delta: float) -> void:
 	elif fps > target * 0.97 and cpu_ms < budget * 0.7 and (gpu_ms <= 0.0 or gpu_ms < budget * 0.6):
 		_dyn_good += 1
 		# step back up after 3 calm windows (6 s); the drawing detail first, then the size
-		if _dyn_good >= 3 and _dyn_calm <= 0.0:
+		if _dyn_good >= _dyn_need and _dyn_calm <= 0.0:
 			_dyn_good = 0
+			_dyn_up_at = race_time
 			var mid_u := maxf(lo, top * 0.85)
 			# back up in the reverse order: glow, the lower sizes, the track detail, the top size
 			if det >= 3 and builder:
