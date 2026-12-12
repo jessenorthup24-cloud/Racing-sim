@@ -429,6 +429,19 @@ func _sanitize() -> void:
 			owned[str(id)].glow = str(e.glow)
 		if e.has("flame") and CarGlow.valid_flame(str(e.flame)):
 			owned[str(id)].flame = str(e.flame)
+		# rims (update 89): the ones bought for this car, and the one fitted
+		if e.get("rims") is Array:
+			var rr := []
+			for x in e.rims:
+				var rx := str(merged[str(x)].get("into", "")) if merged.has(str(x)) else str(x)
+				if CarRims.valid(rx) and not rr.has(rx) and rx != str(id):
+					rr.append(rx)
+			if not rr.is_empty():
+				owned[str(id)].rims = rr
+		if e.has("rim"):
+			var rf := str(merged[str(e.rim)].get("into", "")) if merged.has(str(e.rim)) else str(e.rim)
+			if owned[str(id)].get("rims", []).has(rf):
+				owned[str(id)].rim = rf
 	save.owned = owned
 	if not save.owned.has(save.current):
 		save.current = save.owned.keys()[0] if not save.owned.is_empty() else ""
