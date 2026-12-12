@@ -1640,43 +1640,69 @@ static func drag_dist_name(m: float) -> String:
 
 
 ## The rival for an event: always the same car and driver, so a lost run can be learned and won.
-## Its PI sits at the event's spot in the class (shown on the event card, so the rating tells you
-## how strong it is), from cars that can reach the class. How sharp it launches and shifts comes
-## from the event and the AI level.
+## Picked by straight-line pace (update 96): PI rates a car round a circuit, where grip, brakes
+## and aero count, so a grippy car near the top of the class could lose half a second to a lower
+## rated car with more power. Now the rival's time down the strip sits at the event's spot
+## between a slow and a fast car of the class: 0 a stock car at the bottom of the class, 1 the
+## quickest cars built up to the top of it. Its PI still keeps it inside the class.
 func drag_rival(e: Dictionary, car_id: String) -> Dictionary:
+	var best := {}
+	# the campaign's rivals are worked out ahead in data/drag_rivals.json (tools/gen_drag_rivals.gd),
+	# with a second pick for when you drive the first one's car
+	if _drag_table.is_empty() and FileAccess.file_exists("res://data/drag_rivals.json"):
+		_drag_table = JSON.parse_string(FileAccess.get_file_as_string("res://data/drag_rivals.json"))
+	for row in _drag_table.get(str(e.id), []):
+		if str(row.id) != car_id and by_id.has(str(row.id)):
+			var up := {}
+			for k in row.up:
+				up[k] = int(row.up[k])
+			best = {"id": str(row.id), "up": up, "pi": int(row.pi), "et": float(row.et)}
+			break
+	if best.is_empty():
+		best = drag_rival_pick(e, [car_id])
+	return _drag_rival_finish(e, best)
+
+
+var _drag_table := {}
+
+
+## Works out a rival for a run, leaving out the given cars (see drag_rival).
+func drag_rival_pick(e: Dictionary, leave_out: Array) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(e.id))
 	var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
-	var pool: Array = cars.filter(func(x): return x.id != car_id and can_reach(x.id, e.cls) and not bool(x.get("electric", false)))
+	var dist := float(e.get("dist", 402.34))
+	var pool: Array = cars.filter(func(x): return not leave_out.has(x.id) and can_reach(x.id, e.cls) and not bool(x.get("electric", false)))
 	if pool.is_empty():
-		pool = cars.filter(func(x): return x.id != car_id)
-	# the spot runs from the slowest stock car that fits the class to the top of the class
-	var lo := int(c.max)
-	for x in pool:
-		if int(x.pi) >= int(c.min):
-			lo = mini(lo, int(x.pi))
-	lo = clampi(lo, int(c.min), int(c.max))
-	var target := int(lerpf(float(lo), float(c.max), float(e.spot)))
+		pool = cars.filter(func(x): return not leave_out.has(x.id))
 	pool.sort_custom(func(a, b): return str(a.id) < str(b.id))
+	var rng_range: Vector2 = drag_range(e.cls, dist)
+	var target_et := lerpf(rng_range.x, rng_range.y, float(e.spot))
 	var best := {}
-	var best_d := 99999
-	var under: Array = pool.filter(func(x): return int(x.pi) <= target and int(x.pi) >= target - 160)
-	if under.size() >= 3:
-		pool = under
-	for tries in 12:
+	var best_d := 99999.0
+	for tries in 28:
 		var car: Dictionary = pool[rng.randi() % pool.size()]
-		var up := fit_upgrades(car.id, target, rng, int(c.min), int(c.max))
-		var rp := Perf.pi(Perf.build(base(car.id), up, {}))
+		var want := rng.randi_range(int(c.min), int(c.max))
+		var up := fit_upgrades(car.id, want, rng, int(c.min), int(c.max))
+		var bs := Perf.build(base(car.id), up, {})
+		var rp := Perf.pi(bs)
 		if rp < int(c.min) or rp > int(c.max):
 			continue
-		if absi(rp - target) < best_d:
-			best_d = absi(rp - target)
-			best = {"id": car.id, "up": up, "pi": rp}
-		if best_d <= 6:
+		var et := Perf.drag_et(bs, dist).x
+		if absf(et - target_et) < best_d:
+			best_d = absf(et - target_et)
+			best = {"id": car.id, "up": up, "pi": rp, "et": et}
+		if best_d <= 0.04:
 			break
 	if best.is_empty():
 		var car0: Dictionary = pool[0]
-		best = {"id": car0.id, "up": {}, "pi": int(base(car0.id).pi)}
+		best = {"id": car0.id, "up": {}, "pi": int(base(car0.id).pi), "et": Perf.drag_et(base(car0.id), dist).x}
+	return best
+
+
+func _drag_rival_finish(e: Dictionary, best: Dictionary) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(e.id) + "|name")
 	var bs: Dictionary = Perf.build(base(str(best.id)), best.up, {})
 	best.kw = int(round(float(bs.power_kw)))
 	best.kg = int(round(float(bs.mass)))
@@ -1684,9 +1710,60 @@ func drag_rival(e: Dictionary, car_id: String) -> Dictionary:
 	var names := ["J. Reyes", "P. Doyle", "N. Sato", "C. Walsh", "B. Ortiz", "H. Kerr", "V. Lund", "F. Adeyemi"]
 	best.name = str(DRAG_TIERS[int(e.tier)].boss) if bool(e.boss) else names[rng.randi() % names.size()]
 	best.sharp = clampf(float(e.sharp) + (lvl - 1) * 0.08, 0.2, 0.97)
+	# the time shown for the rival counts its reaction to the green, as drag_mode gives it
+	best.et = float(best.get("et", 0.0)) + lerpf(0.32, 0.06, float(best.sharp)) + 0.03
 	best.skill = 0.9
 	best.aggression = 0.2
 	return best
+
+
+var _drag_ranges := {}
+## drag_range for each class and distance, worked out ahead (it takes a while on a phone).
+## Rerun drag_range with the table emptied if the cars or Perf.drag_et change.
+const DRAG_RANGE := {"D|201": Vector2(10.34, 9.75), "D|402": Vector2(15.65, 14.50), "D|804": Vector2(24.43, 22.40), "C|201": Vector2(9.62, 8.93), "C|402": Vector2(14.30, 13.18), "C|804": Vector2(22.18, 19.91), "B|201": Vector2(8.87, 8.09), "B|402": Vector2(12.98, 11.90), "B|804": Vector2(19.61, 17.82), "A|201": Vector2(7.96, 7.38), "A|402": Vector2(11.58, 10.58), "A|804": Vector2(17.44, 15.54), "S|201": Vector2(7.28, 6.86), "S|402": Vector2(10.65, 9.95), "S|804": Vector2(16.25, 14.88)}
+
+## The slow and fast ends of a class down the strip, in seconds: the slow end is a middling stock
+## car at the bottom of the class, the fast end the quickest tenth of the cars built right up to
+## the top of it. Worked out once per class and distance.
+func drag_range(cls_id: String, dist: float) -> Vector2:
+	var key := "%s|%d" % [cls_id, int(dist)]
+	if _drag_ranges.has(key):
+		return _drag_ranges[key]
+	if DRAG_RANGE.has(key):
+		return DRAG_RANGE[key]
+	var c: Dictionary = Perf.CLASSES[Perf.class_index(cls_id)]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	var lo_t := []
+	var hi_t := []
+	for x in cars:
+		if bool(x.get("electric", false)) or not can_reach(x.id, cls_id):
+			continue
+		var b: Dictionary = base(x.id)
+		var lo_up := fit_upgrades(x.id, int(c.min), rng, int(c.min), int(c.max))
+		var lo_s := Perf.build(b, lo_up, {})
+		if Perf.pi(lo_s) <= int(c.max):
+			lo_t.append(Perf.drag_et(lo_s, dist).x)
+		var hi_s := Perf.build(b, fit_upgrades(x.id, int(c.max), rng, int(c.min), int(c.max)), {})
+		if Perf.pi(hi_s) <= int(c.max) and Perf.pi(hi_s) >= int(c.min):
+			hi_t.append(Perf.drag_et(hi_s, dist).x)
+	lo_t.sort()
+	hi_t.sort()
+	var r := Vector2(20.0, 10.0)
+	if not lo_t.is_empty() and not hi_t.is_empty():
+		r = Vector2(lo_t[lo_t.size() / 2], hi_t[int(hi_t.size() * 0.25)])
+	_drag_ranges[key] = r
+	return r
+
+
+## Your car's time down the strip for a run of this length, as the drag pages show it.
+func drag_time(id: String, dist: float) -> Vector2:
+	return Perf.drag_et(spec(id, false), dist)
+
+
+## The same with another set of parts (the garage's upgrade previews).
+func drag_time_with(id: String, up: Dictionary, dist: float) -> Vector2:
+	return Perf.drag_et(Perf.build(base(id), up, entry(id).get("tune", {})), dist)
 
 
 func start_drag(e: Dictionary) -> void:

@@ -1991,7 +1991,7 @@ func _page_drag() -> void:
 	show_car(game.current())
 	var v := _page_panel(760)
 	v.add_child(UI.heading("Drag", 40))
-	var l := UI.label("Head to head down Mesa Dragway. Hold the needle in the green for the launch, then hit Shift while the revs are in the green band. Every rival's PI is on its card, so you can see how close your car is before you line up. Win three runs in a class to open the next, and the last run in each is that class's best driver.", 15, UI.MUTED)
+	var l := UI.label("Head to head down Mesa Dragway. Hold the needle in the green for the launch, then hit Shift while the revs are in the green band. Every rival's time on paper is on its card, and your car's is on the run's card, so you know how close it is before you line up. PI rates a lap, so a grippy car can rate high and still be slow here. Win three runs in a class to open the next, and the last run in each is that class's best driver.", 15, UI.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(l)
 	var tabs := UI.hbox(8)
@@ -2038,16 +2038,6 @@ func _drag_rival(e: Dictionary) -> Dictionary:
 	return _drag_rivals[k]
 
 
-## Your PI against the rival's: ahead, level or behind, in plain words.
-func _pi_gap(rival_pi: int) -> Array:
-	var d: int = game.pi(game.current()) - rival_pi
-	if d >= 10:
-		return ["You're %d PI up" % d, UI.GOOD]
-	if d <= -10:
-		return ["You're %d PI down" % -d, UI.BAD]
-	return ["Level on PI", UI.GOLD]
-
-
 func _drag_row(e: Dictionary) -> Control:
 	var open: bool = game.drag_tier_open(int(e.tier))
 	var st: Dictionary = game.drag_state(e.id)
@@ -2067,6 +2057,7 @@ func _drag_row(e: Dictionary) -> Control:
 	var rb := UI.class_badge(Perf.pi_class(int(rv.pi)), int(rv.pi), 14)
 	rb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	rvv.add_child(rb)
+	rvv.add_child(UI.label("About %.1f s" % float(rv.get("et", 0.0)), 13, UI.MUTED))
 	h.add_child(rvv)
 	var bv := UI.vbox(2)
 	bv.custom_minimum_size = Vector2(96, 0)
@@ -2101,7 +2092,8 @@ func _drag_modal(e: Dictionary) -> void:
 	# you and the rival side by side, PI against PI
 	var row := UI.hbox(22)
 	var my: Dictionary = game.spec(cur)
-	for who in [["You", game.base(cur).name, game.pi(cur), UI.ACCENT, int(round(float(my.power_kw))), int(round(float(my.mass)))], [str(rv.name), game.base(str(rv.id)).name, int(rv.pi), UI.TEXT, int(rv.kw), int(rv.kg)]]:
+	var my_et: float = game.drag_time(cur, e.dist).x
+	for who in [["You", game.base(cur).name, game.pi(cur), UI.ACCENT, int(round(float(my.power_kw))), int(round(float(my.mass))), my_et], [str(rv.name), game.base(str(rv.id)).name, int(rv.pi), UI.TEXT, int(rv.kw), int(rv.kg), float(rv.get("et", 0.0))]]:
 		var tv := UI.vbox(2)
 		tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		tv.add_child(UI.caps(who[0], 12, who[3]))
@@ -2110,6 +2102,7 @@ func _drag_modal(e: Dictionary) -> void:
 		wb.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		tv.add_child(wb)
 		tv.add_child(UI.label("%d kW  ·  %d kg" % [who[4], who[5]], 14, UI.MUTED))
+		tv.add_child(UI.label("About %.2f s" % who[6], 15, UI.TEXT, UI.body(600)))
 		row.add_child(tv)
 	var pv := UI.vbox(0)
 	pv.add_child(UI.caps("First win pays", 12))
@@ -2118,8 +2111,21 @@ func _drag_modal(e: Dictionary) -> void:
 	row.add_child(pv)
 	v.add_child(row)
 	if ok:
-		var gap := _pi_gap(int(rv.pi))
-		v.add_child(UI.label(gap[0] + (". The PI gap counts most on the longer runs." if e.dist > 300.0 else "."), 15, gap[1], UI.body(600)))
+		# the times on paper, not PI: PI rates a lap, where grip and brakes count (update 96)
+		var d: float = my_et - float(rv.get("et", my_et))
+		var gt := ""
+		var gc: Color = UI.GOLD
+		if d <= -0.05:
+			gt = "On paper you're %.2f s quicker. A clean launch and shifts should do it." % -d
+			gc = UI.GOOD
+		elif d >= 0.05:
+			gt = "On paper the rival is %.2f s quicker, so this one needs more power or less weight." % d
+			gc = UI.BAD
+		else:
+			gt = "Level on paper. The launch and the shifts will decide it."
+		var gl := UI.label(gt, 15, gc, UI.body(600))
+		gl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(gl)
 	var st: Dictionary = game.drag_state(e.id)
 	if float(st.get("best", 0.0)) > 0.0:
 		v.add_child(UI.label("Your best here is %.3f s." % float(st.best), 15, UI.GOOD, UI.body(600)))
@@ -2899,6 +2905,7 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 	var price: int = game.price(id)
 	var cur_pi: int = game.pi(id)
 	var cls_now: Dictionary = game.cls(id)
+	var q_now: float = game.drag_time(id, 402.34).x
 	for cat in Perf.UPGRADES:
 		var u: Dictionary = Perf.UPGRADES[cat]
 		var lv: int = game.upgrade_level(id, cat)
@@ -2928,6 +2935,11 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 			info.add_child(UI.label(u.levels[lv + 1], 14, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_RIGHT))
 			var pil := UI.label("PI %d → %d%s" % [cur_pi, new_pi, (", class " + nc.id) if nc.id != cls_now.id else ""], 12, UI.GOLD if nc.id != cls_now.id else UI.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT)
 			info.add_child(pil)
+			# what it does down a drag strip (update 96): PI is lap pace, so grip parts raise it
+			# without making the car any quicker in a straight line
+			var dq: float = game.drag_time_with(id, up, 402.34).x - q_now
+			var qtxt := "Quarter mile: no change" if absf(dq) < 0.02 else ("Quarter mile %+.2f s" % dq)
+			info.add_child(UI.label(qtxt, 12, UI.GOOD if dq <= -0.02 else (UI.BAD if dq >= 0.02 else UI.MUTED), null, HORIZONTAL_ALIGNMENT_RIGHT))
 			h.add_child(info)
 			var c = cat
 			var bb := UI.button("$" + GameS.fmt_money(cost), func():
@@ -3502,6 +3514,7 @@ func _info(v: VBoxContainer, id: String) -> void:
 		["Drive", "%s, %s diff" % [b.drive, "limited-slip" if sp.diff == "lsd" else "open"]],
 		["Gearbox", ("%d-speed" % sp.gears.size()) if not b.electric else "Single speed, electric"],
 		["Top speed", "%d mph (%d km/h)" % [int(st.top_kmh / 1.609), int(st.top_kmh)]],
+		["Quarter mile", "about %.1f s, %s at the line" % [game.drag_time(id, 402.34).x, game.speed_text(game.drag_time(id, 402.34).y)]],
 		["Downforce", "none" if sp.cl_a < 0.05 else "%.1f m² (%s)" % [sp.cl_a, "race aero" if sp.cl_a > 2.0 else "road aero"]],
 		["Races", "%d, %d won" % [int(e.get("races", 0)), int(e.get("wins", 0))]],
 		["Value", "$" + GameS.fmt_money(game.resale(id))],

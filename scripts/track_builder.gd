@@ -241,6 +241,17 @@ func build(t, q: int = 2, at_time := "") -> void:
 	Sponsors.place(self)
 	crowd_count = Crowd.populate(self)
 	_flush_multimeshes()
+	_edge_ranges()
+
+
+## Polish part 3: the barrier, fence, pavement, runoff, kerb and retaining wall pieces stop
+## drawing past 1.2 km. On a long route they were every second draw call at the start, most
+## of them a few pixels across on the far side of the bay; the road itself still shows all the way.
+func _edge_ranges() -> void:
+	var far := [mats.wall, mats.tecpro, mats.fence, mats.sidewalk, mats.runoff, mats.retain, mats.curb]
+	for c in get_children():
+		if c is MeshInstance3D and c.mesh and c.visibility_range_end == 0.0 and c.mesh.surface_get_material(0) in far:
+			c.visibility_range_end = 1200.0
 
 
 # ------------------------------------------------------------------ materials & environment

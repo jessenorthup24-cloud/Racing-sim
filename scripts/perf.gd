@@ -239,6 +239,79 @@ static func ref_lap(spec: Dictionary) -> float:
 	return tsum
 
 
+## Straight-line pace (update 96): a quick run of a car down a drag strip from a clean launch,
+## perfect shifts and one nitrous burn, as the drag races run. Returns (seconds, km/h at the line).
+## PI rates a car round a circuit, where grip and brakes count; this is what wins a drag race,
+## so the drag pages show it next to PI and pick each rival by it.
+static func drag_et(spec: Dictionary, dist: float) -> Vector2:
+	var m: float = spec.mass
+	# fitted to 17 cars run down the strip in the game (update 96): within 0.2 s on average
+	var mu: float = spec.tire_mu * ARCADE_GRIP * 0.85
+	var red: float = spec.redline
+	var tp := torque_peak(spec)
+	var r_wheel := 0.33
+	var ws: Dictionary = spec.wheels
+	for k in ws:
+		r_wheel = ws[k][3]
+	var gears: Array = spec.gears
+	var fd: float = spec.final_drive
+	var wf: float = spec.weight_front
+	var drive: String = spec.drive
+	var elec: bool = spec.get("electric", false)
+	var cd: float = spec.cd_a
+	var cl: float = spec.cl_a
+	var dt := 0.01
+	var v := 0.0
+	var x := 0.0
+	var t := 0.0
+	var g := 0
+	var shift_left := 0.0
+	var nos_t := 0.0
+	var nos_used := false
+	var launch_rpm := red * (0.55 if elec else 0.66)
+	while x < dist and t < 60.0:
+		var ratio: float = gears[g] * fd
+		var rpm := v / r_wheel * ratio * 60.0 / TAU
+		if not elec and g == 0:
+			rpm = maxf(rpm, launch_rpm)
+		var f := 0.0
+		if shift_left > 0.0:
+			shift_left -= dt
+		else:
+			var xr := clampf(rpm / red, 0.0, 1.0)
+			var tq := tp * torque_shape(spec, xr) * (1.15 if t < 0.6 else 1.0)
+			if nos_t > 0.0:
+				tq *= 1.15
+			f = tq * ratio / r_wheel * 0.9
+			if rpm >= red * 0.995:
+				f = 0.0
+			var down := 0.5 * AIR * cl * v * v
+			var load := m * G
+			# weight moves back under power: the rear tyres gain, the fronts lose
+			var shift_w := clampf(f / maxf(m * G, 1.0) * 0.22, 0.0, 0.2)
+			var on_driven := 1.0
+			match drive:
+				"FWD":
+					on_driven = (wf - shift_w) * 1.45
+				"RWD":
+					on_driven = ((1.0 - wf) + shift_w) * 0.9
+			f = minf(f, mu * (load * on_driven + down * (0.5 if drive != "AWD" else 1.0)))
+			if nos_t > 0.0:
+				f += m * G * 0.04
+			if rpm >= red * 0.91 and g < gears.size() - 1 and not elec:
+				g += 1
+				shift_left = float(spec.shift_time) * 0.55
+		if not nos_used and t >= 1.5:
+			nos_used = true
+			nos_t = 3.5
+		nos_t = maxf(0.0, nos_t - dt)
+		f -= 0.5 * AIR * cd * v * v + 0.012 * m * G
+		v = maxf(0.0, v + f / m * dt)
+		x += v * dt
+		t += dt
+	return Vector2(t + 0.2, v * 3.6)
+
+
 const T_SLOW := 135.0
 const T_FAST := 63.0
 
