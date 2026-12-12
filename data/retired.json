@@ -34,5 +34,73 @@
  "RaceCar_106": {
   "name": "Apex Formula Arc Monoposto",
   "price": 425000
+ },
+ "Car_199": {
+  "name": "Ashby Dune GT",
+  "price": 137000
+ },
+ "Car_154": {
+  "name": "Norrland Mirage S",
+  "price": 40500
+ },
+ "Car_043": {
+  "name": "Strada Aero GTi",
+  "price": 113000
+ },
+ "Car_237": {
+  "name": "Stallion Akira GT500",
+  "price": 154000
+ },
+ "Car_258": {
+  "name": "Moreau Ronin",
+  "price": 84000
+ },
+ "RaceCar_088": {
+  "name": "Strada Ridge TCR",
+  "price": 255000
+ },
+ "Car_241": {
+  "name": "Aurelia Monarch",
+  "price": 310000
+ },
+ "Car_223": {
+  "name": "Stallion Corvus 6.4",
+  "price": 146000
+ },
+ "Car_243": {
+  "name": "Aurelia Strata GT",
+  "price": 190000
+ },
+ "Car_254": {
+  "name": "Rodworks Bandit Sport",
+  "price": 69000
+ },
+ "Car_215": {
+  "name": "Brigham Maverick Sport",
+  "price": 32500
+ },
+ "Car_218": {
+  "name": "Ashby Inferno LX",
+  "price": 145000
+ },
+ "Car_225": {
+  "name": "Ridgeline Lancer",
+  "price": 62000
+ },
+ "Car_219": {
+  "name": "Brigham Ranger",
+  "price": 32500
+ },
+ "Car_033": {
+  "name": "Strada Pioneer LX",
+  "price": 70000
+ },
+ "RaceCar_101": {
+  "name": "Moreau Falco S1600",
+  "price": 405000
+ },
+ "Car_257": {
+  "name": "Halden Comet LX",
+  "price": 57000
  }
 }

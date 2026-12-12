@@ -434,6 +434,18 @@ func _sanitize() -> void:
 			var rr := []
 			for x in e.rims:
 				var rx := str(merged[str(x)].get("into", "")) if merged.has(str(x)) else str(x)
+				if retired.has(rx) and not CarRims.valid(rx):
+					# rims from a car that left the game (build 92): pay them back like the car
+					# the shop's price: 2% of the car, to the nearest $100 (halves to even, as the catalog did)
+					var q := float(retired[rx].get("price", 0)) * 0.02 / 100.0
+					var qr := roundf(q)
+					if absf(q - floorf(q) - 0.5) < 0.0001 and int(qr) % 2 == 1:
+						qr -= 1.0
+					var rp := clampi(int(qr) * 100, 600, 30000)
+					save.money = int(save.money) + rp
+					refund.total += rp
+					refund.names.append("%s rims" % str(retired[rx].get("name", rx)))
+					continue
 				if CarRims.valid(rx) and not rr.has(rx) and rx != str(id):
 					rr.append(rx)
 			if not rr.is_empty():

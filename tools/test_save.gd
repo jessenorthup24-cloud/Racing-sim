@@ -198,6 +198,15 @@ func _run() -> void:
 	g = _game()
 	check("rims: still fitted after reload", g.rim("Car_118") == "Car_263" and g.rim("Car_067") == "Car_011")
 	g.free()
+	# 6d. blocky cars retired (build 92): the car and rims taken from one are paid back
+	_wipe()
+	f = FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify({"money": 1000, "owned": {"Car_219": {}, "Car_067": {"rims": ["Car_215", "Car_011"], "rim": "Car_215"}}, "current": "Car_219", "starter": true}))
+	f.close()
+	g = _game()
+	check("retired: blocky car gone and paid back", not g.owned("Car_219") and int(g.save.money) == 1000 + 32500 + 600 and g.save.current == "Car_067")
+	check("retired: its rim dropped, the other kept, none fitted", g.rims_owned("Car_067") == ["Car_011"] and g.rim("Car_067") == "")
+	g.free()
 	# 7. no cars at all -> starter offered again
 	_wipe()
 	f = FileAccess.open("user://save.json", FileAccess.WRITE)
