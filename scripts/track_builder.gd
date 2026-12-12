@@ -672,7 +672,8 @@ func _ground() -> void:
 			norms[j * w + i] = Vector3(hl - hr, 2.0 * res, hd - hu).normalized()
 	# in tiles (update 83), so the long routes' ground is skipped where it is out of view; a
 	# circuit's ground is small enough to stay one piece
-	var tile := 64 if w * h > 60000 else maxi(w, h)
+	# (polish part 2: circuits are tiled too, so their far ground can use the coarse versions)
+	var tile := 64
 	var tj := 0
 	while tj < h - 1:
 		var ti := 0
@@ -698,6 +699,14 @@ func _ground() -> void:
 			arr[Mesh.ARRAY_INDEX] = tx
 			var mi := _add_mesh(arr, mats.ground, false)
 			mi.name = "Ground"
+			if true:
+				# polish part 2: coarser versions of each route tile for the distance, so a far
+				# hillside costs a quarter or a sixteenth of the triangles. Each is used only where
+				# its height error is under a pixel on screen.
+				var am := ArrayMesh.new()
+				am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], _ground_lods(tv, cw, j1 - tj + 1))
+				am.surface_set_material(0, mats.ground)
+				mi.mesh = am
 			ti = i1
 		tj = j1
 
@@ -727,6 +736,39 @@ func _ground() -> void:
 
 
 var _ground_cache := {}
+## Coarse index lists for one ground tile (every 2nd and 4th vertex), keyed by the largest
+## height error each one makes, which is how the renderer picks when to switch.
+func _ground_lods(tv: PackedVector3Array, cw: int, ch: int) -> Dictionary:
+	var out := {}
+	var last := 0.0
+	for st: int in [2, 4]:
+		if (cw - 1) % st != 0 or (ch - 1) % st != 0:
+			break
+		var err := 0.0
+		for j in ch:
+			for i in cw:
+				if i % st == 0 and j % st == 0:
+					continue
+				var i0 := (i / st) * st
+				var j0 := (j / st) * st
+				var i1 := mini(i0 + st, cw - 1)
+				var j1 := mini(j0 + st, ch - 1)
+				var fx := float(i - i0) / st
+				var fz := float(j - j0) / st
+				var a := lerpf(tv[j0 * cw + i0].y, tv[j0 * cw + i1].y, fx)
+				var b := lerpf(tv[j1 * cw + i0].y, tv[j1 * cw + i1].y, fx)
+				err = maxf(err, absf(tv[j * cw + i].y - lerpf(a, b, fz)))
+		var ix := PackedInt32Array()
+		for j in range(0, ch - 1, st):
+			for i in range(0, cw - 1, st):
+				var a := j * cw + i
+				var r := st * cw
+				ix.append_array([a, a + st, a + r, a + st, a + r + st, a + r])
+		last = maxf(maxf(err, 0.3), last + 0.01)
+		out[last] = ix
+	return out
+
+
 func track_json_ground() -> Dictionary:
 	if _ground_cache.is_empty():
 		var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s.json" % track.id))

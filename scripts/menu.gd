@@ -2673,9 +2673,13 @@ func _rims(v: VBoxContainer, id: String) -> void:
 	var names := ["All"]
 	for r in 5:
 		names.append(UI.rarity(r).name)
-	v.add_child(_choice_row("Rarity", names, rim_filter + 1, func(k: int):
+	var rr := _choice_row("Rarity", names, rim_filter + 1, func(k: int):
 		rim_filter = k - 1
-		_go("garage")))
+		_go("garage"))
+	# polish (update 94+): the full-width label made this row wider than the garage panel, so the
+	# panel grew and jumped sideways on the Wheels tab
+	(rr.get_child(0) as Control).custom_minimum_size.x = 60
+	v.add_child(rr)
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.add_theme_constant_override("h_separation", 8)
