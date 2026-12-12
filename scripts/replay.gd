@@ -11,7 +11,7 @@ const FreeCam = preload("res://scripts/free_cam.gd")
 const VideoExport = preload("res://scripts/video_export.gd")
 const CLIP := 30.0       # seconds a video export takes, from where the replay is
 const RATE := 20.0
-const N := 19   # px py pz qx qy qz qw steer speed rpm throttle lat_g long_g brake skid scrape(x y z v)
+const N := 20   # px py pz qx qy qz qw steer speed rpm throttle lat_g long_g brake skid scrape(x y z v) nitrous
 const SPEEDS := [0.25, 0.5, 1.0, 2.0, 4.0]
 
 var race
@@ -87,7 +87,7 @@ func record() -> void:
 		var sv: float = c.scrape_v if c.scrape_t > 0.0 else 0.0
 		var sp: Vector3 = c.scrape_point
 		a.append_array([xf.origin.x, xf.origin.y, xf.origin.z, q.x, q.y, q.z, q.w, st, c.speed, c.rpm, c.throttle_eff, c.lat_g, c.long_g, c.brake_light,
-			c.skid, sp.x, sp.y, sp.z, sv])
+			c.skid, sp.x, sp.y, sp.z, sv, 1.0 if c.nos_t > 0.0 else 0.0])
 		rec[c] = a
 
 
@@ -148,6 +148,7 @@ func stop() -> void:
 	_photo = false
 	_photo_fx()
 	for c in race.cars:
+		c.nos_t = 0.0
 		for m in ["smoke", "sparks", "spray"]:
 			if c.has_meta(m):
 				c.get_meta(m).speed_scale = 1.0
@@ -224,6 +225,7 @@ func _apply(time: float) -> void:
 		c.grounded = 4
 		c.skid = lerpf(a[i0 + 14], a[i1 + 14], k)
 		c.off_road = 0.0
+		c.nos_t = a[(i0 if k < 0.5 else i1) + 19]
 		# sparks where the car met a barrier, while the replay plays
 		var sv: float = a[i0 + 18] if k < 0.5 else a[i1 + 18]
 		if sv > 0.0 and playing:

@@ -43,6 +43,7 @@ var _rival_target := 0.9
 var _rival_rev := 0.64
 var _after := 0.0
 var _bot_shift := 0.9
+var _rival_nos_at := 2.5   # seconds after the green the rival opens its bottle (build 82)
 # camera cuts through the run (build 36): the launch from the side, then three angles in an
 # order that changes from run to run
 var _shots := ["rear", "wheel", "high"]
@@ -137,6 +138,8 @@ func start(player_launch: String) -> void:
 	_shots.shuffle()
 	running = true
 	t = 0.0
+	# a sharper rival opens its nitrous at a better moment: once it has traction, not off the line
+	_rival_nos_at = lerpf(randf_range(1.0, 4.5), randf_range(1.6, 2.6), sharp) * (0.5 if dist < 300.0 else 1.0)
 	launch_grade = player_launch
 	_green_f = Engine.get_physics_frames()
 	if OS.get_environment("APEX_DRAG_TAP") != "":
@@ -190,6 +193,8 @@ func step(delta: float) -> void:
 		if _grade_t <= 0.0 and _grade_l:
 			_grade_l.text = ""
 	_hud_update()
+	if _t_needle and not done:
+		print("NL %.4f f%d g%d rpm %d spd %.1f st %.2f thr %.2f nd %d" % [t, Engine.get_process_frames(), car.gear, int(car.rpm), car.speed * 3.6, car.shift_timer, car.throttle_eff, int(car.rpm_needle)])
 
 
 ## Which camera angle this moment of the run gets.
@@ -293,6 +298,8 @@ func _watch_limiter(delta: float) -> void:
 
 
 func _rival_shifts() -> void:
+	if rival.nos_left > 0 and t >= _rival_nos_at and not et.has(rival):
+		rival.fire_nos()
 	if et.has(rival) or rival.frozen_input or rival.shift_timer > 0.0 or rival.gear >= rival.spec.gears.size():
 		return
 	var x: float = rival.rpm / maxf(float(rival.spec.redline), 1.0)
@@ -302,6 +309,8 @@ func _rival_shifts() -> void:
 
 
 func _bot() -> void:
+	if car.nos_left > 0 and t > 1.5:
+		race.player_nos()
 	if car.shift_timer > 0.0 or car.gear >= car.spec.gears.size():
 		return
 	if car.rpm / maxf(float(car.spec.redline), 1.0) >= _bot_shift:
@@ -360,6 +369,10 @@ func build_hud(root: Control) -> void:
 	_ui.add_child(_grade_l)
 
 
+var _hud_frame := -1
+var _t_needle := OS.get_environment("APEX_NEEDLELOG") != ""   # test hook
+
+
 func _show_grade(txt: String, col: Color) -> void:
 	if _grade_l == null:
 		return
@@ -371,6 +384,12 @@ func _show_grade(txt: String, col: Color) -> void:
 func _hud_update() -> void:
 	if _time_l == null:
 		return
+	# once a drawn frame, not every physics tick (build 82): the timer text was laid out four
+	# times a frame and the dial queued as often
+	var fr := Engine.get_process_frames()
+	if fr == _hud_frame:
+		return
+	_hud_frame = fr
 	if et.has(car):
 		_time_l.text = "%.3f  ·  %s" % [float(et[car]), race.game.speed_text(float(trap[car]))]
 	else:
@@ -421,7 +440,7 @@ func _draw_tach() -> void:
 		return
 	var c := Vector2(g.size.x * 0.5, 116.0)
 	var red: float = car.spec.redline
-	var x := clampf(car.rpm / red, 0.0, 1.0)
+	var x := clampf(car.rpm_needle / red, 0.0, 1.0)
 	var top_gear: bool = car.gear >= car.spec.gears.size()
 	var hot := x >= BAND.x and not top_gear
 	var zones := []

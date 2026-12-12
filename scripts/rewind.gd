@@ -14,7 +14,7 @@ const HOLD := 0.65        # a beat before the race resumes
 
 const CAR_PROPS := ["gear", "pending_gear", "shift_timer", "rpm", "throttle_eff", "reverse_hold", "limiter",
 	"_since_shift", "tc_cut", "draft", "ghost", "misalign", "_steer_smooth", "steer_angle", "vis_steer", "_prev_vel",
-	"_roll", "_pitch", "force_reverse", "brake_light", "scrape_t", "_deform_cooldown"]
+	"_roll", "_pitch", "force_reverse", "brake_light", "scrape_t", "_deform_cooldown", "nos_t", "nos_left"]
 const AI_PROPS := ["idx", "s", "lat", "lat_off", "lat_cmd", "stuck", "flip_t", "reverse_t", "decide_t", "mistake",
 	"mistake_t", "blocked", "race_t", "_prog_s", "_prog_t", "pressure", "side_by_side", "active", "react", "boost"]
 

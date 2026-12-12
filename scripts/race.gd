@@ -22,6 +22,7 @@ const Shaders = preload("res://scripts/shaders.gd")
 const Toon = preload("res://scripts/toon.gd")
 const DriftMode = preload("res://scripts/drift_mode.gd")
 const DragMode = preload("res://scripts/drag_mode.gd")
+const CarGlow = preload("res://scripts/car_glow.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
@@ -92,6 +93,11 @@ var rewind            # rolls the race back a few seconds (not in time trials)
 var _phase_before := "racing"
 var _pad_look := false
 var tyres_on := false
+# nitrous (build 82): one bottle at the green and a fresh one each lap, in races, test drives and
+# drag runs; not in hot laps, practice or drift events, whose targets were set without it
+var nitrous := false
+var _t_launch := OS.get_environment("APEX_LAUNCH")   # test hooks, read once
+var _t_nos := OS.get_environment("APEX_NOSTEST")
 var drift_mode = null   # drift events: the scoring, clock and readout
 var _force_smoke := OS.get_environment("APEX_FORCESMOKE") != ""   # test hook: the player always smokes
 var skill = null        # style points chain in races: drift, overtakes, racing line (update 74)
@@ -408,6 +414,7 @@ func _build() -> void:
 	add_child(builder)
 	_q = q
 	wet = str(cfg.get("weather", "dry")) == "wet"
+	nitrous = not str(cfg.mode) in ["tt", "practice", "drift"] and OS.get_environment("APEX_NONOS") == ""
 	builder.build(track, q, str(cfg.get("time", "")))
 	if wet:
 		builder.set_wet()
@@ -598,6 +605,10 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	if is_player:
 		preload("res://scripts/car_paint.gd").repaint(c.model, id, game.paint(id))
 		preload("res://scripts/car_decals.gd").apply(c.model, game.decals(id))
+		CarGlow.apply(c.model, sp.dims, game.glow(id))
+		c.nos_hex = game.flame(id)
+	else:
+		c.nos_hex = CarGlow.FLAME[absi(hash(driver)) % CarGlow.FLAME.size()][0]
 	c.is_player = is_player
 	c.drift_assist = is_player
 	c.driver_name = driver
@@ -658,6 +669,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	_add_smoke(c)
 	if wet:
 		c.curb_grip = 0.72
+		c.slip_scale = WET_GRIP
 	RaceFx.add_car_fx(c, builder.night, wet, _q)
 	if Toon.on:
 		StyleFx.toon_sparks(c, c.get_meta("sparks"))
@@ -888,6 +900,13 @@ func _physics_process(delta: float) -> void:
 			get_node("/root/Sfx").ui("racing", "countdown_beep", -6.0)
 			if lights_n == 5:
 				hold = randf_range(0.4, 1.4)
+		if _t_launch != "" and player and lights_n >= 3:
+			# test: rev in the middle of the green zone on the line, then log the getaway
+			player.prestart = true
+			player.frozen_input = true
+			var zl: Vector2 = player.launch_zone()
+			player.rpm = float(player.spec.redline) * (zl.x + zl.y) * 0.5
+			player._rev_in = (zl.x + zl.y) * 0.5
 		if OS.get_environment("APEX_LIGHTSHOT") != "" and lights_n == 4 and not has_meta("lightshot"):
 			# gauge check: the start lights with the rev gauge, needle in the green
 			set_meta("lightshot", true)
@@ -904,6 +923,17 @@ func _physics_process(delta: float) -> void:
 				_go()
 	elif phase == "racing" or phase == "finished":
 		race_time += delta
+		if _t_launch != "" and player and race_time < 2.6:
+			if _t_launch == "release":
+				player.in_throttle = 0.0   # the thumb comes off the pedal at the green
+			if int(race_time * 120.0) % 12 == 0:
+				print("LAUNCHLOG t%.2f rpm %.2f kmh %.1f gear %d st %.2f thr %.2f in %.2f hold %.2f lrpm %.0f lt %.2f" % [race_time, player.rpm / float(player.spec.redline), player.speed * 3.6, player.gear, player.shift_timer, player.throttle_eff, player.in_throttle, player.launch_hold, player._launch_rpm, player.launch_t])
+		if _t_nos != "" and player:
+			# test hook (build 82): underglow in the given colour and nitrous from 3 s, again on refill
+			if not player.model.has_node(CarGlow.NODE):
+				CarGlow.apply(player.model, player.spec.dims, _t_nos)
+			if race_time > 3.0 and player.fire_nos():
+				print("NOSFIRE t%.2f kmh %.1f" % [race_time, player.speed * 3.6])
 		if autopilot and int(race_time * 120.0) % 12 == 0:
 			if _traj == null:
 				_traj = FileAccess.open("/tmp/traj.csv", FileAccess.WRITE)
@@ -1165,6 +1195,14 @@ func _player_input(delta: float) -> void:
 	player.in_handbrake = hb
 
 
+## The player opens a bottle of nitrous (the N2O button, N or Shift, a stick click).
+func player_nos() -> void:
+	if not nitrous or player == null or phase != "racing" or player_finished:
+		return
+	if player.fire_nos():
+		get_node("/root/Sfx").ui("racing", "boost_pickup", -7.0)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and event.pressed:
 		if paused_ui or results_ui:
@@ -1191,6 +1229,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_LEFT_SHOULDER:
 				if player and not player.auto_gears:
 					player.shift_down()
+			JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK:
+				player_nos()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
@@ -1214,6 +1254,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					drag_mode.shift()
 			KEY_Q:
 				player.shift_down()
+			KEY_N, KEY_SHIFT:
+				player_nos()
 
 
 func _go() -> void:
@@ -1228,6 +1270,8 @@ func _go() -> void:
 	var launch_kind := ""
 	if player and player.prestart:
 		launch_kind = player.launch()
+		if OS.get_environment("APEX_LAUNCH") != "":
+			print("LAUNCHKIND %s rpm %.2f hold %.2f lrpm %.0f" % [launch_kind, player.rpm / float(player.spec.redline), player.launch_hold, player._launch_rpm])
 		match launch_kind:
 			"perfect":
 				start_note = "Perfect launch"
@@ -1249,6 +1293,7 @@ func _go() -> void:
 		c.frozen_input = false
 		c.in_brake = 0.0
 		state[c].lap_start = 0.0
+		c.nos_left = 1 if nitrous else 0
 	if drag_mode:
 		drag_mode.start(launch_kind)
 
@@ -1320,6 +1365,11 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 				hud.show_message("Lap %d" % (st.lap + 1), GameS.fmt_time(lt) + ("  ·  Best" if is_best else ""), 1.8)
 				get_node("/root/Sfx").ui("racing", "lap_complete", -8.0)
 	st.lap += 1
+	if nitrous and st.lap >= 2 and st.lap <= cfg.laps and c.nos_left < 1:
+		# a fresh bottle for each lap after the first
+		c.nos_left = 1
+		if c == player:
+			get_node("/root/Sfx").ui("racing", "nitro_ready", -10.0)
 	if autopilot:
 		print("LAP %s lap->%d time %.2f lt %.2f wear %.2f" % [st.name, st.lap, race_time, lt, c.tyre_wear])
 	if st.lap > cfg.laps:

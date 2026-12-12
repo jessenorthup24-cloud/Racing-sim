@@ -207,6 +207,8 @@ func _physics_process(delta: float) -> void:
 	var tf := 60.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 14.0
 	if mode >= 2:
 		tf += 8.0
+	if car.nos_t > 0.0:
+		tf += 6.0   # nitrous: the view opens up a little while the bottle burns (build 82)
 	if _side_view():
 		tf = 44.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 8.0
 		if not cut.is_empty():

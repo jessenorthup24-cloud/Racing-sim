@@ -262,9 +262,10 @@ func _draw() -> void:
 	var k := vs.y / 720.0
 	var a := cam.unproject_position(p3)
 	_anchor = a if _anchor == Vector2.ZERO else _anchor.lerp(a, 0.35)
-	var bw := 164.0 * k
-	var bh := 42.0 * k
-	var want := _anchor + Vector2(150.0 * k, -80.0 * k)
+	# smaller and tighter to the car with thinner lines (build 82, Jesse: it was a distraction)
+	var bw := 128.0 * k
+	var bh := 32.0 * k
+	var want := _anchor + Vector2(92.0 * k, -52.0 * k)
 	want.x = clampf(want.x, 12.0 * k, vs.x - bw * 0.5 - 12.0 * k)
 	want.y = clampf(want.y, 120.0 * k, vs.y - 200.0 * k)
 	_box = want if _box == Vector2.ZERO else _box.lerp(want, 0.25)
@@ -273,38 +274,39 @@ func _draw() -> void:
 	if _state == 0:
 		return
 	var alpha := 1.0 if _state == 1 else clampf(1.0 - (_fade - 0.5) / 0.6, 0.0, 1.0)
-	var col := Color(1, 1, 1, 0.92 * alpha)
+	var col := Color(1, 1, 1, 0.7 * alpha)
 	var acc := UI.GOLD
 	if _state == 2:
-		col = Color(UI.GOOD, alpha)
+		col = Color(UI.GOOD, 0.8 * alpha)
 		acc = UI.GOOD
 	elif _state == 3:
-		col = Color(UI.BAD, alpha)
+		col = Color(UI.BAD, 0.8 * alpha)
 		acc = UI.BAD
-	var lw := maxf(1.0, 1.6 * k)
+	var lw := maxf(1.0, 0.9 * k)
+	var line_col := Color(col, col.a * 0.6)
 	# the leader: out from the car, then up to the middle of the box's bottom edge
 	var elbow := Vector2(_box.x, _anchor.y)
-	draw_circle(_anchor, 2.6 * k, col)
-	draw_line(_anchor, elbow, col, lw, true)
-	draw_line(elbow, _box, col, lw, true)
-	var s := 1.0 + _pop * 0.12
+	draw_circle(_anchor, 1.8 * k, line_col)
+	draw_line(_anchor, elbow, line_col, lw, true)
+	draw_line(elbow, _box, line_col, lw, true)
+	var s := 1.0 + _pop * 0.06
 	var r := Rect2(_box - Vector2(bw * 0.5 * s, bh * s), Vector2(bw * s, bh * s))
-	draw_rect(r, Color(0.04, 0.05, 0.07, 0.62 * alpha), true)
+	draw_rect(r, Color(0.04, 0.05, 0.07, 0.45 * alpha), true)
 	# the box fills toward the next multiplier step
 	var f := fill() if _state == 1 else 1.0
-	draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), Color(acc, 0.24 * alpha), true)
+	draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), Color(acc, 0.18 * alpha), true)
 	draw_rect(r, col, false, lw)
 	var txt := "+" + GameS.fmt_money(int(round(_shown)))
-	var fs := int(24.0 * k * s)
+	var fs := int(19.0 * k * s)
 	var tw := _font_b.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	draw_string(_font_b, Vector2(r.get_center().x - tw * 0.5, r.position.y + r.size.y * 0.5 + fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(acc.lightened(0.15), alpha))
 	# what is scoring, and the multiplier, above the box
 	var cap := label
 	if _state == 1 and mult() > 1.0:
 		cap += "   x" + (str(mult()) if fmod(mult(), 1.0) > 0.01 else str(int(mult())))
-	var cs := int(14.0 * k)
-	draw_string(_font, Vector2(r.position.x + 3.0 * k, r.position.y - 4.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(0, 0, 0, 0.55 * alpha))
-	draw_string(_font, Vector2(r.position.x + 2.0 * k, r.position.y - 5.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(1, 1, 1, 0.85 * alpha))
+	var cs := int(12.0 * k)
+	draw_string(_font, Vector2(r.position.x + 3.0 * k, r.position.y - 4.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(0, 0, 0, 0.45 * alpha))
+	draw_string(_font, Vector2(r.position.x + 2.0 * k, r.position.y - 5.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(1, 1, 1, 0.72 * alpha))
 
 
 ## The red deduction tag, under the counter (or where the counter would be).
@@ -315,14 +317,14 @@ func _draw_penalty(k: float, bw: float, bh: float) -> void:
 	var h := bh * 0.8
 	var top := _box.y + 10.0 * k if _state != 0 else _box.y - h
 	var r := Rect2(Vector2(_box.x - w * 0.5, top), Vector2(w, h))
-	r = r.grow(pop * 4.0 * k)
-	draw_rect(r, Color(0.16, 0.02, 0.03, 0.72 * alpha), true)
-	draw_rect(r, Color(UI.BAD, alpha), false, maxf(1.0, 1.6 * k))
+	r = r.grow(pop * 2.0 * k)
+	draw_rect(r, Color(0.16, 0.02, 0.03, 0.5 * alpha), true)
+	draw_rect(r, Color(UI.BAD, 0.8 * alpha), false, maxf(1.0, 0.9 * k))
 	var txt := "-" + GameS.fmt_money(_pen_val)
-	var fs := int(20.0 * k)
+	var fs := int(16.0 * k)
 	var tw := _font_b.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	draw_string(_font_b, Vector2(r.get_center().x - tw * 0.5, r.get_center().y + fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UI.BAD.lightened(0.25), alpha))
-	var cs := int(13.0 * k)
+	var cs := int(11.0 * k)
 	var cw := _font.get_string_size(_pen_label, HORIZONTAL_ALIGNMENT_LEFT, -1, cs).x
 	var cp := Vector2(r.get_center().x - cw * 0.5, r.end.y + cs + 2.0 * k)
 	draw_string(_font, cp + Vector2(1, 1) * k, _pen_label, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(0, 0, 0, 0.6 * alpha))

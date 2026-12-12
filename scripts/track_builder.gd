@@ -334,7 +334,8 @@ func set_wet() -> void:
 	sun.light_energy = float(theme.sun_e) * (0.38 if not night else 0.7)
 	sun.shadow_blur = 2.6
 	sun.shadow_opacity = 0.7
-	env.fog_density = float(theme.fog_d) * 2.4
+	# (build 82, Jesse: slightly lower visibility in the rain; was 2.4x)
+	env.fog_density = float(theme.fog_d) * 3.2
 	env.fog_light_color = grey * (1.2 if not night else 1.6)
 	env.adjustment_saturation = 0.9
 	env.adjustment_contrast = 1.02

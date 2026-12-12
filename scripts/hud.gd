@@ -336,9 +336,11 @@ const PAD_DEFAULTS := {
 	"shift": [Rect2(24, -250, 230, 226), false],
 	# drag runs (build 36): one big button on the right, Throttle to rev, then Shift after the green
 	"drag": [Rect2(-254, -250, 230, 226), true],
+	# nitrous (build 82): above the steering arrows, a tap opens the bottle
+	"nos": [Rect2(24, -336, 150, 104), false],
 }
 
-const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down", "shift": "Shift"}
+const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down", "shift": "Shift", "nos": "Nitrous"}
 
 
 ## Which buttons show: the steering arrows unless tilt steers, the shift buttons with manual gears.
@@ -349,6 +351,7 @@ static func pads_in_use(game) -> Array:
 	out += ["brake", "gas", "hand"]
 	if not game.setting("auto_gears"):
 		out += ["up", "down"]
+	out.append("nos")
 	return out
 
 
@@ -395,8 +398,12 @@ func _build_pads() -> void:
 	if drag:
 		# one button: the throttle before the green, the Shift button after it (Jesse, build 36)
 		_pad("gas", pad_rects(game, vs, ["drag"], false).drag)
+		_pad("nos", pad_rects(game, vs, ["nos"]).nos)
 	else:
-		var rects := pad_rects(game, vs, pads_in_use(game))
+		var names := pads_in_use(game)
+		if race and not race.nitrous:
+			names.erase("nos")
+		var rects := pad_rects(game, vs, names)
 		for n in rects:
 			_pad(n, rects[n])
 	var op: float = game.setting("touch_opacity")
@@ -451,6 +458,18 @@ static func draw_pad(c: Control, name: String, pressed: bool) -> void:
 			var sc := Color(UI.GOOD, 1.0) if hot else col
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 6), "SHIFT", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 34, sc)
 			c.draw_string(UI.body(600), Vector2(0, c.size.y - 22), "in the green", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 14, Color(sc, 0.7))
+		"nos":
+			# nitrous: the bottles ready as a pip, and the burn left as a bar while it runs
+			var st: Array = c.get_meta("nos", [1, 0.0])
+			var ready: bool = int(st[0]) > 0
+			var burn: float = float(st[1])
+			var nc := Color(0.45, 0.7, 1.0)
+			if burn > 0.0:
+				c.draw_style_box(UI.sb(Color(nc, 0.22), nc, 22, 2), r)
+				c.draw_rect(Rect2(Vector2(14, c.size.y - 14), Vector2((c.size.x - 28) * burn, 5)), nc)
+			var tc := Color(nc, 1.0) if (ready or burn > 0.0) else Color(1, 1, 1, 0.3)
+			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 4), "N2O", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, tc)
+			c.draw_string(UI.body(600), Vector2(0, c.size.y - 22), "NITROUS" if ready or burn > 0.0 else "next lap", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 13, Color(tc, 0.8))
 		"up":
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
 		"down":
@@ -644,7 +663,7 @@ func _draw_speedo() -> void:
 	var c := Vector2(g.size.x * 0.5, 140.0)
 	var r := 82.0
 	var red: float = car.spec.redline
-	var x := clampf(car.rpm / red, 0.0, 1.0)
+	var x := clampf(car.rpm_needle / red, 0.0, 1.0)
 	var zones := []
 	var hot := false
 	var f := UI.display(700)
@@ -865,6 +884,9 @@ func _on_pad_down(p: String) -> void:
 	elif p == "shift":
 		if race and race.drag_mode:
 			race.drag_mode.shift()
+	elif p == "nos":
+		if race:
+			race.player_nos()
 	elif p == "up":
 		car.shift_up()
 	elif p == "down":
@@ -990,6 +1012,12 @@ func _process(delta: float) -> void:
 	_tick -= delta
 	if dial.visible:
 		dial.queue_redraw()
+	if pads.has("nos") and car:
+		# redraw the nitrous button only when what it shows changes
+		var ns := [mini(car.nos_left, 1), snappedf(car.nos_t / car.NOS_TIME, 0.02)]
+		if ns != pads.nos.get_meta("nos", []):
+			pads.nos.set_meta("nos", ns)
+			pads.nos.queue_redraw()
 	if drag and pads.has("gas") and race and race.drag_mode:
 		var dm = race.drag_mode
 		var as_shift: bool = dm.running or dm.done

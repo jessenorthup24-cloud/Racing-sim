@@ -7,6 +7,7 @@ const Perf = preload("res://scripts/perf.gd")
 const Shaders = preload("res://scripts/shaders.gd")
 const CarPaint = preload("res://scripts/car_paint.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
+const CarGlow = preload("res://scripts/car_glow.gd")
 const GameS = preload("res://scripts/game.gd")
 const Emblems := preload("res://scripts/emblems.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
@@ -507,6 +508,7 @@ func show_car(id: String) -> void:
 		CarPaint.repaint(inst, id, game.paint(id))
 		CarDecals.ride_visual(inst, game.ride(id))
 		CarDecals.apply(inst, game.decals(id))
+		CarGlow.apply(inst, base.dims, game.glow(id))
 	show_inst = inst
 	_frame_cam(base.dims.length)
 	inst.position = turntable.to_local(turntable.global_position + side * 11.0)
@@ -2720,6 +2722,7 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 func _paint(v: VBoxContainer, id: String) -> void:
 	if not CarPaint.can_paint(id):
 		v.add_child(UI.label("This car keeps its factory livery.", 16, UI.MUTED))
+		_neon(v, id)
 		return
 	var cur: Dictionary = game.paint(id)
 	var name_l := UI.label(CarPaint.colour_name(str(cur.c)), 18, UI.TEXT, UI.body(600))
@@ -2782,6 +2785,97 @@ func _paint(v: VBoxContainer, id: String) -> void:
 		game.set_paint(id, str(game.paint(id).c), CarPaint.FINISHES[k][0])
 		_respray(id)))
 	v.add_child(UI.label("Resprays are free and you can change back any time.", 14, UI.MUTED))
+	_neon(v, id)
+
+
+## Neon underglow and the nitrous flame colour (build 82): free looks, shown on the car at once.
+func _neon(v: VBoxContainer, id: String) -> void:
+	v.add_child(UI.spacer(0, 6))
+	var gl := UI.label(CarGlow.colour_name(CarGlow.GLOW, game.glow(id)), 18, UI.TEXT, UI.body(600))
+	var gt := UI.hbox(10)
+	gt.add_child(UI.label("Neon underglow", 16, UI.MUTED, UI.body(500)))
+	gt.add_child(gl)
+	v.add_child(gt)
+	v.add_child(_swatches(CarGlow.GLOW, game.glow(id), func(hx: String, nm: String):
+		game.set_glow(id, hx)
+		gl.text = nm
+		if show_inst and is_instance_valid(show_inst) and show_id == id:
+			CarGlow.apply(show_inst, game.base(id).dims, hx)))
+	v.add_child(UI.spacer(0, 4))
+	var fl := UI.label(CarGlow.colour_name(CarGlow.FLAME, game.flame(id)), 18, UI.TEXT, UI.body(600))
+	var ft := UI.hbox(10)
+	ft.add_child(UI.label("Nitrous flame", 16, UI.MUTED, UI.body(500)))
+	ft.add_child(fl)
+	v.add_child(ft)
+	v.add_child(_swatches(CarGlow.FLAME, game.flame(id), func(hx: String, nm: String):
+		game.set_flame(id, hx)
+		fl.text = nm
+		_flame_preview(id)))
+	var nl := UI.label("Tap N2O in a race for a short boost. You get a bottle at the start and a new one each lap.", 14, UI.MUTED)
+	nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	nl.custom_minimum_size = Vector2(300, 0)
+	v.add_child(nl)
+
+
+## A row of colour swatches; `list` holds [hex, name] pairs, "" drawn as Off.
+func _swatches(list: Array, cur: String, pick: Callable) -> GridContainer:
+	var grid := GridContainer.new()
+	grid.columns = 8
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	var all := []
+	for p in list:
+		var hex: String = p[0]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(52, 52)
+		b.tooltip_text = p[1]
+		b.focus_mode = Control.FOCUS_ALL
+		var sel := [cur == hex]
+		b.draw.connect(func():
+			var r := Rect2(Vector2(6, 6), b.size - Vector2(12, 12))
+			if hex == "":
+				b.draw_rect(r, Color(0.08, 0.08, 0.1))
+				b.draw_line(r.position + Vector2(6, r.size.y - 6), r.position + Vector2(r.size.x - 6, 6), Color(1, 1, 1, 0.55), 2.0)
+			else:
+				var col := Color(hex)
+				b.draw_rect(r, Color(col, 0.28))
+				b.draw_rect(r.grow(-7), col)
+			b.draw_rect(r, Color(1, 1, 1, 0.18), false, 1.0)
+			if sel[0]:
+				b.draw_rect(Rect2(Vector2(1, 1), b.size - Vector2(2, 2)), UI.TEXT, false, 2.0)
+			elif b.has_focus():
+				b.draw_rect(Rect2(Vector2(1, 1), b.size - Vector2(2, 2)), UI.ACCENT, false, 2.0))
+		for st in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+		all.append([b, sel])
+		var nm: String = p[1]
+		b.pressed.connect(func():
+			UI._click()
+			for sw in all:
+				sw[1][0] = false
+				sw[0].queue_redraw()
+			sel[0] = true
+			b.queue_redraw()
+			pick.call(hex, nm))
+		b.focus_entered.connect(b.queue_redraw)
+		b.focus_exited.connect(b.queue_redraw)
+		grid.add_child(b)
+	return grid
+
+
+## The flames out of the back of the car on show, for a moment, in its colour.
+func _flame_preview(id: String) -> void:
+	if show_inst == null or not is_instance_valid(show_inst) or show_id != id:
+		return
+	var fx = show_inst.get_node_or_null("NosFx")
+	if fx == null:
+		var b: Dictionary = game.base(id)
+		fx = preload("res://scripts/nos_fx.gd").new()
+		fx.name = "NosFx"
+		fx.build(b.dims, str(b.get("type", "")) in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck", "van"])
+		show_inst.add_child(fx)
+	fx.set_colour(game.flame(id))
+	fx.preview(1.6)
 
 
 # ------------------------------------------------------------------ decals (build 13)

@@ -7,6 +7,7 @@ const Music = preload("res://scripts/music.gd")
 const UI = preload("res://scripts/ui.gd")
 const Variants = preload("res://scripts/variants.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
+const CarGlow = preload("res://scripts/car_glow.gd")
 const Toon = preload("res://scripts/toon.gd")
 const SAVE_PATH := "user://save.json"
 const VERSION := "0.2.0"
@@ -410,6 +411,10 @@ func _sanitize() -> void:
 			var fn := str(e.paint.get("f", "gloss"))
 			if (hx == "" or (hx.length() == 6 and hx.is_valid_hex_number())) and fn in ["gloss", "metal", "matte"]:
 				owned[str(id)].paint = {"c": hx, "f": fn}
+		if e.has("glow") and str(e.glow) != "" and CarGlow.valid_glow(str(e.glow)):
+			owned[str(id)].glow = str(e.glow)
+		if e.has("flame") and CarGlow.valid_flame(str(e.flame)):
+			owned[str(id)].flame = str(e.flame)
 	save.owned = owned
 	if not save.owned.has(save.current):
 		save.current = save.owned.keys()[0] if not save.owned.is_empty() else ""
@@ -509,7 +514,7 @@ func _sanitize() -> void:
 	var lay := {}
 	for n in st.touch_layout:
 		var e = st.touch_layout[n]
-		if e is Dictionary and str(n) in ["left", "right", "gas", "brake", "hand", "up", "down"]:
+		if e is Dictionary and str(n) in ["left", "right", "gas", "brake", "hand", "up", "down", "nos"]:
 			lay[str(n)] = {"x": clampf(float(e.get("x", 0.5)), 0.0, 1.0), "y": clampf(float(e.get("y", 0.5)), 0.0, 1.0), "s": clampf(float(e.get("s", 1.0)), 0.5, 1.8)}
 	st.touch_layout = lay
 	# songs switched off (build 47): known song ids only, and never all of them
@@ -871,6 +876,32 @@ func set_paint(id: String, hex: String, finish: String) -> void:
 	if not owned(id):
 		return
 	save.owned[id].paint = {"c": hex, "f": finish}
+	save_soon()
+
+
+## Neon underglow colour (hex, "" for none) and nitrous flame colour of an owned car (build 82).
+func glow(id: String) -> String:
+	return str(entry(id).get("glow", "")) if owned(id) else ""
+
+
+func flame(id: String) -> String:
+	return str(entry(id).get("flame", CarGlow.FLAME_DEFAULT)) if owned(id) else CarGlow.FLAME_DEFAULT
+
+
+func set_glow(id: String, hx: String) -> void:
+	if not owned(id) or not CarGlow.valid_glow(hx):
+		return
+	if hx == "":
+		save.owned[id].erase("glow")
+	else:
+		save.owned[id].glow = hx
+	save_soon()
+
+
+func set_flame(id: String, hx: String) -> void:
+	if not owned(id) or not CarGlow.valid_flame(hx):
+		return
+	save.owned[id].flame = hx
 	save_soon()
 
 

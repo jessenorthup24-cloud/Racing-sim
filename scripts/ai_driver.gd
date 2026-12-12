@@ -298,7 +298,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	# never ask for more angle than the front tyres can use at this speed
 	var spd := maxf(absf(v), 4.0)
 	var a_lat: float = car.spec.tire_mu * Perf.ARCADE_GRIP * G * (1.0 + 0.5 * AIR * car.spec.cl_a * spd * spd / (car.mass * G))
-	var peak := deg_to_rad(9.0 if not car.spec.race else 6.5)
+	var peak: float = deg_to_rad(9.0 if not car.spec.race else 6.5) * car.slip_scale   # smaller in the rain (build 82)
 	var lim := clampf(atan(wb * a_lat / (spd * spd)) + peak * AI_PEAK, deg_to_rad(2.5), lock)
 	# asking for more lock than the tyres have: the car is running wide, so lift and scrub speed
 	if absf(delta) > lim and v > 8.0:
@@ -452,6 +452,8 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	car.in_throttle = thr
 	car.in_brake = brk
 	car.in_handbrake = 0.0
+	if race_on and car.nos_left > 0 and car.nos_t <= 0.0 and thr > 0.95 and brk == 0.0 and rec == 0:
+		_nitrous(dt, v)
 	if _trace and Engine.get_physics_frames() % 15 == 0 and idx >= _trace_a and idx <= _trace_b:
 		print("TR %s idx %d lat %+.1f line %+.1f off %+.1f latoff %+.1f wander %+.1f v %.0f vt %.0f steer %+.2f slip %+.2f wl %.1f wr %.1f" % [name, idx, lat, track.line[idx], off, lat_off, wander, v * 3.6, vt * 3.6, car.in_steer, slip_ang, wall_l, wall_r])
 	if race_on:
@@ -464,6 +466,23 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		if car.pit_cap < 0.0 and _turn_round(dt, v, cars):
 			return
 	_recover(dt, v)
+
+
+## Nitrous (build 82): opened on a straight long enough to use the whole bottle, at full throttle
+## and pointing down the road. Not at a fixed spot: a driver chasing someone or being chased goes
+## for it sooner, and one that is sliding or sat at the grip limit waits.
+func _nitrous(dt: float, v: float) -> void:
+	if race_t < 3.0 or sat_t > 0.05 or car.slip_max > 1.0 or absf(car.in_steer) > 0.35:
+		return
+	# the road over the next three and a half seconds must be no slower than now
+	var reach: float = v * float(car.NOS_TIME) + 30.0
+	var n: int = int(reach / float(track.step))
+	for k in range(1, 6):
+		if profile[track.idx(idx + n * k / 5)] < v + 4.0:
+			return
+	var urge := 0.35 + 0.5 * aggression + 1.2 * chase + 0.8 * pressure
+	if rng.randf() < dt * urge:
+		car.fire_nos()
 
 
 ## Turning round after a spin or a hit (update 57). Jesse wanted rivals that sort themselves out

@@ -20,6 +20,7 @@ var _corner_scale := 1.0   # less on tall, narrow road cars that would tip onto 
 
 signal impact(car, strength: float, pos: Vector3, other)
 signal shifted(car, gear: int)
+signal nos_fired(car)
 
 var spec: Dictionary
 var car_id := ""
@@ -53,6 +54,20 @@ var launch_mul := 1.0
 var launch_grip := 1.0
 var launch_push := 0.0   # share of g pushed forward early in a good launch, fading over launch_t
 var _launch_len := 1.0
+# a perfect or good start carries the car off the line (build 82, Jesse: the revs fell away
+# at the green and the throttle had to be pressed again): the throttle is held for the
+# launch at least this much, and the clutch slips at the revs you launched with
+var launch_hold := 0.0
+# nitrous (build 82, Jesse: "a nice little boost but shouldnt be game breaking", 3 to 4 seconds).
+# A bottle gives NOS_TIME seconds of boost; the race hands out the bottles.
+const NOS_TIME := 3.5
+const NOS_BOOST := 0.15   # more engine torque (traction control may take some of it in low gears)
+const NOS_PUSH := 0.04    # and a push of this share of g, so a car short of grip still feels it
+var nos_left := 0        # bottles ready
+var nos_t := 0.0         # seconds of burn left
+var nos_hex := "3d7bff"  # flame colour
+var nos_fx: Node3D = null
+var _launch_rpm := 0.0
 var drift_assist := false
 var drift := 0.0
 var drift_beta := 0.0            # signed slide angle in radians (negative: tail out to the left)
@@ -71,6 +86,12 @@ var _prev_thr := 0.0
 # --- drivetrain state
 var gear := 1  # -1 reverse, 0 neutral, 1.. forward
 var rpm := 900.0
+# what the dials show (build 82, Jesse: the drag needle glitched). The engine rpm saws by a few
+# hundred rpm at 10 to 12 Hz while traction control works the wheelspin, and at 30 fps that reads
+# as a stutter. An alpha-beta filter takes the saw out but tracks a rising rev with almost no lag,
+# so the shift band still reads true.
+var rpm_needle := 900.0
+var _needle_v := 0.0
 var throttle_eff := 0.0
 var shift_timer := 0.0
 var pending_gear := 1
@@ -138,6 +159,10 @@ var pit_cap := -1.0        # m/s speed limit in the pit lane, 0 = stopped in the
 # set by the race each tick: 0..1 share of the slipstream of a car ahead
 var draft := 0.0
 var curb_grip := 0.96   # lower in the wet: painted kerbs get slippery
+# in the rain (build 82) the tyres reach their lower peak grip at smaller slip, so they answer
+# the wheel and the pedals as firmly as in the dry on a straight and only give up sooner at
+# the limit: braking and hard cornering. 1.0 in the dry; the race sets it with the wet grip.
+var slip_scale := 1.0
 # wall scrapes (for sparks): time left, where, and how hard
 var scrape_t := 0.0
 var scrape_point := Vector3.ZERO
@@ -318,6 +343,35 @@ func _fix_materials(n: Node) -> void:
 	CarPaint.apply(n, lights_mat)
 
 
+## Open a bottle of nitrous. False when none is left, one is already burning, or the car can't go.
+func fire_nos() -> bool:
+	if nos_left <= 0 or nos_t > 0.0 or frozen_input or prestart or gear < 1:
+		return false
+	nos_left -= 1
+	nos_t = NOS_TIME
+	nos_fired.emit(self)
+	return true
+
+
+var _nos_vis := false
+
+
+## The flames follow nos_t, which a rewind or a replay may also set.
+func _nos_flames() -> void:
+	var on := nos_t > 0.0
+	if on == _nos_vis:
+		return
+	_nos_vis = on
+	if nos_fx == null:
+		if not on:
+			return
+		nos_fx = preload("res://scripts/nos_fx.gd").new()
+		nos_fx.build(spec.dims, spec.type in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck", "van"])
+		model.add_child(nos_fx)
+	nos_fx.set_colour(nos_hex)
+	nos_fx.set_on(on)
+
+
 func set_night(on: bool) -> void:
 	night = on
 	# with working lamps the model's own lamp paint only glows faintly (indicators, light bars);
@@ -356,6 +410,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	_update_controls(dt)
 	if launch_push > 0.0 and launch_t > 0.0 and grounded >= 3 and in_throttle > 0.5:
 		st.apply_central_force(fwd * mass * G * launch_push * clampf(launch_t / _launch_len, 0.0, 1.0))
+	if nos_t > 0.0 and grounded >= 3 and in_throttle > 0.5 and gear > 0 and shift_timer <= 0.0:
+		st.apply_central_force(fwd * mass * G * NOS_PUSH * minf(1.0, nos_t * 2.0))
 
 	# aero
 	var v2 := speed * speed
@@ -435,6 +491,16 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	wheel_rpm = wheel_rpm / maxf(1, driven.size()) * 60.0 / TAU
 	var ratio := _ratio()
 	var t_engine := _engine(dt, wheel_rpm, ratio)
+	if nos_t > 0.0:
+		nos_t = maxf(0.0, nos_t - dt)
+	if prestart:
+		rpm_needle = rpm
+		_needle_v = 0.0
+	else:
+		rpm_needle += _needle_v * dt
+		var nr := rpm - rpm_needle
+		rpm_needle += 0.08 * nr
+		_needle_v += 0.004 * nr / dt
 	var t_axle = t_engine * ratio * spec.final_drive * 0.9
 	_split_torque(t_axle)
 	_brakes()
@@ -448,8 +514,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	var stiff: float = spec.tire_stiff
 	if wear_on:
 		tyre_wear = minf(1.0, tyre_wear + absf(speed) * dt * wear_per_m + dt * 0.0015 * clampf(slip_max - 1.1, 0.0, 1.5))
-	var k_peak := 0.11 / stiff if not spec.race else 0.085 / stiff
-	var a_peak := deg_to_rad(9.0 if not spec.race else 6.5) / stiff
+	var k_peak := (0.11 / stiff if not spec.race else 0.085 / stiff) * slip_scale
+	var a_peak := deg_to_rad(9.0 if not spec.race else 6.5) / stiff * slip_scale
 	# past the peak the tyres keep most of their grip and fall off slowly, so a slide is easy to
 	# hold and to catch (arcade feel, build 12; was 0.80/0.74 over a narrower range)
 	var slide := 0.90 if not spec.race else 0.86
@@ -601,6 +667,11 @@ func launch() -> String:
 		launch_push = 0.16
 		launch_t = 1.8
 	_launch_len = launch_t
+	launch_hold = 1.0 if kind == "perfect" else (0.9 if kind == "good" else 0.0)
+	_launch_rpm = rpm if launch_hold > 0.0 else 0.0
+	# the throttle you were holding on the line carries straight on, rather than easing in
+	# from nothing (which dropped the needle to idle for a moment at the green)
+	throttle_eff = maxf(throttle_eff, maxf(_rev_in, launch_hold))
 	prestart = false
 	return kind
 
@@ -768,6 +839,11 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 			launch = 0.0
 		# clutch slips below the launch revs when pulling away, then locks to the wheels
 		var pulling_away := absi(gear) == 1 and absf(speed) < 9.0
+		if _launch_rpm > 0.0 and gear == 1:
+			# a launched start slips the clutch at the revs you launched with, so the needle stays
+			# in the green while the car pulls away, then follows the wheels
+			launch = maxf(launch, _launch_rpm)
+			pulling_away = absf(speed) < 14.0
 		rpm = coupled if (coupled >= launch or not pulling_away) else launch
 		rpm = maxf(rpm, idle)
 	if rpm >= red:
@@ -781,6 +857,8 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 	engine_load = thr
 	var x := rpm / red
 	var t := t_peak * Perf.torque_shape(spec, x) * thr * tc_cut * launch_mul
+	if nos_t > 0.0:
+		t *= 1.0 + NOS_BOOST
 	if thr < 0.05 and not cut and ratio != 0.0 and coupled > idle * 1.3 + 200.0:
 		t -= t_peak * (0.10 + 0.18 * x) * (0.4 if spec.electric else 1.0)
 	# automatic gearbox, judged on the revs the wheels give in each gear
@@ -882,8 +960,8 @@ func _brakes() -> void:
 		if abs_on and in_brake > 0.1 and w.contact and speed_abs > 3.0:
 			# ABS holds the tyre just under its peak, and further under while it is also turning,
 			# so braking leaves room for steering
-			var kp: float = (0.11 if not spec.race else 0.085) / spec.tire_stiff
-			var ap := tan(deg_to_rad(9.0 if not spec.race else 6.5) / spec.tire_stiff)
+			var kp: float = (0.11 if not spec.race else 0.085) / spec.tire_stiff * slip_scale
+			var ap := tan(deg_to_rad(9.0 if not spec.race else 6.5) / spec.tire_stiff * slip_scale)
 			var sy_w := absf(tan(w.alpha)) / ap
 			var lim := -kp * clampf(1.0 - 0.5 * sy_w, 0.45, 0.95)
 			if w.kappa < lim:
@@ -912,6 +990,8 @@ func _update_controls(dt: float) -> void:
 			launch_mul = 1.0
 			launch_grip = 1.0
 			launch_push = 0.0
+			launch_hold = 0.0
+			_launch_rpm = 0.0
 	if frozen_input:
 		_rev_in = in_throttle if prestart else 0.0
 		in_throttle = 0.0
@@ -926,6 +1006,15 @@ func _update_controls(dt: float) -> void:
 			in_brake = maxf(in_brake, clampf((speed - pit_cap) * 0.25, 0.0, 0.8))
 		elif speed > pit_cap - 1.5:
 			in_throttle = minf(in_throttle, 0.25)
+	# a good start keeps pulling on its own until the launch is over; a touch of the brake ends it
+	if launch_hold > 0.0 and not frozen_input:
+		# (the brake held on the line is still on for the first moment after the green)
+		if in_brake > 0.5 and _launch_len - launch_t > 0.3:
+			launch_hold = 0.0
+			_launch_rpm = 0.0
+		else:
+			in_throttle = maxf(in_throttle, launch_hold)
+			in_brake = 0.0
 	# reverse: hold brake at a stop to back up, brake pedal becomes the throttle
 	var thr := in_throttle
 	var brk := in_brake
@@ -964,8 +1053,8 @@ func _update_controls(dt: float) -> void:
 	var tc_target := 1.0
 	if tc_on and thr > 0.0 and gear > 0:
 		var worst := 0.0
-		var kp = (0.11 if not spec.race else 0.085) / spec.tire_stiff
-		var ap := tan(deg_to_rad(9.0 if not spec.race else 6.5) / spec.tire_stiff)
+		var kp = (0.11 if not spec.race else 0.085) / spec.tire_stiff * slip_scale
+		var ap := tan(deg_to_rad(9.0 if not spec.race else 6.5) / spec.tire_stiff * slip_scale)
 		for w in _driven_wheels():
 			if w.contact and w.kappa > 0.02:
 				var sx: float = w.kappa / kp
@@ -987,7 +1076,7 @@ func _update_controls(dt: float) -> void:
 		# full input asks for roughly the peak-grip steering angle at this speed
 		var a_lat: float = spec.tire_mu * Perf.ARCADE_GRIP * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo * (1.0 + CORNER_GRIP * _corner_scale * ASSIST_CG)
 		var geo := atan(wheelbase * a_lat / (speed_abs * speed_abs))
-		var peak := deg_to_rad(9.0 if not spec.race else 6.5)
+		var peak := deg_to_rad(9.0 if not spec.race else 6.5) * slip_scale
 		var lim_a := clampf(geo + peak * assist_peak, deg_to_rad(3.0), lock)
 		target = in_steer * lim_a / lock
 		# counter-steer help when the rear steps out
@@ -1108,6 +1197,8 @@ func _vis_step() -> void:
 func _process(delta: float) -> void:
 	if not _vis_queue.is_empty():
 		_vis_step()
+	if nos_t > 0.0 or _nos_vis:
+		_nos_flames()
 	_update_vis_steer(delta)
 	for w in wheels:
 		if w.pivot == null:
