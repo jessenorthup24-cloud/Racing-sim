@@ -421,6 +421,23 @@ static func rarity_tag(r: int, size := 13) -> Control:
 	return p
 
 
+const USE_TAGS := {
+	"circuit": {"name": "Circuit", "color": Color("6fb7ff"), "desc": "grip and braking for bends; quicker round a lap than in a straight line"},
+	"drag": {"name": "Drag", "color": Color("ffb14a"), "desc": "quick off the line and strong at the top end; quicker in a straight line than round a lap"},
+	"allround": {"name": "All-round", "color": Color("b9c0cc"), "desc": "as good in a straight line as round a lap"},
+}
+
+## What a car is best at (update 97), as an outlined pill beside its rarity.
+static func use_tag(kind: String, size := 13) -> Control:
+	var t: Dictionary = USE_TAGS.get(kind, USE_TAGS.allround)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", sb(Color(t.color, 0.12), t.color, 6, 1, Vector4(8, 0, 8, 0)))
+	p.add_child(label(str(t.name).to_upper(), size, t.color, display(700), HORIZONTAL_ALIGNMENT_CENTER))
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
+
+
 static func money(n: int, size := 22, color := TEXT) -> Label:
 	return label("$" + preload("res://scripts/game.gd").fmt_money(n), size, color, display(600))
 

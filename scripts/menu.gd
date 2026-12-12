@@ -40,6 +40,7 @@ var series_sel := ""       # the series open on the Series page ("" lists them a
 var dealer_body := "all"   # dealer filter by body type ("all" or a GameS.BODIES id)
 var dealer_sort := 0       # 0 price low-high, 1 price high-low, 2 PI, 3 name, 4 rarest
 var dealer_rarity := -1    # dealer filter by rarity (update 70): -1 all, 0 Common to 4 Legendary
+var dealer_use := OS.get_environment("APEX_DEALER_USE")       # dealer filter by what a car is best at (update 97): "" all, "circuit", "drag", "allround"
 var _dealer_from := "home" # the page the dealer was opened from (its Back button)
 var left_shade: TextureRect
 var _full := false         # the dealer's full-screen layout is up
@@ -125,7 +126,10 @@ func _ready() -> void:
 		game.return_page = "home"
 	if int(game.refund.total) > 0 and not game.get_meta("refund_note", false):
 		game.set_meta("refund_note", true)
-		_later(func(): _toast("Formula cars have left the game. Refunded $%s for %s." % [GameS.fmt_money(int(game.refund.total)), ", ".join(game.refund.names)], 7.0))
+		_later(func(): _toast("Retired cars have left the game. Refunded $%s for %s." % [GameS.fmt_money(int(game.refund.total)), ", ".join(game.refund.names)], 7.0))
+	if game.gift_note != "" and not game.get_meta("gift_note", false):
+		game.set_meta("gift_note", true)
+		_later(func(): _toast(game.gift_note, 7.0))
 	if not game.get_meta("merge_note", false) and (not game.merge_note.moved.is_empty() or not game.merge_note.refunded.is_empty()):
 		game.set_meta("merge_note", true)
 		var parts: Array = []
@@ -2140,7 +2144,7 @@ func _drag_modal(e: Dictionary) -> void:
 			show_car(oid)
 			_close_modal()
 			_drag_modal(e)))
-	var tip := UI.label("On the strip, power and weight count for more than grip: engine and weight upgrades in the Garage do the most here, within the class limit.", 14, UI.MUTED)
+	var tip := UI.label("On the strip, power and weight count for more than grip. Cars tagged Drag do best here, and engine, weight and gearbox upgrades help most.", 14, UI.MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(tip)
 	var bh := UI.hbox(10)
@@ -2592,6 +2596,7 @@ func _page_garage() -> void:
 	nh.add_child(nm)
 	nh.add_child(UI.class_badge(game.cls(id), game.pi(id), 20))
 	nh.add_child(UI.rarity_tag(game.rarity(id), 14))
+	nh.add_child(UI.use_tag(game.car_tag(id), 14))
 	v.add_child(nh)
 	# owned strip
 	var strip := ScrollContainer.new()
@@ -2866,6 +2871,12 @@ func _fit_card(id: String, cb: Callable) -> Control:
 	badge.position = Vector2(8, 6)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(badge)
+	var ut := UI.use_tag(game.car_tag(id), 10)
+	ut.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	ut.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ut.offset_right = -8
+	ut.offset_top = 7
+	b.add_child(ut)
 	var bs: Dictionary = game.base(id)
 	var nl := UI.label(str(bs.name).trim_prefix(str(bs.get("make", "")) + " "), 14, UI.TEXT, UI.body(600))
 	nl.clip_text = true
@@ -3509,6 +3520,7 @@ func _info(v: VBoxContainer, id: String) -> void:
 	var lines := [
 		["Type", _type_name(b.type)],
 		["Rarity", "%s, among the %s class" % [str(UI.rarity(game.rarity(id)).name), str(b.get("cls", game.cls(id).id))]],
+		["Best at", "%s: %s" % [str(UI.USE_TAGS[game.car_tag(id)].name), str(UI.USE_TAGS[game.car_tag(id)].desc)]],
 		["Power", "%d hp  (%d kW)" % [int(sp.power_kw * 1.341), int(sp.power_kw)]],
 		["Weight", "%d kg, %d%% on the front" % [int(sp.mass), int(sp.weight_front * 100)]],
 		["Drive", "%s, %s diff" % [b.drive, "limited-slip" if sp.diff == "lsd" else "open"]],
@@ -3575,6 +3587,8 @@ func _dealer_list() -> Array:
 			return false
 		if dealer_rarity >= 0 and int(c.get("rarity", 0)) != dealer_rarity:
 			return false
+		if dealer_use != "" and game.car_tag(c.id) != dealer_use:
+			return false
 		return dealer_body == "all" or game.body(c.id) == dealer_body)
 	match dealer_sort:
 		0: list.sort_custom(func(x, y): return int(x.price) < int(y.price))
@@ -3613,7 +3627,7 @@ func _page_dealer() -> void:
 	bsc.custom_minimum_size = Vector2(0, 46)
 	var bh := UI.hbox(6)
 	bsc.add_child(bh)
-	var in_cls: Array = game.cars.filter(func(c): return (dealer_cls == "All" or Perf.pi_class(int(c.pi)).id == dealer_cls) and (dealer_rarity < 0 or int(c.get("rarity", 0)) == dealer_rarity))
+	var in_cls: Array = game.cars.filter(func(c): return (dealer_cls == "All" or Perf.pi_class(int(c.pi)).id == dealer_cls) and (dealer_rarity < 0 or int(c.get("rarity", 0)) == dealer_rarity) and (dealer_use == "" or game.car_tag(c.id) == dealer_use))
 	var opts := [["all", "All types", in_cls.size()]]
 	for bd in GameS.BODIES:
 		var n := 0
@@ -3654,6 +3668,16 @@ func _page_dealer() -> void:
 		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 			rb.add_theme_color_override(fc, UI.rarity(dealer_rarity).color.lightened(0.35))
 	r3.add_child(rb)
+	# what it is best at (update 97): cycles All, Circuit, Drag, All-round
+	var uses := ["", "circuit", "drag", "allround"]
+	var ub := UI.button("Best at: " + ("All" if dealer_use == "" else str(UI.USE_TAGS[dealer_use].name)), func():
+		dealer_use = uses[(uses.find(dealer_use) + 1) % uses.size()]
+		dealer_sel = ""
+		_go("dealer"), false, 200, 44)
+	if dealer_use != "":
+		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+			ub.add_theme_color_override(fc, UI.USE_TAGS[dealer_use].color)
+	r3.add_child(ub)
 	top.add_child(r3)
 
 	# bottom: the car picked, then the strip
@@ -3669,6 +3693,8 @@ func _page_dealer() -> void:
 		var what := "No cars of that type" if dealer_body != "all" else "No cars"
 		if dealer_rarity >= 0:
 			what = "No %s cars%s" % [str(UI.rarity(dealer_rarity).name), " of that type" if dealer_body != "all" else ""]
+		if dealer_use != "":
+			what += " best at %s" % str(UI.USE_TAGS[dealer_use].name).to_lower()
 		none.add_child(UI.label(what + (" in class %s." % dealer_cls if dealer_cls != "All" else "."), 17, UI.MUTED))
 		bot.add_child(none)
 		show_car(game.current())
@@ -3687,6 +3713,7 @@ func _page_dealer() -> void:
 	var pi_now: int = game.pi(sid) if game.owned(sid) else int(sel.pi)
 	nr.add_child(UI.class_badge(Perf.pi_class(pi_now), pi_now, 16))
 	nr.add_child(UI.rarity_tag(game.rarity(sid), 14))
+	nr.add_child(UI.use_tag(game.car_tag(sid), 14))
 	iv.add_child(nr)
 	var stx := Perf.stats(Perf.build(sel))
 	iv.add_child(UI.label("%s      %d hp      %d kg      %s      %d mph" % [game.body_name(game.body(sid)), int(sel.power_kw * 1.341), int(sel.mass), sel.drive, int(stx.top_kmh / 1.609)], 14, UI.MUTED))
@@ -3770,6 +3797,14 @@ func _dealer_card(c: Dictionary) -> Control:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(tr)
 	b.add_child(rl)
+	var ut: Dictionary = UI.USE_TAGS[game.car_tag(c.id)]
+	var ul := UI.label(str(ut.name).to_upper(), 10, ut.color, UI.display(700), HORIZONTAL_ALIGNMENT_RIGHT)
+	ul.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	ul.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	ul.offset_right = -9
+	ul.offset_top = 5
+	ul.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(ul)
 	var nm := UI.label(c.name.trim_prefix(c.make + " "), 13, UI.TEXT, UI.body(600))
 	nm.position = Vector2(10, 80)
 	nm.size = Vector2(140, 18)
@@ -3844,6 +3879,7 @@ func _start_inspect() -> void:
 	nmh.position = Vector2(28, 30)
 	nmh.add_child(UI.label(game.base(show_id).name, 22, UI.TEXT, UI.display(700)))
 	nmh.add_child(UI.rarity_tag(game.rarity(show_id), 14))
+	nmh.add_child(UI.use_tag(game.car_tag(show_id), 14))
 	nmh.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(nmh)
 	var hint := UI.label("Drag to turn  ·  pinch to zoom", 15, UI.MUTED, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
@@ -4164,6 +4200,7 @@ func _starter_modal() -> void:
 		var th := UI.hbox(8)
 		th.add_child(UI.caps(_type_name(b.type), 12))
 		th.add_child(UI.spacer(0, 0, true))
+		th.add_child(UI.use_tag(game.car_tag(id), 11))
 		th.add_child(UI.rarity_tag(game.rarity(id), 11))
 		pv.add_child(th)
 		pv.add_child(UI.label(b.name, 22, UI.TEXT, UI.display(700)))

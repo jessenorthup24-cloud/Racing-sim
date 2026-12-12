@@ -236,7 +236,7 @@ func default_save() -> Dictionary:
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
 		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
-		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "profile": {"name": "", "emblem": "piston_skull"},
+		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "gifts": [], "profile": {"name": "", "emblem": "piston_skull"},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -329,8 +329,30 @@ func load_game() -> void:
 	if (not had_file or old_v.naturalnocasecmp_to("0.1.4") < 0) and high_end_gpu() and int(save.settings.quality) == 1:
 		save.settings.quality = 2
 	save.version = VERSION
-	if load_source in ["recovered", "backup"] or int(refund.total) > 0 or not merge_note.moved.is_empty() or not merge_note.refunded.is_empty():
+	_one_time_refunds()
+	if load_source in ["recovered", "backup"] or int(refund.total) > 0 or gift_note != "" or not merge_note.moved.is_empty() or not merge_note.refunded.is_empty():
 		save_game()
+
+
+var gift_note := ""   # a one-time refund paid on this launch, for the menu to say
+
+
+## One-time refunds, each paid once per save (update 97): the Raiden Aero GT-R's upgrades, bought
+## for drag races when its PI promised more straight-line pace than it had. The parts stay on.
+func _one_time_refunds() -> void:
+	var gifts: Array = save.gifts
+	if not "raiden_upgrades_97" in gifts:
+		gifts.append("raiden_upgrades_97")
+		var id := "Car_155"
+		if save.owned.has(id) and by_id.has(id):
+			var spent := 0
+			for cat in save.owned[id].get("upgrades", {}):
+				for lv in range(1, clampi(int(save.owned[id].upgrades[cat]), 0, 3) + 1):
+					spent += Perf.upgrade_cost(price(id), str(cat), lv)
+			if spent > 0:
+				save.money = int(save.money) + spent
+				gift_note = "Refunded $%s for the Raiden Aero GT-R's upgrades. The parts stay on." % fmt_money(spent)
+	save.gifts = gifts
 
 
 ## Make every field the type and range the game expects, whatever an old or damaged file held.
@@ -917,6 +939,16 @@ func pi(id: String) -> int:
 
 func cls(id: String) -> Dictionary:
 	return Perf.pi_class(pi(id))
+
+
+var _car_tags := {}
+
+## "circuit", "drag" or "allround": what the car is best at, from data/car_tags.json
+## (tools/gen_car_tags.gd, update 97).
+func car_tag(id: String) -> String:
+	if _car_tags.is_empty() and FileAccess.file_exists("res://data/car_tags.json"):
+		_car_tags = JSON.parse_string(FileAccess.get_file_as_string("res://data/car_tags.json"))
+	return str(_car_tags.get(id, "allround"))
 
 
 func price(id: String) -> int:
