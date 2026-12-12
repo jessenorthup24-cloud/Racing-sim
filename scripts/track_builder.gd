@@ -2,6 +2,7 @@ extends Node3D
 ## Builds a whole street circuit at runtime from its track data: road, curbs, runoff, walls with
 ## catch fencing, city blocks, trees, lamps, grandstands, start gantry, water, sky and lighting.
 
+const Sponsors = preload("res://scripts/sponsors.gd")
 const Shaders = preload("res://scripts/shaders.gd")
 const Toon = preload("res://scripts/toon.gd")
 const Crowd = preload("res://scripts/crowd.gd")
@@ -237,6 +238,7 @@ func build(t, q: int = 2, at_time := "") -> void:
 	_buildings()
 	_trees_and_lamps()
 	_landmarks()
+	Sponsors.place(self)
 	crowd_count = Crowd.populate(self)
 	_flush_multimeshes()
 
