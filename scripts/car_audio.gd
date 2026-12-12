@@ -32,6 +32,9 @@ var near_boost := 0.0
 var _dop := 1.0
 static var listener_pos := Vector3.INF
 static var listener_vel := Vector3.ZERO
+## Engines and tyres dip by this many dB while Dee talks, so her voice carries over the
+## field on a phone speaker (audio mix, build 81). Radio eases it in and out.
+static var duck := 0.0
 var _shot_i := 0
 const START := {"car": "car_start", "sports_car": "sports_car_start", "muscle_car": "muscle_car_start", "supercar": "supercar_start",
 	"rally_car": "rally_car_start", "race_car": "race_car_start", "truck": "truck_start", "van": "van_start"}
@@ -164,6 +167,8 @@ func reapply() -> void:
 ## playback's mix settings in the audio server, so a car no longer does that for every sound
 ## on every frame (polish pass 2, build 28)
 func _setv(p, db: float) -> void:
+	if db > -79.9:
+		db += duck
 	var cur: float = p.volume_db
 	if absf(cur - db) > 0.25 or ((db <= -79.9) != (cur <= -79.9)):
 		p.volume_db = db

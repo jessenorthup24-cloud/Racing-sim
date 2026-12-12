@@ -37,6 +37,13 @@ var _card: Control
 var _card_sub: Label
 var _card_text: Label
 var _card_tw: Tween
+const CarAudio = preload("res://scripts/car_audio.gd")
+const ENG_DUCK := -4.0
+var _eng_duck_to := 0.0
+
+
+func _exit_tree() -> void:
+	CarAudio.duck = 0.0
 var _voice: AudioStreamPlayer
 var _click: AudioStreamPlayer
 var _since := 99.0          # seconds since the last call
@@ -110,6 +117,8 @@ func event(kind: String, data = null) -> void:
 
 
 func _process(delta: float) -> void:
+	if CarAudio.duck != _eng_duck_to:
+		CarAudio.duck = move_toward(CarAudio.duck, _eng_duck_to, delta * 16.0)
 	_since += delta
 	if not enabled or race == null or race.player == null:
 		return
@@ -211,7 +220,8 @@ func _play(id: String, sub: String) -> void:
 	var path := VOICE_DIR + "%s_%d.ogg" % [id, k + 1]
 	if _clips.get(path) != null:
 		_voice.stream = _clips[path]
-		_voice.volume_db = _vol() - 1.0
+		# (audio mix, build 81: up 2 dB, and the engines dip under it, so she carries on a phone)
+		_voice.volume_db = _vol() + 1.0
 		# a moment after the click, like someone keying the radio
 		get_tree().create_timer(0.12).timeout.connect(func():
 			if is_instance_valid(_voice):
@@ -220,7 +230,9 @@ func _play(id: String, sub: String) -> void:
 
 
 ## Music dips a little under Dee's voice, and comes back when she stops (not while paused).
+## The engines and tyres dip a little too (build 81).
 func _duck(on: bool) -> void:
+	_eng_duck_to = ENG_DUCK if on else 0.0
 	var g = race.game if race else null
 	if g == null or g.music == null or (not on and race.paused_ui):
 		return

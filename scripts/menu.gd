@@ -1012,8 +1012,10 @@ func _move_marker(p: String) -> void:
 	if nav_marker == null:
 		return
 	# a page with no side menu entry (the driver profile) lights none of them (update 41)
-	nav_marker.visible = nav_buttons.has(p)
-	if not nav_buttons.has(p):
+	# and the full-screen dealer, which hides the side menu, keeps the marker hidden too (build 81:
+	# it showed as a stray red bar on the dealer's info card)
+	nav_marker.visible = nav_buttons.has(p) and not _full
+	if not nav_marker.visible:
 		return
 	var b: Button = nav_buttons[p]
 	var y: float = nav_rail.position.y + b.position.y + (b.size.y - nav_marker.size.y) * 0.5
@@ -2512,12 +2514,14 @@ func _page_garage() -> void:
 		tabs.add_child(tb)
 	v.add_child(tabs)
 	# test drive (build 15): feel the car as tuned on a circuit, with nothing at stake
-	var th := UI.hbox(10)
-	var tl := UI.label("Feel the setup on track. Nothing is saved.", 14, UI.MUTED)
-	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	th.add_child(tl)
-	th.add_child(UI.button("Test drive", _test_drive_pick, false, 160, 44))
-	v.add_child(th)
+	# (build 81: only on the tabs that change how it drives; paint, stickers and info don't)
+	if garage_tab in ["upgrades", "tuning"]:
+		var th := UI.hbox(10)
+		var tl := UI.label("Feel the setup on track. Nothing is saved.", 14, UI.MUTED)
+		tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		th.add_child(tl)
+		th.add_child(UI.button("Test drive", _test_drive_pick, false, 160, 44))
+		v.add_child(th)
 	var dmg: float = game.damage_level(id)
 	if dmg > 0.01:
 		var rh := UI.hbox(10)
@@ -2811,7 +2815,10 @@ func _decals(v: VBoxContainer, id: String) -> void:
 	top.add_child(add)
 	v.add_child(top)
 	if arr.is_empty():
-		v.add_child(UI.label("Put up to %d stickers on your car: words, flames and icons, placed and sized where you like." % CarDecals.MAX_NODES, 15, UI.MUTED))
+		var dl := UI.label("Put up to %d stickers on your car: words, flames and icons, placed and sized where you like." % CarDecals.MAX_NODES, 15, UI.MUTED)
+		dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		dl.custom_minimum_size = Vector2(300, 0)
+		v.add_child(dl)
 		return
 	if decal_sel >= arr.size():
 		decal_sel = arr.size() - 1
@@ -3021,7 +3028,9 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		pb.text = Perf.PRESETS[i].name
 		pb.custom_minimum_size = Vector2(0, 42)
 		pb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UI.paint(pb, i == cur, UI.CTA, 9, Vector4(10, 4, 10, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
+		pb.add_theme_font_size_override("font_size", 15)
+		pb.clip_text = true
+		UI.paint(pb, i == cur, UI.CTA, 9, Vector4(4, 4, 4, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
 		var pi_ := i
 		pb.pressed.connect(func():
 			UI._click()
@@ -3065,11 +3074,14 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 				game.save.owned[id].tune.erase("preset")
 				pdesc.text = "Custom tune. Pick a preset to start again from one."
 				for b in pg.get_children():
-					UI.paint(b, false, UI.CTA, 9, Vector4(10, 4, 10, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
+					UI.paint(b, false, UI.CTA, 9, Vector4(4, 4, 4, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
 			if key == "ride" and show_inst != null and is_instance_valid(show_inst) and show_id == id:
 				CarDecals.ride_visual(show_inst, x))
 		box.add_child(s)
 		var hint := UI.label(r[5], 12, UI.MUTED)
+		# wrapped (build 81): the long ride height note made the garage widen over the car
+		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hint.custom_minimum_size = Vector2(300, 0)
 		box.add_child(hint)
 		v.add_child(box)
 	v.add_child(UI.button("Reset tuning", func():
@@ -3084,43 +3096,46 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 ## saved one back. The slot that matches the car's current tune shows as in use.
 func _tune_slots(v: VBoxContainer, id: String) -> void:
 	v.add_child(UI.caps("Saved tunes", 12))
-	var row := UI.hbox(8)
 	var cur: Dictionary = game.entry(id).get("tune", {})
 	var slots: Array = game.tune_slots(id)
+	var col := UI.vbox(6)
 	for i in slots.size():
 		var t: Dictionary = slots[i]
 		var in_use := not t.is_empty() and JSON.stringify(t.tune) == JSON.stringify(cur)
-		var p := UI.panel(Vector4(12, 10, 12, 10), Color(1, 1, 1, 0.08 if in_use else 0.04), 12)
-		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var b := UI.vbox(6)
-		var top := UI.hbox(6)
-		top.add_child(UI.caps("Slot %d" % (i + 1), 11))
+		# one row a slot (build 81): the three side by side made the garage widen over the car
+		var p := UI.panel(Vector4(14, 8, 10, 8), Color(1, 1, 1, 0.08 if in_use else 0.04), 12)
+		var h := UI.hbox(10)
+		var tag := UI.caps("Slot %d" % (i + 1), 11)
+		tag.custom_minimum_size = Vector2(52, 0)
+		tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(tag)
+		var nm := UI.label("Empty" if t.is_empty() else str(t.name), 16, UI.MUTED if t.is_empty() else UI.TEXT, UI.body(600))
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		nm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		nm.clip_text = true
+		h.add_child(nm)
 		if in_use:
-			top.add_child(UI.caps("In use", 11, UI.GOLD))
-		b.add_child(top)
-		b.add_child(UI.label("Empty" if t.is_empty() else str(t.name), 16, UI.MUTED if t.is_empty() else UI.TEXT, UI.body(600)))
-		var bb := UI.hbox(6)
+			var iu := UI.caps("In use", 11, UI.GOLD)
+			iu.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			h.add_child(iu)
 		var slot := i
 		var lb := UI.button("Load", func():
 			if game.load_tune_slot(id, slot):
 				if show_inst != null and is_instance_valid(show_inst) and show_id == id:
 					CarDecals.ride_visual(show_inst, game.ride(id))
 				_toast("Loaded the tune from slot %d." % (slot + 1))
-				_go("garage"), false, 0, 38)
-		lb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				_go("garage"), false, 84, 38)
 		lb.disabled = t.is_empty() or in_use
-		bb.add_child(lb)
+		h.add_child(lb)
 		var sb := UI.button("Save", func():
 			game.save_tune_slot(id, slot)
 			_toast("Saved this tune to slot %d." % (slot + 1))
-			_go("garage"), false, 0, 38)
-		sb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_go("garage"), false, 84, 38)
 		sb.disabled = in_use
-		bb.add_child(sb)
-		b.add_child(bb)
-		p.add_child(b)
-		row.add_child(p)
-	v.add_child(row)
+		h.add_child(sb)
+		p.add_child(h)
+		col.add_child(p)
+	v.add_child(col)
 
 
 ## A plain note on a car's handling, so tail-happy and planted cars are known before driving them.
