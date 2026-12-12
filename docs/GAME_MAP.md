@@ -95,6 +95,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **How it works now.**
 - Daily Sprint (win a 2-lap race), Daily Hot Lap (silver or better), Daily Comeback (start last of ten, finish on the podium).
 - Pay scales with your car's class. Countdown to the next set.
+- Since update 101 they're styled gold: a Home card with a live countdown and the money left to win, a countdown hero on Goals with the total up for grabs, big prizes on each card, and a count badge on the Goals menu item.
 
 - Since update 43, a fourth challenge takes turns: a Daily Drift run one day, a Daily Drag race the next.
 
@@ -217,6 +218,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **How it works now.**
 - Chase, Close, Hood and Bumper (hood and bumper measured per car). Speed-based field of view and shake. Swipe to look around.
 - Drag uses its own locked side view with three cuts.
+- Look behind (update 101): hold the button left of the dial, M or D-pad down to look back; a tap looks back for 1.2 s; a hold gives up after 8 s and pause lets go. Replaced the rear view mirror.
 - Replay: TV cameras, speeds from quarter to 4x, switch cars, photo mode.
 
 **Rough edges and gaps.**
@@ -275,8 +277,10 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **What it is.** Title splash, main menu and its pages.
 
 **How it works now.**
-- Side menu: Home, Career, Series, Drift, Drag, Quick race, Garage, Dealer, Goals, Settings. Header shows profile, level and credits. Respects the camera cutout.
-- Home shows your car and stats, Career and Quick race buttons, an Up next card and today's daily challenges.
+- Side menu (update 101): Home, Race, Garage, Dealer, Goals, Settings. Header shows profile, level and credits. Respects the camera cutout.
+- Race is a full screen of five mode tiles (Career, Series, Drag, Drift, Quick race) with progress on each; mode pages have Back to Race.
+- Home shows your car, Race and Garage buttons, an Up next card and a Daily Challenges card with a countdown.
+- Garage is a full screen like the dealer: owned cars in a bottom strip, tabs on top.
 - Settings has controls, assists, display and sound, backup code, reset, and updates.
 - Pause menu in race with settings.
 
@@ -355,3 +359,4 @@ Full polish pass (Dec 12), one update per area:
 58. **Tags by time** (update 98, live): gen_car_tags now fits quarter mile against PI per class and tags by the gap in seconds (GAP 0.3): Drag 58, Circuit 63, All-round 177. Rank-based tags missed the top of each class. Drift tag not added: with the drift assist, a handbrake drift held 6 s scored 680 to 900 across 14 class B cars of all drive types (FWD as high as RWD), so car choice barely changes drift score today.
 59. **Strongest stat tags** (update 99, live; Jesse: show the car's highest potential like top speed, handling, traction): gen_car_tags measures top speed (aero or top gear at redline), acceleration (quarter mile less 60 ft), traction (60 ft time) and handling (tyre grip plus downforce at 150 km/h); per class each stat is fitted against PI and the tag is the stat furthest above its line in standard deviations; under 0.35 is Balanced. Counts: speed 74, handling 85, accel 48, traction 36, balanced 55. Keys speed/accel/traction/handling/balanced in UI.USE_TAGS; dealer filter "Strongest". Tags are for the stock car.
 60. **Polish pass** (update 100, live): game.gd fmt_time rounds to whole ms first (59.9996 read 0:60.000); hud lap delta shows +0.00 above -0.005; race.gd results gap capped below 59.9995. DRAG_RANGE gains R|201/402/804, so class R daily drag no longer computes the range at runtime (about 4 s on PC). Drag rival names picked by (tier*3+k) % names, unique per tier. dailies() day_n from the local date string, not fixed UTC-7. menu.gd career tab counts skip extra (route) events. track_builder pylons: skyway cable anchors follow the deck (idx along the track + wall offset), not a straight line on the tower heading (cables crossed the lanes 1.5 to 3.7 m up; bay audit 21 to 13, bay_r 18 to 13, no cables left). Tests: test_drag boss check is quarter mile 0.2 s quicker than the first rival; test_goals uses TRACKS.size() (12); test_ota expected build from APEX_OTA_BUILD. Checked: every suite, ui_crawl (1345 presses, 33 race starts, no script errors), AI races on all 24 layouts (no respawns, spins or turnarounds), track audit. One citadel_r run aborted with a glibc heap error while two Godot instances raced at once; it did not repeat run alone. Left as is: route scenery at the road edge on hidden or tunnel sections (bay water 0.2 m high, summit stones past the finish or before the start).
+61. **Cleaner menus and look behind** (update 101, live): menu.gd nav rail Home/Race/Garage/Dealer/Goals/Settings (_nav_key maps mode pages to Race); FULL pages dealer/race/garage hide the rail (_set_full(on, center)). _page_race: five MODE_TILES with _mode_progress; _mode_head gives every mode page Back to race; ui_cancel and shoulder order follow. Dailies: _daily_card on Home, gold hero and cards on Goals, _clock_label/_tick_clocks update "daily_clock" labels each second and refresh on a new date, _goals_badge counts open dailies. _page_garage full screen: GARAGE_TABS row, Test drive/Inspect, left panel 560 wide, _garage_card strip (current centred) plus a dealer card, Back to _garage_from; make above model. Home stats line removed; drift and drag intros trimmed. camera_rig look_back(down)/looking_back(): BACK_TAP 1.2 s, BACK_MAX 8 s hold, _look_behind() camera ahead of the nose looking back, snap() on return. hud.mirror_b handled as a touch zone in _input (mouse_filter ignore) so it works with a finger on the gas; race._process lights it while looking back; drag hides it. scripts/mirror.gd removed (setting "mirror" left in saves, unused). Test hook APEX_LOOKBACK (tap, hold, stuck hold, pause). ui_crawl starts on race.

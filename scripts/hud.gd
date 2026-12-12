@@ -8,7 +8,7 @@ const GameS = preload("res://scripts/game.gd")
 
 signal pause_pressed
 signal camera_pressed
-signal mirror_pressed
+signal look_back(down: bool)   # the look behind button held or let go (update 101)
 signal reset_pressed
 signal rewind_pressed
 signal pit_pressed
@@ -16,7 +16,7 @@ signal pit_pressed
 var race
 var car
 var root: Control
-var mirror_b: Control   # rear view mirror on and off (update 83)
+var mirror_b: Button    # look behind while held (update 101; the rear view mirror before)
 var pos_l: Label
 var pos_of: Label
 var lap_l: Label
@@ -271,11 +271,12 @@ func _draw_icon(b: Control, kind: String) -> void:
 			b.draw_rect(Rect2(c + Vector2(-7, -9), Vector2(5, 18)), col)
 			b.draw_rect(Rect2(c + Vector2(2, -9), Vector2(5, 18)), col)
 		"mirror":
+			# look behind: an arrow turning back on itself
 			var on: bool = b.get_meta("on", false)
 			var mc := UI.ACCENT if on else col
-			b.draw_rect(Rect2(c + Vector2(-14, -7), Vector2(28, 12)), Color(mc, 0.25 if on else 0.0))
-			b.draw_rect(Rect2(c + Vector2(-14, -7), Vector2(28, 12)), mc, false, 2.0)
-			b.draw_line(c + Vector2(0, 5), c + Vector2(0, 10), mc, 2.0)
+			b.draw_arc(c + Vector2(2, 0), 9, -PI * 0.5, PI * 0.5, 16, mc, 2.5, true)
+			b.draw_line(c + Vector2(2, 9), c + Vector2(-12, 9), mc, 2.5, true)
+			b.draw_colored_polygon(PackedVector2Array([c + Vector2(-15, 9), c + Vector2(-8, 3), c + Vector2(-8, 15)]), mc)
 		"cam":
 			b.draw_rect(Rect2(c + Vector2(-11, -6), Vector2(16, 13)), col, false, 2.0)
 			b.draw_colored_polygon(PackedVector2Array([c + Vector2(6, -2), c + Vector2(12, -6), c + Vector2(12, 7), c + Vector2(6, 3)]), col)
@@ -304,10 +305,14 @@ func _build_bottom() -> void:
 	bc.draw.connect(_draw_speedo)
 	root.add_child(bc)
 	dial = bc
-	# the rear view mirror button sits just left of the dial, where a thumb reaches it
+	# the look-behind button sits just left of the dial, where a thumb reaches it
 	# (Jesse, Dec 12: up in the top bar it was too hard to get to)
-	mirror_b = _icon_button("mirror", func(): mirror_pressed.emit())
+	mirror_b = _icon_button("mirror", func(): pass) as Button
 	mirror_b.position = Vector2(-22, 115)
+	# read as a touch in _input like the pedals (update 101): a GUI button only hears the first
+	# finger on the screen, so with a thumb on the gas a tap on it never arrived (Jesse: the
+	# mirror wouldn't go away)
+	mirror_b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bc.add_child(mirror_b)
 	speed_l = UI.label("0", 64, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
 	gear_l = UI.label("N", 40, UI.ACCENT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
@@ -852,7 +857,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var p := _pad_at(event.position)
-			if p != "":
+			if mirror_b and mirror_b.is_visible_in_tree() and mirror_b.get_global_rect().grow(10).has_point(event.position):
+				touches[event.index] = "back"
+				look_back.emit(true)
+			elif p != "":
 				touches[event.index] = p
 				_on_pad_down(p)
 			elif _in_look_zone(event.position):
@@ -860,6 +868,8 @@ func _input(event: InputEvent) -> void:
 				_set_look_hold()
 		else:
 			if touches.has(event.index):
+				if touches[event.index] == "back":
+					look_back.emit(false)
 				touches.erase(event.index)
 				_set_look_hold()
 		_refresh_pads()
@@ -871,7 +881,7 @@ func _input(event: InputEvent) -> void:
 		elif touches.has(event.index):
 			var p := _pad_at(event.position)
 			# allow sliding between the steer buttons and between the pedals
-			if p != "" and p != touches[event.index] and p in ["left", "right", "gas", "brake"]:
+			if p != "" and p != touches[event.index] and p in ["left", "right", "gas", "brake"] and touches[event.index] != "back":
 				touches[event.index] = p
 				_refresh_pads()
 

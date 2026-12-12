@@ -103,7 +103,7 @@ var drift_mode = null   # drift events: the scoring, clock and readout
 var _force_smoke := OS.get_environment("APEX_FORCESMOKE") != ""   # test hook: the player always smokes
 var skill = null        # style points chain in races: drift, overtakes, racing line (update 74)
 var drag_mode = null    # drag runs: the strip, the shifts and the timing (build 33)
-var mirror     # rear view mirror (update 83)
+var _back_key := false   # M or D-pad down held: looking behind (update 101)
 var replay     # tyre wear and pit stops (endurance events, 5+ lap races)
 var _spin_test := float(OS.get_environment("APEX_SPIN_AT")) if OS.get_environment("APEX_SPIN_AT") != "" else -1.0
 var _rw_test := float(OS.get_environment("APEX_REWIND_AT")) if OS.get_environment("APEX_REWIND_AT") != "" else -1.0
@@ -187,6 +187,8 @@ func _ready() -> void:
 	_build()
 	await _warm_up()
 	_reveal()
+	if OS.get_environment("APEX_LOOKBACK") != "":
+		_test_look_back()
 	if OS.get_environment("APEX_PAUSESHOT") != "":
 		# a picture of the pause menu a few seconds into the race, then quit
 		if OS.get_environment("APEX_PAUSEAT") != "":
@@ -490,13 +492,10 @@ func _build() -> void:
 		hud.music_toast(game.music.title())
 	hud.pause_pressed.connect(_pause)
 	hud.camera_pressed.connect(_cycle_cam)
+	# the look behind button (update 101): held, or tapped for a moment, it turns the camera round;
+	# it replaced the rear view mirror, which drew the scene a second time
 	if cfg.mode != "drag":
-		mirror = preload("res://scripts/mirror.gd").new()
-		mirror.name = "Mirror"
-		add_child(mirror)
-		mirror.setup(self, hud.root)
-		hud.mirror_pressed.connect(toggle_mirror)
-		hud.mirror_b.set_meta("on", mirror.on)
+		hud.look_back.connect(look_back)
 	else:
 		hud.mirror_b.visible = false
 	hud.reset_pressed.connect(_reset_player)
@@ -1236,6 +1235,10 @@ func player_nos() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# letting go of M or D-pad down ends the look behind
+	if _back_key and not event.is_pressed() and ((event is InputEventJoypadButton and event.button_index == JOY_BUTTON_DPAD_DOWN) or (event is InputEventKey and event.physical_keycode == KEY_M)):
+		_back_key = false
+		look_back(false)
 	if event is InputEventJoypadButton and event.pressed:
 		if paused_ui or results_ui:
 			return
@@ -1264,14 +1267,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_DPAD_UP:
 				player_nos()
 			JOY_BUTTON_DPAD_DOWN:
-				toggle_mirror()
+				_back_key = true
+				look_back(true)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_C:
 				_cycle_cam()
 			KEY_M:
-				toggle_mirror()
+				_back_key = true
+				look_back(true)
 			KEY_ESCAPE, KEY_P:
 				_pause()
 			KEY_R:
@@ -1902,6 +1907,9 @@ func _process(delta: float) -> void:
 		return
 	_fps_log(delta)
 	_dyn_res(delta)
+	if cam and hud and hud.mirror_b and hud.mirror_b.get_meta("on", false) != cam.looking_back():
+		hud.mirror_b.set_meta("on", cam.looking_back())   # lit for as long as the view is turned round
+		hud.mirror_b.queue_redraw()
 	if not _street_lights.is_empty() and player:
 		_street_t -= delta
 		if _street_t <= 0.0:
@@ -2931,13 +2939,53 @@ func _ui_test() -> void:
 
 
 # ------------------------------------------------------------------ pause & camera
-## The rear view mirror on or off (the mirror button, D-pad down, M).
-func toggle_mirror() -> void:
-	if mirror == null:
+## Look behind (the button by the dial, D-pad down, M): while held, and for a moment after a tap.
+func look_back(down: bool) -> void:
+	if cam == null or (down and (cfg.mode == "drag" or paused_ui != null or results_ui != null)):
+		if not down and cam:
+			cam.look_back(false)
 		return
-	mirror.toggle()
-	hud.mirror_b.set_meta("on", mirror.on)
-	hud.mirror_b.queue_redraw()
+	cam.look_back(down)
+
+
+## Test (APEX_LOOKBACK=1): a tap looks back briefly, a hold looks back until let go, pause lets go,
+## and the camera always comes back. Prints LOOKBACK lines, then quits.
+func _test_look_back() -> void:
+	var fwd := func() -> float:
+		return -cam.global_transform.basis.z.dot(-player.global_transform.basis.z)
+	var wait := func(t: float) -> void:
+		var end := race_time + t
+		while race_time < end:
+			await get_tree().physics_frame
+	while race_time < 5.0:
+		await get_tree().physics_frame
+	var ok := true
+	var r := []
+	r.append(["start", fwd.call() > 0.5])
+	look_back(true); look_back(false)
+	await wait.call(0.3)
+	r.append(["tap back", fwd.call() < -0.5])
+	await wait.call(1.5)
+	r.append(["tap returns", fwd.call() > 0.5])
+	look_back(true)
+	await wait.call(3.0)
+	r.append(["hold back", fwd.call() < -0.5])
+	look_back(false)
+	await wait.call(0.3)
+	r.append(["release returns", fwd.call() > 0.5])
+	look_back(true)
+	await wait.call(9.5)
+	r.append(["stuck hold gives up", fwd.call() > 0.5])
+	look_back(false)
+	look_back(true)
+	_pause()
+	await get_tree().create_timer(0.3, true, false, true).timeout
+	r.append(["pause lets go", not cam.looking_back()])
+	for x in r:
+		print("LOOKBACK %-20s %s" % [x[0], "ok" if x[1] else "FAIL"])
+		ok = ok and x[1]
+	print("LOOKBACK %s" % ("PASS" if ok else "FAIL"))
+	get_tree().quit()
 
 
 func _cycle_cam() -> void:
@@ -2950,6 +2998,9 @@ func _pause() -> void:
 	if paused_ui or results_ui:
 		return
 	get_tree().paused = true
+	if cam:
+		cam.look_back(false)
+		cam.back_t = 0.0
 	if game.music:
 		game.music.duck(true)
 	paused_ui = ColorRect.new()

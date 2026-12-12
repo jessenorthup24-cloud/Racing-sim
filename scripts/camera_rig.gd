@@ -23,6 +23,25 @@ var side_fwd := Vector3.FORWARD
 ## launch view above; the others ride with the car. drag_mode sets the shot as the run goes.
 var drag_shot := "side"
 var _shot_now := ""
+## Look behind (update 101, Jesse: the mirror cost frame rate and wouldn't always go away). While
+## the button is held, and for a moment after a tap, the camera turns to face back over the car,
+## then cuts straight back. back_t counts down on its own, so the view can never stay stuck.
+const BACK_TAP := 1.2               # seconds a quick tap shows what's behind
+var back_hold := false
+var back_t := 0.0
+var _backed := false
+var _held_t := 0.0
+const BACK_MAX := 8.0
+
+
+func look_back(down: bool) -> void:
+	back_hold = down
+	if down:
+		back_t = BACK_TAP
+
+
+func looking_back() -> bool:
+	return back_hold or back_t > 0.0
 ## Hood and bumper spots measured from each car's body (build 19, tools/bake_cams.gd):
 ## id -> [hood_y, hood_z, bumper_y, bumper_z] in the car's own space.
 static var _cams := {}
@@ -136,6 +155,17 @@ func _physics_process(delta: float) -> void:
 			snap()
 		return
 	var d: Dictionary = car.spec.dims
+	back_t = maxf(back_t - delta, 0.0)
+	_held_t = _held_t + delta if back_hold else 0.0
+	if _held_t > BACK_MAX:
+		back_hold = false   # a lost finger lift (a pause, a call) can't leave the view turned round
+	if looking_back() and side_dir == Vector3.ZERO:
+		_look_behind(car, d)
+		return
+	if _backed:
+		# straight back to the normal view, no swing round
+		_backed = false
+		snap()
 	# free look eases back to straight behind once the finger is lifted
 	if not look_hold and _look_t <= 0.0:
 		var kl := 1.0 - exp(-delta * 3.5)
@@ -224,3 +254,21 @@ func _physics_process(delta: float) -> void:
 		h_offset = 0.0
 		v_offset = 0.0
 	_shake = move_toward(_shake, 0.0, delta * 1.5)
+
+
+## Ahead of the car and above it, looking back over the roof at the road behind.
+func _look_behind(car, d: Dictionary) -> void:
+	_backed = true
+	var nose := _flat(-car.global_transform.basis.z, _dir)
+	var c: Vector3 = car.global_position
+	var want: Vector3 = c + nose * (float(d.length) * 0.5 + 3.4) + Vector3.UP * (float(d.height) + 0.9)
+	var from: Vector3 = c + Vector3.UP * 1.3
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, want, 1))
+	if not hit.is_empty():
+		want = hit.position - (want - from).normalized() * 0.35 + Vector3.UP * 0.4
+	global_position = want
+	look_at(c - nose * 6.0 + Vector3.UP * (float(d.height) * 0.6), Vector3.UP)
+	_fov = 62.0
+	fov = _fov
+	h_offset = 0.0
+	v_offset = 0.0
