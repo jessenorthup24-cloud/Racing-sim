@@ -5,6 +5,10 @@ extends Control
 ## with nothing scored (the box flashes green and fades) and lost on a real hit or a long trip off
 ## the road (red, then gone). Banked points add up to the race's style score on the results.
 ##
+## Update 79 (Jesse): style points pay credits, and cutting corners, hitting other cars and damaging
+## your own car take points off. Each deduction shows as a red "-N" tag under the counter with
+## what caused it; the results list points earned, points lost and what they paid.
+##
 ## Cheap: one Control that draws a line, two rectangles and two strings, and only while a chain
 ## runs or fades.
 
@@ -23,10 +27,27 @@ const OVERTAKE := 300
 const STEP := 1000.0           # raw points for each +0.5 on the multiplier
 const MAX_MULT := 4.0
 const HIT := 0.3               # an impact this strong loses the chain
+const CUT := 400               # points off for cutting a corner
+const CONTACT := 120           # points off for touching another car, more the harder it is
+const CONTACT_K := 900.0
+const KNOCK := 150             # points off for knocking your own car (a wall or a barrier)
+const KNOCK_K := 1200.0
+const KNOCK_MIN := 0.08        # a hit this soft is a brush, not damage
 
 var race
 var car
 var total := 0                 # banked this race
+var minus := 0                 # taken off this race
+var cuts := 0
+var contacts := 0
+var knocks := 0
+var _pen_val := 0              # the red tag: how much, what for, how long it stays
+var _pen_label := ""
+var _pen_t := 0.0
+var _cut_cool := 0.0
+var _log := OS.get_environment("APEX_TEST") != ""
+var _test_pen := float(OS.get_environment("APEX_PENALTY")) if OS.get_environment("APEX_PENALTY") != "" else -1.0
+var _hit_cool := 0.0
 var best_chain := 0
 var chain := 0.0               # raw points in the chain
 var bonus_steps := 0           # extra multiplier steps from overtakes and new skills
@@ -68,6 +89,27 @@ func fill() -> float:
 	if mult() >= MAX_MULT:
 		return 1.0
 	return fmod(chain, STEP) / STEP
+
+
+## Points left after the deductions (can go below zero; it pays nothing then).
+func net() -> int:
+	return total - minus
+
+
+func penalty(kind: String, pts: int) -> void:
+	minus += pts
+	if _log:
+		print("STYLE PENALTY %s %d" % [kind, pts])
+	if _pen_t > 0.0 and _pen_label == kind:
+		_pen_val += pts
+	else:
+		_pen_val = pts
+	_pen_label = kind
+	_pen_t = 1.8
+	queue_redraw()
+	var sfx := get_node_or_null("/root/Sfx")
+	if sfx:
+		sfx.ui("racing", "position_lost", -13.0, 0.85)
 
 
 func overtake() -> void:
@@ -115,6 +157,25 @@ func step(dt: float) -> void:
 			if absf(lat - tr.line[i]) < LINE_NEAR:
 				_score("RACE LINE", LINE_RATE * (kmh / 100.0) * dt)
 				scored = true
+	if _test_pen >= 0.0 and race.race_time >= _test_pen:   # test hook
+		_test_pen = -1.0
+		contacts += 1
+		penalty("CONTACT", 380)
+	# cutting a corner: two wheels off on the inside of a real bend
+	_cut_cool = maxf(0.0, _cut_cool - dt)
+	_hit_cool = maxf(0.0, _hit_cool - dt)
+	if car.off_road >= 0.5 and kmh > 30.0 and _cut_cool <= 0.0 and race.track:
+		var st2: Dictionary = race.state.get(car, {})
+		var tr2 = race.track
+		var j: int = int(st2.get("idx", 0))
+		if j >= 0 and j < tr2.n:
+			var turn: float = (tr2.fwd[tr2.idx(j + 4)] - tr2.fwd[tr2.idx(j - 4)]).dot(tr2.right[j])
+			var lat2: float = (car.global_position - tr2.pts[j]).dot(tr2.right[j])
+			if absf(turn) > 0.12 and signf(turn) == signf(lat2) and absf(lat2) > tr2.half[j] + 0.4:
+				cuts += 1
+				_cut_cool = 3.0
+				lose()
+				penalty("CORNER CUT", CUT)
 	# a long trip off the road ends the chain
 	if car.off_road > 0.5:
 		_off_t += dt
@@ -132,7 +193,8 @@ func step(dt: float) -> void:
 		if _fade > 1.1:
 			_state = 0
 	_pop = maxf(0.0, _pop - dt * 3.0)
-	if _state != 0 or _seen:
+	_pen_t = maxf(0.0, _pen_t - dt)
+	if _state != 0 or _seen or _pen_t > 0.0:
 		queue_redraw()
 
 
@@ -168,14 +230,25 @@ func finish() -> void:
 		_bank()
 
 
-func _on_impact(_c, strength: float, _pos: Vector3, _other) -> void:
+func _on_impact(_c, strength: float, _pos: Vector3, other) -> void:
 	if strength > HIT:
 		lose()
+	if _hit_cool > 0.0 or race.phase != "racing" or race.player_finished:
+		return
+	if other is RigidBody3D and other.has_signal("impact"):
+		if strength > 0.03:
+			contacts += 1
+			_hit_cool = 0.8
+			penalty("CONTACT", CONTACT + int(CONTACT_K * strength))
+	elif strength > KNOCK_MIN:
+		knocks += 1
+		_hit_cool = 0.8
+		penalty("DAMAGE", KNOCK + int(KNOCK_K * strength))
 
 
 func _draw() -> void:
-	_seen = _state != 0
-	if _state == 0:
+	_seen = _state != 0 or _pen_t > 0.0
+	if not _seen:
 		return
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
@@ -195,6 +268,10 @@ func _draw() -> void:
 	want.x = clampf(want.x, 12.0 * k, vs.x - bw * 0.5 - 12.0 * k)
 	want.y = clampf(want.y, 120.0 * k, vs.y - 200.0 * k)
 	_box = want if _box == Vector2.ZERO else _box.lerp(want, 0.25)
+	if _pen_t > 0.0:
+		_draw_penalty(k, bw, bh)
+	if _state == 0:
+		return
 	var alpha := 1.0 if _state == 1 else clampf(1.0 - (_fade - 0.5) / 0.6, 0.0, 1.0)
 	var col := Color(1, 1, 1, 0.92 * alpha)
 	var acc := UI.GOLD
@@ -228,3 +305,25 @@ func _draw() -> void:
 	var cs := int(14.0 * k)
 	draw_string(_font, Vector2(r.position.x + 3.0 * k, r.position.y - 4.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(0, 0, 0, 0.55 * alpha))
 	draw_string(_font, Vector2(r.position.x + 2.0 * k, r.position.y - 5.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(1, 1, 1, 0.85 * alpha))
+
+
+## The red deduction tag, under the counter (or where the counter would be).
+func _draw_penalty(k: float, bw: float, bh: float) -> void:
+	var alpha := clampf(_pen_t / 0.5, 0.0, 1.0)
+	var pop := clampf((_pen_t - 1.5) / 0.3, 0.0, 1.0)
+	var w := bw * 0.86
+	var h := bh * 0.8
+	var top := _box.y + 10.0 * k if _state != 0 else _box.y - h
+	var r := Rect2(Vector2(_box.x - w * 0.5, top), Vector2(w, h))
+	r = r.grow(pop * 4.0 * k)
+	draw_rect(r, Color(0.16, 0.02, 0.03, 0.72 * alpha), true)
+	draw_rect(r, Color(UI.BAD, alpha), false, maxf(1.0, 1.6 * k))
+	var txt := "-" + GameS.fmt_money(_pen_val)
+	var fs := int(20.0 * k)
+	var tw := _font_b.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	draw_string(_font_b, Vector2(r.get_center().x - tw * 0.5, r.get_center().y + fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(UI.BAD.lightened(0.25), alpha))
+	var cs := int(13.0 * k)
+	var cw := _font.get_string_size(_pen_label, HORIZONTAL_ALIGNMENT_LEFT, -1, cs).x
+	var cp := Vector2(r.get_center().x - cw * 0.5, r.end.y + cs + 2.0 * k)
+	draw_string(_font, cp + Vector2(1, 1) * k, _pen_label, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(0, 0, 0, 0.6 * alpha))
+	draw_string(_font, cp, _pen_label, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(1, 0.72, 0.72, alpha))

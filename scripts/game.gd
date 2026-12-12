@@ -21,6 +21,7 @@ signal garage_changed
 
 const TRACK_IDS := ["riviera", "lakeside", "oldcity", "corniche", "marina", "neon"]
 const CLASS_PAY := {"D": 4000, "C": 9000, "B": 20000, "A": 45000, "S": 100000, "R": 230000}
+const STYLE_PER := 30000.0   # style points that pay one event prize (update 79)
 const SPLIT := [1.0, 0.72, 0.52, 0.4, 0.3, 0.22, 0.16, 0.12, 0.09, 0.07, 0.05, 0.04]
 const DIFFS := [
 	{"name": "Easy", "skill": 0.82, "pay": 0.8},
@@ -2213,6 +2214,16 @@ func finish_race(r: Dictionary) -> Dictionary:
 		if old <= 0.0 or r.best_lap < old:
 			save.records[key] = r.best_lap
 			notes.append("New class record")
+	# style points pay (update 79): what's kept after the deductions, scaled to the event's
+	# prize money, up to 30% of it
+	var style_kept := int(r.get("style", 0)) - int(r.get("style_minus", 0))
+	if style_kept > 0 and int(p.get("reward", 0)) > 0:
+		var basis := float(p.reward) * (0.45 if p.mode == "champ" else 1.0)   # one round of a championship
+		var sp := mini(int(style_kept * basis / STYLE_PER * mult), int(basis * 0.3 * mult))
+		if sp > 0:
+			earned += sp
+			notes.append("Style points +$%s" % fmt_money(sp))
+			lines.append(["Style points", sp])
 	# rewinds: each one used takes 15% off what this race paid
 	var rw := int(r.get("rewinds", 0))
 	if rw > 0 and earned > 0:

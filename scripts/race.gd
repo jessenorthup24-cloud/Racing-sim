@@ -1852,6 +1852,15 @@ func _show_results() -> void:
 	var res := {"position": ppos if not (cfg.mode in ["tt", "practice", "test"]) else 0, "best_lap": st.best, "damage": player.damage.duplicate(),
 		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress, "grid": grid_pos,
 		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0}
+	if skill:
+		# style points pay credits (update 79): what was earned, what the deductions took off
+		skill.finish()
+		res.style = skill.total
+		res.style_minus = skill.minus
+		res.style_best = skill.best_chain
+		res.style_cuts = skill.cuts
+		res.style_contacts = skill.contacts
+		res.style_knocks = skill.knocks
 	if drag_mode:
 		res.position = 1 if drag_mode.won else 2
 		res.best_lap = 0.0
@@ -1904,8 +1913,8 @@ func _show_results() -> void:
 			card.queue_free()
 		await card.tree_exited
 	if skill:
-		out["style"] = skill.total
-		out["style_best"] = skill.best_chain
+		for key in ["style", "style_minus", "style_best", "style_cuts", "style_contacts", "style_knocks"]:
+			out[key] = res.get(key, 0)
 	results_ui = _results_panel(rows, out)
 	hud.visible = false   # the driving controls and gauges have no use behind the results
 	overlay.add_child(results_ui)
@@ -2319,16 +2328,30 @@ func _winnings_box(out: Dictionary) -> Control:
 	ch.add_child(cl)
 	v.add_child(ch)
 	if out.has("style"):
-		# style points from the skill chain: for show, not money (update 74)
-		var sh := UI.hbox(10)
-		var sn := UI.label("Style points", 15, UI.MUTED, UI.body(600))
-		sn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sh.add_child(sn)
+		# style points (update 79): earned, taken off and what is left, which paid the
+		# "Style points" line above
+		v.add_child(UI.rule())
+		v.add_child(UI.caps("Style points", 12))
 		var best := int(out.get("style_best", 0))
-		var sv := UI.label(GameS.fmt_money(int(out.style)) + (("   best chain " + GameS.fmt_money(best)) if best > 0 else ""), 16, UI.GOLD, UI.body(600))
-		sv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		sh.add_child(sv)
-		v.add_child(sh)
+		var lost := int(out.get("style_minus", 0))
+		var why := []
+		for pair in [["style_cuts", "corner cut", "corner cuts"], ["style_contacts", "contact", "contacts"], ["style_knocks", "damage hit", "damage hits"]]:
+			var nn := int(out.get(pair[0], 0))
+			if nn > 0:
+				why.append("%d %s" % [nn, pair[1] if nn == 1 else pair[2]])
+		var srows := [["Earned" + (("  (best chain " + GameS.fmt_money(best) + ")") if best > 0 else ""), "+" + GameS.fmt_money(int(out.style)), UI.GOLD]]
+		srows.append(["Lost" + (("  (" + ", ".join(why) + ")") if not why.is_empty() else ""), ("-" + GameS.fmt_money(lost)) if lost > 0 else "0", UI.BAD if lost > 0 else UI.MUTED])
+		srows.append(["Kept", GameS.fmt_money(int(out.style) - lost), UI.TEXT])
+		for sr in srows:
+			var sh := UI.hbox(10)
+			var sn := UI.label(sr[0], 14, UI.MUTED, UI.body(600))
+			sn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sn.clip_text = true
+			sh.add_child(sn)
+			var sv := UI.label(sr[1], 16, sr[2], UI.body(600))
+			sv.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			sh.add_child(sv)
+			v.add_child(sh)
 	var money := func(x: float) -> String:
 		return ("-$" if x < -0.5 else "$") + GameS.fmt_money(absi(int(round(x))))
 	var sfx := get_node("/root/Sfx")
