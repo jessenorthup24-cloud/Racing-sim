@@ -52,6 +52,55 @@ ROUTES = {
         marks=[dict(type='lighthouse', s=5290, side=-1, off=34), dict(type='yachts', s0=-250, s1=600, side=-1),
                dict(type='bridge', s0=2040, s1=2160), dict(type='olives', s0=3440, s1=3900)],
     ),
+    # update 85: the neon strip, downtown blocks, a flyover out of town and a desert climb to the lookout
+    'summit': dict(
+        name='Strip to Summit', city='Vegas Ridge', inspired='a casino strip out to a desert lookout', theme='summit', width=12.5,
+        segs=[
+            ('S', 1100), ('R', 35, 90), ('S', 345),                                              # The Strip, to 1500
+            ('L', 30, 90), ('S', 180), ('R', 30, 90), ('S', 200), ('L', 32, 90), ('S', 160),
+            ('R', 35, 90), ('S', 161),                                                           # Downtown Blocks, to 2400
+            ('S', 100),                                                                          # Convention Plaza, checkpoint 1
+            ('L', 420, 110), ('S', 294),                                                         # The Flyover, to 3600
+            ('R', 600, 18), ('S', 500), ('L', 500, 20), ('S', 740),                              # Desert Highway, checkpoint 2, to 5203
+            ('R', 22, 170), ('S', 120), ('L', 20, 175), ('S', 120), ('R', 22, 170), ('S', 130),
+            ('L', 18, 160),                                                                      # Summit Switchback, to 5814
+        ],                                                                                       # Overlook Finish: straight to 6100
+        finish=6100.0,
+        cps=[2420.0, 4600.0],
+        elev=[(-300, 0), (0, 0), (2400, 1), (2560, 2), (3000, 14), (3350, 18), (3700, 12), (4300, 10), (5200, 13),
+              (5900, 38), (6400, 38)],
+        deck=[(2600, 3560, 0.0)],
+        water=[],
+        tunnels=[],
+        marks=[dict(type='billboards', s0=-200, s1=2400), dict(type='bridge', s0=2600, s1=3560),
+               dict(type='mesas', s0=3700, s1=5800), dict(type='lookout', s=6160, side=1)],
+    ),
+    # update 84: downhill from the hilltop citadel through the walled old town to the sea wall
+    'citadel': dict(
+        name='Citadel Descent', city='Castel Alto', inspired='a fortress town road down to the harbour', theme='citadel', width=11.0,
+        segs=[
+            ('S', 180), ('R', 40, 85), ('S', 120),                                               # Citadel Gate, to 360
+            ('L', 90, 40), ('S', 150), ('R', 60, 45), ('L', 55, 50), ('S', 160), ('R', 140, 30),
+            ('S', 250),                                                                          # Rampart Road, to 1150
+            ('L', 18, 175), ('S', 140),                                                          # Clock Tower Square, to 1345
+            ('R', 50, 80), ('S', 120), ('L', 35, 90), ('S', 80),                                 # Market Lane, checkpoint 1, to 1670
+            ('R', 30, 90), ('S', 110), ('L', 30, 90), ('S', 90), ('R', 28, 90), ('S', 130),
+            ('L', 160, 25), ('S', 140), ('L', 32, 90), ('S', 100), ('R', 35, 95), ('S', 150),
+            ('L', 45, 70), ('S', 140),                                                           # The Steps, to 2900
+            ('S', 100),                                                                          # Old Gate, checkpoint 2, to 3000
+            ('R', 120, 40), ('S', 380), ('L', 140, 45), ('L', 70, 40), ('S', 200), ('R', 90, 55),  # Boulevard Drop, to 3910
+            ('S', 300), ('L', 300, 15),                                                          # Sea Wall: straight to 4600
+        ],
+        finish=4600.0,
+        cps=[1620.0, 2960.0],
+        elev=[(-300, 66), (0, 64), (380, 60), (1150, 44), (1350, 42), (1650, 38), (2300, 30), (2900, 21), (3050, 19),
+              (3600, 10), (3950, 3), (4600, 2), (4900, 2)],
+        water=[(3920, 4900, 1)],
+        tunnels=[],
+        marks=[dict(type='ramparts', s0=-300, s1=60, side=0), dict(type='gate', s=70), dict(type='ramparts', s0=380, s1=1130, side=-1),
+               dict(type='clocktower', s=1178, side=-1, off=18), dict(type='awnings', s0=1380, s1=1670),
+               dict(type='housebridge', s=2172), dict(type='gate', s=2930), dict(type='boulevard', s0=3060, s1=3900)],
+    ),
 }
 
 
@@ -110,6 +159,7 @@ def build(rid, R, reverse=False):
     elev = R['elev']
     water = R['water']
     tunnels = R['tunnels']
+    deck = list(R.get('deck', []))     # (from, to, ground height): a raised road, the ground stays low under it
     cps = list(R['cps'])
     marks = [dict(m) for m in R['marks']]
     if reverse:
@@ -119,6 +169,7 @@ def build(rid, R, reverse=False):
         elev = [(rs(s), h) for s, h in reversed(elev)]
         water = [(rs(b), rs(a), -side) for a, b, side in water]
         tunnels = [(rs(b), rs(a)) for a, b in tunnels]
+        deck = [(rs(b), rs(a), g) for a, b, g in deck]
         cps = sorted(rs(c) for c in cps)
         for m in marks:
             if 's' in m:
@@ -232,13 +283,17 @@ def build(rid, R, reverse=False):
     Q = np.stack([XX.ravel(), ZZ.ravel()], 1)
     gt = cKDTree(P2[:, [0, 2]])
     dist_g, nidx = gt.query(Q)
-    hnear = P2[nidx, 1]
+    Yg = P2[:, 1].copy()             # the height the ground follows next to the road
+    for a0, b0, gh in deck:
+        dm = (sr[L] >= a0) & (sr[L] <= b0)
+        Yg[dm] = np.minimum(Yg[dm], gh)
+    hnear = Yg[nidx]
     K = min(240, len(P2))
     dk, ik = gt.query(Q, k=K, distance_upper_bound=260.0)
     ok = np.isfinite(dk)
     ik = np.where(ok, ik, 0)
     wall = half[L][ik] + 9.0
-    env = np.where(ok, P2[ik, 1] - 0.35 + np.maximum(0.0, dk - wall) * 0.45, np.inf).min(axis=1)
+    env = np.where(ok, Yg[ik] - 0.35 + np.maximum(0.0, dk - wall) * 0.45, np.inf).min(axis=1)
     Hm = gaussian_filter(hnear.reshape(GH, GW), 3.0).ravel()
     blend = np.clip((dist_g - 20) / 60, 0, 1)
     Hg = hnear * (1 - blend) + Hm * blend - 0.35

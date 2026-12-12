@@ -79,6 +79,30 @@ const THEMES := {
 		"band1": Color(0.08, 0.3, 0.62), "band2": Color(0.96, 0.96, 0.96), "rows": 2, "lamp": true, "neon": 0.0, "park": 0.15,
 		"sparse": 0.2, "town": Vector2(-300, 1400), "rock": Color(0.62, 0.56, 0.44),
 	},
+	# Citadel Descent (update 84): honey stone town walls in the low evening sun, terracotta roofs
+	"citadel": {
+		"sun": Vector2(9, 250), "sun_col": Color(1.0, 0.64, 0.42), "sun_e": 1.05, "night": false, "dusk": true,
+		"sky_top": Color(0.14, 0.18, 0.42), "sky_hor": Color(0.98, 0.6, 0.42), "sky_bot": Color(0.38, 0.28, 0.25), "stars": 0.05, "glow": Color(0.32, 0.12, 0.04),
+		"amb": 0.72, "fog": Color(0.88, 0.58, 0.45), "fog_d": 0.0011, "exposure": 1.08,
+		"ground_a": Color(0.6, 0.53, 0.42), "ground_b": Color(0.5, 0.45, 0.35), "urban": 1.0,
+		"bld": [Color(0.88, 0.76, 0.56), Color(0.82, 0.69, 0.5), Color(0.92, 0.84, 0.68), Color(0.76, 0.62, 0.46), Color(0.95, 0.9, 0.8), Color(0.86, 0.66, 0.5)],
+		"bld_h": Vector2(9, 20), "style": Vector2(0.0, 0.35), "tower": 0.04, "tower_h": Vector2(28, 40), "roofs": true, "roof_col": Color(0.7, 0.33, 0.2),
+		"trees": ["CommonTree_3", "CommonTree_5", "PalmTree_4"], "tree_gap": 34.0, "tree_s": 2.5,
+		"band1": Color(0.55, 0.42, 0.28), "band2": Color(0.92, 0.86, 0.72), "rows": 2, "lamp": true, "neon": 0.0, "park": 0.05,
+		"setback": 4.0, "lot": Vector2(10, 22), "stone": Color(0.78, 0.68, 0.5),
+	},
+	# Strip to Summit (update 85): the neon strip at night, a flyover, then dark desert up to a lookout
+	"summit": {
+		"sun": Vector2(38, 210), "sun_col": Color(0.62, 0.6, 0.92), "sun_e": 0.36, "night": true,
+		"sky_top": Color(0.02, 0.02, 0.07), "sky_hor": Color(0.3, 0.1, 0.32), "sky_bot": Color(0.06, 0.04, 0.08), "stars": 0.8, "glow": Color(0.45, 0.12, 0.42),
+		"amb": 1.25, "amb_col": Color(0.5, 0.44, 0.62), "fog": Color(0.18, 0.08, 0.22), "fog_d": 0.0010, "exposure": 1.15,
+		"ground_a": Color(0.62, 0.5, 0.38), "ground_b": Color(0.52, 0.42, 0.31), "urban": 0.45,
+		"bld": [Color(0.85, 0.82, 0.75), Color(0.62, 0.55, 0.5), Color(0.92, 0.85, 0.65), Color(0.4, 0.38, 0.42), Color(0.75, 0.7, 0.8)],
+		"bld_h": Vector2(14, 55), "style": Vector2(0.35, 1.0), "tower": 0.3, "tower_h": Vector2(70, 140), "roofs": false,
+		"trees": ["PalmTree_1", "PalmTree_3"], "tree_gap": 26.0, "tree_s": 2.9,
+		"band1": Color(0.55, 0.05, 0.6), "band2": Color(0.98, 0.85, 0.2), "rows": 2, "lamp": true, "neon": 1.0, "park": 0.0, "lot": Vector2(26, 64),
+		"town": Vector2(-300, 2620), "stone": Color(0.55, 0.55, 0.58),
+	},
 	# the drag strip (build 33): open desert at the edge of town, a city skyline far off
 	"dragway": {
 		"sun": Vector2(9, 250), "sun_col": Color(1.0, 0.7, 0.48), "sun_e": 1.1, "night": false, "dusk": true,
@@ -1284,7 +1308,7 @@ func _buildings() -> void:
 						continue
 				var depth := rng.randf_range(12, 26) if row < 2 else rng.randf_range(18, 40)
 				var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
-				var setback := wall + 6.0 + row * 34.0 + depth * 0.5
+				var setback := wall + float(theme.get("setback", 6.0)) + row * 34.0 + depth * 0.5
 				var rdir: Vector3 = track.right[i] * side
 				var pos: Vector3 = track.pts[i] + rdir * setback
 				var along: Vector3 = track.fwd[i] * (w * 0.5)
@@ -1683,8 +1707,8 @@ func _route_mark(m: Dictionary) -> void:
 				var low := minf(ground_h(p), -1.0)
 				var hgt := p.y - low
 				if hgt > 2.0:
-					var pier := _box(p + Vector3(0, low + hgt * 0.5 - p.y - 0.4, 0), Vector3((track.half[i] + 1.5) * 2.0, hgt, 3.0), track.fwd[i], stone)
-					pier.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					var pb := Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i])
+					_queue("pier", box_mesh(), Transform3D(_sb(pb, Vector3((track.half[i] + 1.5) * 2.0, hgt, 3.0)), Vector3(p.x, low - 0.4, p.z)), Color(), false, stone)
 				k += 12
 		"olives":
 			var a: int = int(m.s0_i)
@@ -1698,6 +1722,239 @@ func _route_mark(m: Dictionary) -> void:
 					continue
 				p.y = ground_h(p)
 				place("CommonTree_5", p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.6, 2.1))
+
+		"billboards":
+			# lit billboards on poles along the strip, a few colours shared so they batch
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var cols := [Color(1.0, 0.2, 0.6), Color(0.2, 0.85, 1.0), Color(1.0, 0.82, 0.2), Color(0.55, 0.3, 1.0), Color(0.3, 1.0, 0.5)]
+			var k := 10
+			while k <= cnt:
+				var i: int = track.idx(a + k)
+				var sd := 1.0 if (k / 10) % 2 == 0 else -1.0
+				k += 10 + rng.randi() % 8
+				if _in_tunnel(i):
+					continue
+				var w: float = track.wall_r[i] if sd > 0 else track.wall_l[i]
+				var pos: Vector3 = track.pts[i] + track.right[i] * sd * (w + 4.0)
+				if not _clear(pos, 1.5):
+					continue
+				pos.y = ground_h(pos)
+				var zf: Vector3 = (track.fwd[i] * 0.7 - track.right[i] * sd * 0.7).normalized()
+				var bb := Basis(Vector3.UP.cross(zf).normalized(), Vector3.UP, zf)
+				var ci: int = rng.randi() % cols.size()
+				_queue("stone", box_mesh(), Transform3D(_sb(bb, Vector3(0.6, 9.0, 0.6)), pos), Color(), false, _stone_mat())
+				_queue("bb%d" % ci, box_mesh(), Transform3D(_sb(bb, Vector3(9.0, 4.0, 0.4)), pos + Vector3(0, 9.0, 0)), Color(), false, _sign_mat(cols[ci]))
+				_spots.append(pos)
+		"mesas":
+			# flat topped red rock hills out in the desert, well back from the road
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var rock := StandardMaterial3D.new()
+			rock.albedo_color = Color(0.62, 0.36, 0.24)
+			rock.roughness = 1.0
+			var made := 0
+			for _t in 80:
+				if made >= 14:
+					break
+				var i: int = track.idx(a + rng.randi() % maxi(cnt, 1))
+				var sd := 1.0 if rng.randf() < 0.5 else -1.0
+				var w: float = track.wall_r[i] if sd > 0 else track.wall_l[i]
+				var pos: Vector3 = track.pts[i] + track.right[i] * sd * (w + rng.randf_range(120, 380))
+				var sz := Vector3(rng.randf_range(60, 150), rng.randf_range(25, 60), rng.randf_range(50, 120))
+				if not _clear(pos, maxf(sz.x, sz.z) * 0.6):
+					continue
+				var yb := Basis(Vector3.UP, rng.randf() * TAU)
+				var gy := ground_h(pos) - 2.0
+				_queue("mesa", box_mesh(), Transform3D(_sb(yb, sz), Vector3(pos.x, gy, pos.z)), Color(), false, rock)
+				_queue("mesa", box_mesh(), Transform3D(_sb(yb, Vector3(sz.x * 1.25, sz.y * 0.3, sz.z * 1.25)), Vector3(pos.x, gy, pos.z)), Color(), false, rock)
+				made += 1
+		"lookout":
+			# a viewing platform past the finish: low stone wall, a few lamps over the drop
+			var i: int = track.idx(int(m.s_i))
+			var p: Vector3 = track.pts[i]
+			var r: Vector3 = track.right[i]
+			var f: Vector3 = track.fwd[i]
+			var xb := Basis(r, Vector3.UP, -f)
+			var stone := _stone_mat()
+			_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(40.0, 1.2, 1.0)), p + f * 16.0 - Vector3(0, 0.2, 0)), Color(), false, stone)
+			for sd in [-1.0, 1.0]:
+				var lp: Vector3 = p + f * 15.0 + r * sd * 14.0
+				_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(0.3, 4.5, 0.3)), lp), Color(), false, stone)
+				_box(lp + Vector3(0, 4.6, 0), Vector3(0.6, 0.5, 0.6), f, _emissive(Color(1.0, 0.85, 0.6), 3.0), false)
+				light_points.append(lp + Vector3(0, 4.6, 0))
+		"ramparts":
+			# the old town wall beside the road: stone blocks with battlements on top
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var sides: Array = [-1.0, 1.0] if int(m.side) == 0 else [float(m.side)]
+			var stone := _stone_mat()
+			var k := 0
+			while k <= cnt:
+				var i: int = track.idx(a + k)
+				for sd in sides:
+					var sdf: float = sd
+					var w: float = track.wall_r[i] if sdf > 0 else track.wall_l[i]
+					var rdir: Vector3 = track.right[i] * sdf
+					var pos: Vector3 = track.pts[i] + rdir * (w + 2.2)
+					pos.y = minf(ground_h(pos), track.pts[i].y) - 0.5
+					_queue("stone", box_mesh(), Transform3D(_sb(Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i]), Vector3(2.6, 8.0, 6.6)), pos), Color(), true, stone)
+					if (k / 3) % 2 == 0:
+						_queue("stone", box_mesh(), Transform3D(_sb(Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i]), Vector3(2.6, 1.4, 3.0)), pos + Vector3(0, 8.0, 0)), Color(), true, stone)
+					_spots.append(pos)
+				k += 3
+		"gate":
+			# a stone town gate the road runs through: two towers and a battlemented span
+			var i: int = track.idx(int(m.s_i))
+			var p: Vector3 = track.pts[i]
+			var r: Vector3 = track.right[i]
+			var f: Vector3 = track.fwd[i]
+			var stone := _stone_mat()
+			var wl: float = track.wall_l[i]
+			var wr: float = track.wall_r[i]
+			var xb := Basis(r, Vector3.UP, -f)
+			for sd in [-1.0, 1.0]:
+				var w: float = wr if sd > 0 else wl
+				var tp: Vector3 = p + r * sd * (w + 3.0)
+				_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(5.0, 15.0, 7.0)), tp - Vector3(0, 1.0, 0)), Color(), true, stone)
+				for cx in [-1.6, 1.6]:
+					_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(1.4, 1.6, 7.0)), tp + r * cx + Vector3(0, 14.0, 0)), Color(), true, stone)
+				_spots.append(tp)
+			var span := wl + wr + 6.0
+			var mid: Vector3 = p + r * (wr - wl) * 0.5
+			_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(span, 4.2, 6.0)), mid + Vector3(0, 8.2, 0)), Color(), true, stone)
+			for k in int(span / 3.2):
+				var cx: float = -span * 0.5 + 1.6 + k * 3.2
+				if k % 2 == 0:
+					_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(1.6, 1.4, 6.0)), mid + r * cx + Vector3(0, 12.4, 0)), Color(), true, stone)
+			# lanterns under the arch
+			if night or dusk:
+				for sd in [-1.0, 1.0]:
+					var lp: Vector3 = mid + r * sd * (span * 0.5 - 4.0) + Vector3(0, 7.4, 0)
+					_box(lp, Vector3(0.5, 0.7, 0.5), f, _emissive(Color(1.0, 0.78, 0.45), 3.0), false)
+					light_points.append(lp)
+		"clocktower":
+			# the tall clock tower the hairpin goes round, in the middle of the square
+			var i: int = track.idx(int(m.s_i))
+			var side: float = float(m.side)
+			var pos: Vector3 = track.pts[i] + track.right[i] * side * float(m.off)
+			pos.y = ground_h(pos) - 0.3
+			var stone := _stone_mat()
+			var xb := Basis(Vector3.RIGHT, Vector3.UP, Vector3.BACK)
+			_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(9.0, 3.0, 9.0)), pos), Color(), true, stone)
+			_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(6.4, 34.0, 6.4)), pos), Color(), true, stone)
+			_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(7.4, 1.0, 7.4)), pos + Vector3(0, 34.0, 0)), Color(), true, stone)
+			var roof := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.1
+			cm.bottom_radius = 5.0
+			cm.height = 9.0
+			cm.radial_segments = 4
+			roof.mesh = cm
+			roof.material_override = mats.roof
+			roof.rotation.y = PI * 0.25
+			roof.position = pos + Vector3(0, 39.5, 0)
+			add_child(roof)
+			var face_mat := _emissive(Color(1.0, 0.97, 0.9), 3.0 if (night or dusk) else 1.0)
+			var hand_mat: Material = mats.dark
+			for d in [Vector3.FORWARD, Vector3.BACK, Vector3.LEFT, Vector3.RIGHT]:
+				var fp: Vector3 = pos + Vector3(0, 28.0, 0) + d * 3.32
+				var face := MeshInstance3D.new()
+				var fm := CylinderMesh.new()
+				fm.top_radius = 2.2
+				fm.bottom_radius = 2.2
+				fm.height = 0.2
+				fm.radial_segments = 20
+				face.mesh = fm
+				face.material_override = face_mat
+				face.transform = Transform3D(Basis(d.cross(Vector3.UP).normalized(), d, Vector3.UP.cross(d.cross(Vector3.UP).normalized())).orthonormalized(), fp)
+				face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(face)
+				_box(fp + d * 0.15 + Vector3(0, 0.75, 0), Vector3(0.25, 1.6, 0.1), d, hand_mat, false)
+				var mh := _box(fp + d * 0.18 + d.cross(Vector3.UP) * 0.5, Vector3(1.1, 0.22, 0.1), d, hand_mat, false)
+				mh.rotate_object_local(Vector3.FORWARD, 0.3)
+			_spots.append(pos)
+			if night or dusk:
+				light_points.append(pos + Vector3(0, 28.0, 0))
+		"awnings":
+			# striped market awnings over the shop fronts on both sides
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var cols := [Color(0.75, 0.18, 0.15), Color(0.15, 0.42, 0.62), Color(0.9, 0.72, 0.2), Color(0.2, 0.52, 0.3)]
+			var k := 2
+			while k <= cnt:
+				var i: int = track.idx(a + k)
+				for sd in [-1.0, 1.0]:
+					if rng.randf() < 0.25:
+						continue
+					var w: float = track.wall_r[i] if sd > 0 else track.wall_l[i]
+					var rdir: Vector3 = track.right[i] * sd
+					var pos: Vector3 = track.pts[i] + rdir * (w + 2.6) + Vector3(0, 3.0, 0)
+					var ci: int = rng.randi() % cols.size()
+					var zf: Vector3 = (track.fwd[i].cross(Vector3.UP) * -sd).normalized()
+					var bb := Basis(Vector3.UP.cross(zf).normalized(), Vector3.UP, zf) * Basis(Vector3.RIGHT, 0.32)
+					_queue("awn%d" % ci, box_mesh(), Transform3D(_sb(bb, Vector3(6.0, 0.18, 3.2)), pos), Color(), false, _awning_mat(cols[ci]))
+					# a stall under it
+					_queue("stone", box_mesh(), Transform3D(_sb(Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i]), Vector3(1.4, 1.0, 4.0)), pos + rdir * 0.6 - Vector3(0, 3.0 - (ground_h(pos) - track.pts[i].y), 0)), Color(), false, _stone_mat())
+				k += 6
+		"housebridge":
+			# a house built across the street on an arch, the road ducks under it
+			var i: int = track.idx(int(m.s_i))
+			var p: Vector3 = track.pts[i]
+			var r: Vector3 = track.right[i]
+			var f: Vector3 = track.fwd[i]
+			var span: float = track.wall_l[i] + track.wall_r[i] + 18.0
+			var mid: Vector3 = p + r * (track.wall_r[i] - track.wall_l[i]) * 0.5
+			var xb := Basis(r, Vector3.UP, -f)
+			_queue("bld", box_mesh(), Transform3D(_sb(xb, Vector3(span, 7.5, 9.0)), mid + Vector3(0, 7.0, 0)), Color(0.9, 0.8, 0.62, 0.2), true, mats.building)
+			_queue("roof", roof_mesh(), Transform3D(_sb(xb, Vector3(span + 0.4, 2.6, 9.4)), mid + Vector3(0, 14.5, 0)), Color(), true, mats.roof)
+			_queue("stone", box_mesh(), Transform3D(_sb(xb, Vector3(span, 0.9, 9.2)), mid + Vector3(0, 6.3, 0)), Color(), false, _stone_mat())
+			for sd in [-1.0, 1.0]:
+				var w: float = track.wall_r[i] if sd > 0 else track.wall_l[i]
+				_queue("bld", box_mesh(), Transform3D(_sb(xb, Vector3(8.0, 15.0, 12.0)), p + r * sd * (w + 5.5) - Vector3(0, 0.5, 0)), Color(0.86, 0.74, 0.55, 0.15), true, mats.building)
+				_spots.append(p + r * sd * (w + 5.5))
+		"boulevard":
+			# plane trees in a row along both sides of the boulevard down to the sea
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var k := 0
+			while k <= cnt:
+				var i: int = track.idx(a + k)
+				for sd in [-1.0, 1.0]:
+					var w: float = track.wall_r[i] if sd > 0 else track.wall_l[i]
+					var pos: Vector3 = track.pts[i] + track.right[i] * sd * (w + 3.5)
+					if is_water(pos):
+						continue
+					pos.y = ground_h(pos)
+					place("CommonTree_3", pos, track.fwd[i], 2.2)
+				k += 7
+
+
+var _stone: StandardMaterial3D
+func _stone_mat() -> StandardMaterial3D:
+	if _stone == null:
+		_stone = StandardMaterial3D.new()
+		_stone.albedo_color = theme.get("stone", Color(0.76, 0.68, 0.54))
+		_stone.roughness = 1.0
+	return _stone
+
+
+var _signs := {}
+func _sign_mat(col: Color) -> StandardMaterial3D:
+	if not _signs.has(col):
+		_signs[col] = _emissive(col, 2.4 if (night or dusk) else 0.9)
+	return _signs[col]
+
+
+var _awnings := {}
+func _awning_mat(col: Color) -> StandardMaterial3D:
+	if not _awnings.has(col):
+		var mm := StandardMaterial3D.new()
+		mm.albedo_color = col
+		mm.roughness = 0.9
+		mm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_awnings[col] = mm
+	return _awnings[col]
 
 
 var _balls := {}
