@@ -43,6 +43,8 @@ uniform sampler2D bones : filter_nearest, repeat_disable;
 uniform sampler2D pal : source_color, filter_linear_mipmap, repeat_disable;
 uniform float far = 120.0;
 uniform float fps = 15.0;
+// update 63: up to four spots where something just happened (xyz, w = how excited, 0..1)
+uniform vec4 burst[4];
 
 vec3 xf(vec4 r0, vec4 r1, vec4 r2, vec4 v) {
 	return vec3(dot(r0, v), dot(r1, v), dot(r2, v));
@@ -52,7 +54,16 @@ void vertex() {
 	// INSTANCE_CUSTOM: x first row of the move, y its frames, z start frame, w palette + speed
 	vec4 c = INSTANCE_CUSTOM;
 	float speed = 0.85 + fract(c.w) * 0.3;
-	int row = int(c.x + mod(floor(TIME * fps * speed + c.z), c.y));
+	// people near a burst jump into a cheer, the nearest and keenest first
+	vec3 wp = MODEL_MATRIX[3].xyz;
+	float ex = 0.0;
+	for (int i = 0; i < 4; i++) {
+		float dd = distance(wp.xz, burst[i].xz);
+		ex = max(ex, burst[i].w * clamp((34.0 - dd) / 12.0, 0.0, 1.0));
+	}
+	bool up = fract(c.w * 7.31 + c.z * 0.137) < ex * 1.15;
+	vec2 mv = up ? vec2(142.0, 44.0) : c.xy;
+	int row = int(mv.x + mod(floor(TIME * fps * speed * (up ? 1.25 : 1.0) + c.z), mv.y));
 	ivec2 b = ivec2(round(CUSTOM0.xy * 255.0)) * 3;
 	float w = CUSTOM0.z;
 	vec4 v = vec4(VERTEX, 1.0);
@@ -70,6 +81,9 @@ void vertex() {
 	}
 	// shrink to the feet as they near the view distance (no pop, and nothing drawn past it)
 	float d = distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD);
+	if (up) {
+		p.y += 0.13 * ex * max(sin(TIME * 8.5 + c.z * 1.7), 0.0);
+	}
 	VERTEX = p * clamp((far - d) / 15.0, 0.0, 1.0);
 	NORMAL = normalize(n);
 	// this person's colour sheet: 2 x 6 cells of the atlas, each the used corner of one sheet
@@ -136,6 +150,7 @@ static func populate(b) -> int:
 	var far: float = FAR[q]
 	var gap: float = SPACING[q]
 	var mat := material(far)
+	b.crowd_mat = mat
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(track.id) + "crowd")
 	var ph := [rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU]
@@ -208,6 +223,7 @@ static func populate(b) -> int:
 				groups[key][0].append(xf)
 				if b.keep_groups:
 					b.kept_crowd.append(pos)
+				b.crowd_spots.append(pos)
 				groups[key][1].append(custom)
 				total += 1
 	for key in groups:

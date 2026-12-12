@@ -122,6 +122,8 @@ var detail := 0                   # 0 = as Quality set it; each step up draws le
 var kept_crowd := PackedVector3Array()  # tools/test_crowd.gd: where each spectator stands
 const CHUNK := 64
 var crowd_count := 0
+var crowd_spots := PackedVector3Array()  # update 63: where each spectator stands (crowd_fx reactions)
+var crowd_mat: ShaderMaterial            # the spectators' shared material (its burst uniform)
 var _spots := PackedVector3Array()  # where props stand, so spectators keep clear of them
 
 

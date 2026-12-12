@@ -51,6 +51,7 @@ var hold := 0.0
 var finish_order: Array = []
 var player_finished := false
 var radio                  # Dee on the radio (update 62)
+var crowd_fx               # the crowd reacts (update 63)
 var finish_t := 0.0
 var contacts := 0
 var tt_targets := []
@@ -398,6 +399,10 @@ func _build() -> void:
 		trails = StyleFx.Trails.new()
 		add_child(trails)
 	hud.setup(self, player)
+	if not cfg.mode in ["drift", "drag"]:
+		crowd_fx = preload("res://scripts/crowd_fx.gd").new()
+		add_child(crowd_fx)
+		crowd_fx.setup(self)
 	if not cfg.mode in ["tt", "practice", "test", "drift", "drag"] and cfg.get("field", []).size() > 0:
 		radio = preload("res://scripts/radio.gd").new()
 		add_child(radio)
@@ -1230,6 +1235,8 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 			if is_best:
 				get_node("/root/Sfx").ui("racing", "best_time", -6.0)
 		else:
+			if crowd_fx and st.lap + 1 == laps:
+				crowd_fx.event("final_lap")
 			if radio and st.lap < laps:
 				radio.event("lap", {"final": st.lap + 1 == laps, "done": st.lap, "laps": laps, "best": is_best})
 			if st.lap + 1 == laps:
@@ -1345,6 +1352,8 @@ func _on_player_impact(_c, strength: float, _pos: Vector3, _other) -> void:
 	cam.shake(clampf(strength * 0.8, 0.05, 0.6))
 	if radio:
 		radio.event("hit", strength)
+	if crowd_fx:
+		crowd_fx.event("hit", strength)
 	if game.setting("haptics"):
 		Input.vibrate_handheld(int(30 + strength * 120))
 
@@ -1695,6 +1704,8 @@ func _player_finish() -> void:
 	get_node("/root/Sfx").ui("racing", "race_finish", -4.0)
 	if radio:
 		radio.event("finish", int(st.get("pos", 0)))
+	if crowd_fx:
+		crowd_fx.event("finish")
 	if drag_mode:
 		var et_p: float = float(drag_mode.et.get(player, 0.0))
 		if drag_mode.won:
