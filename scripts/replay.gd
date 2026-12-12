@@ -8,6 +8,8 @@ const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
 const PhotoFx = preload("res://scripts/photo_fx.gd")
 const FreeCam = preload("res://scripts/free_cam.gd")
+const VideoExport = preload("res://scripts/video_export.gd")
+const CLIP := 30.0       # seconds a video export takes, from where the replay is
 const RATE := 20.0
 const N := 19   # px py pz qx qy qz qw steer speed rpm throttle lat_g long_g brake skid scrape(x y z v)
 const SPEEDS := [0.25, 0.5, 1.0, 2.0, 4.0]
@@ -24,6 +26,12 @@ var watch_i := 0
 var cam_mode := 0        # 0 TV, 1 chase, 2 orbit, 3 free (update 76)
 const CAM_NAMES := ["TV", "Chase", "Orbit", "Free"]
 var _free                # free camera (free_cam.gd), shares _cam
+var _exporting := false
+var _ex_t0 := 0.0
+var _ex_i := 0
+var _ex_cancel := false
+var _ex_layer: CanvasLayer
+var _ex_label: Label
 var _cam: Camera3D       # TV and orbit camera
 var _tv_pts: Array = []
 var _tv_i := -1
@@ -229,6 +237,19 @@ func _apply(time: float) -> void:
 func _process(delta: float) -> void:
 	if not active:
 		return
+	if _exporting:
+		# a video frame: exactly 1/30 s on from the last, however long drawing it took
+		var fd := 1.0 / VideoExport.RATE
+		t = minf(_ex_t0 + _ex_i * fd, length())
+		_apply(t)
+		_update_cam(fd)
+		# the chase and bumper cameras follow on physics ticks, which the export slows down;
+		# step them here by the same 1/30 s, in the four ticks they'd get live
+		if is_instance_valid(race.cam):
+			for k in 4:
+				race.cam._physics_process(fd / 4.0)
+		_effects(fd)
+		return
 	if playing:
 		t += delta * SPEEDS[speed_i]
 		if t >= length():
@@ -384,6 +405,7 @@ func _build_ui() -> void:
 	_cam_b = UI.button("TV", func(): _set_cam((cam_mode + 1) % CAM_NAMES.size()), false, 96, 48)
 	h.add_child(_cam_b)
 	h.add_child(UI.button("Photo", _photo_mode, false, 96, 48))
+	h.add_child(UI.button("Video", export_video, false, 96, 48))
 	h.add_child(UI.button("Done", stop, false, 96, 48))
 	_photo_hint = UI.label("Photo mode: drag to look around, Save photo keeps it, tap anywhere else for the controls.", 16, UI.TEXT, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
 	_photo_hint.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -577,3 +599,97 @@ func _unhandled_input(ev: InputEvent) -> void:
 		if absf(rx) > 0.2 or absf(ry) > 0.2:
 			_orbit_yaw -= rx * 0.04
 			_orbit_pitch = clampf(_orbit_pitch + ry * 0.02, 0.03, 1.2)
+
+
+# ------------------------------------------------------------------ video export (update 78)
+## Make a video of the next CLIP seconds from where the replay is, in the camera you're on, and
+## put it in the gallery. The picture is drawn at an exact 30 frames a second whatever the phone
+## manages live; the controls are hidden and a tap stops it.
+func export_video() -> void:
+	if _exporting or not active:
+		return
+	_photo = false
+	_photo_fx()
+	var ve = VideoExport.new()
+	add_child(ve)
+	var screen := Vector2(DisplayServer.window_get_size())
+	ve.setup(get_viewport().get_texture(), screen)
+	if not ve.open():
+		print("VIDEO failed to start: ", ve.error)
+		ve.queue_free()
+		_flash_hint("Your phone wouldn't make a video (%s)." % ve.error.left(80))
+		return
+	_exporting = true
+	_ex_cancel = false
+	_ex_t0 = t if t < length() - 1.0 else 0.0
+	var clip := CLIP
+	if OS.get_environment("APEX_VIDEO") != "":
+		clip = float(OS.get_environment("APEX_VIDEO"))
+	var n := int(minf(clip, length() - _ex_t0) * VideoExport.RATE)
+	_ex_i = 0
+	playing = true
+	_layer.visible = false
+	_ex_layer = CanvasLayer.new()
+	_ex_layer.layer = 30
+	add_child(_ex_layer)
+	# the progress sits in the strip beside the 16:9 frame, so it isn't in the video
+	var m := VideoExport.side_margin(screen)
+	var vs := get_viewport().get_visible_rect().size
+	_ex_label = UI.label("", 15, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	_ex_label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_ex_label.add_theme_constant_override("shadow_offset_y", 2)
+	_ex_label.position = Vector2(4, vs.y * 0.4)
+	_ex_label.size = Vector2(maxf(vs.x * m - 8.0, 110.0), 120)
+	_ex_label.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_ex_layer.add_child(_ex_label)
+	var max_fps := Engine.max_fps
+	Engine.max_fps = 0
+	if is_instance_valid(race.cam):
+		race.cam.set_physics_process(false)
+	var last := Time.get_ticks_usec()
+	var ok := true
+	while _ex_i <= n and not _ex_cancel and active:
+		await RenderingServer.frame_post_draw
+		if _ex_i >= 1:
+			ok = ve.push(ve.grab())
+			if not ok:
+				break
+		_ex_label.text = "Making video\n%d%%\n\nTap to stop" % int(100.0 * _ex_i / maxf(n, 1))
+		_ex_i += 1
+		# keep smoke and the chase camera moving 1/30 s a frame, however long a frame takes
+		var now := Time.get_ticks_usec()
+		var dt := maxf((now - last) / 1000000.0, 0.001)
+		last = now
+		Engine.time_scale = clampf((1.0 / VideoExport.RATE) / dt, 0.02, 1.0)
+	Engine.time_scale = 1.0
+	Engine.max_fps = max_fps
+	if is_instance_valid(race.cam):
+		race.cam.set_physics_process(true)
+	var where := ""
+	if ok and not _ex_cancel:
+		_ex_label.text = "Saving video"
+		await get_tree().process_frame
+		where = ve.finish()
+	else:
+		ve.cancel()
+	print("VIDEO frames %d saved %s error %s" % [ve.frames, where, ve.error])
+	_exporting = false
+	playing = false
+	_ex_layer.queue_free()
+	_ex_layer = null
+	if is_instance_valid(_layer):
+		_layer.visible = true
+		_refresh_ui()
+		if _ex_cancel:
+			_flash_hint("Video stopped.")
+		elif where != "":
+			_flash_hint("Video saved to your gallery, in Movies, Apex GT (%d seconds)." % int(ve.frames / VideoExport.RATE))
+		else:
+			_flash_hint("The video didn't save (%s)." % ve.error.left(80))
+	ve.queue_free()
+
+
+func _input(ev: InputEvent) -> void:
+	if _exporting and ((ev is InputEventScreenTouch and ev.pressed) or (ev is InputEventJoypadButton and ev.pressed)):
+		_ex_cancel = true
+		get_viewport().set_input_as_handled()

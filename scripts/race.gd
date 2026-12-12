@@ -1920,6 +1920,17 @@ func _show_results() -> void:
 		await get_tree().create_timer(float(rw_s) if rw_s != "" else 1.0).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/results.png")
+		if OS.get_environment("APEX_VIDEO") != "":
+			_open_replay()
+			replay._set_cam(1)
+			replay.t = 5.0
+			await get_tree().create_timer(1.0).timeout
+			await replay.export_video()
+			await get_tree().create_timer(0.5).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/replay_video_done.png")
+			get_tree().quit()
+			return
 		if OS.get_environment("APEX_REPLAY") != "":
 			_open_replay()
 			for shot in [["tv", 0, 6.0], ["chase", 1, 9.0], ["orbit", 2, 12.0], ["free", 3, 10.0]]:

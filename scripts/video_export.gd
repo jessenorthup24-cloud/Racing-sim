@@ -1,0 +1,374 @@
+extends Node
+## Replay video export (update 78, Jesse: export the replay in whatever camera I picked).
+##
+## The replay is drawn frame by frame at an exact 1/30 s step, however long each frame takes to
+## draw, so the video is smooth even when the phone can't draw that fast live. Each frame goes
+## through a small SubViewport whose shader turns the screen picture into the YUV layout the
+## phone's video encoder takes (720p, the middle 16:9 of the screen). On Android the frames go
+## to the phone's own H.264 encoder (MediaCodec) and into an MP4 (MediaMuxer), which is then
+## filed in the gallery under Movies/Apex GT through the media store, like the photos.
+## No sound: the game's audio isn't recorded.
+##
+## Anywhere else (the test machine) the frames are written raw to user://replay_test.yuv, so the
+## colour conversion can be checked.
+
+const W := 1280
+const H := 720
+const RATE := 30
+const BITRATE := 10000000
+
+var conv: SubViewport          # the screen picture in, YUV bytes out
+var _mat: ShaderMaterial
+var layout := 0                # 0 NV12 (colour format 21), 1 I420 (19)
+var error := ""
+var frames := 0
+var path := ""                 # where the finished video is (gallery path on Android)
+
+# Android encoder
+var _codec
+var _muxer
+var _info
+var _track := -1
+var _muxing := false
+var _file := ""
+var _done_out := false
+# elsewhere
+var _raw: FileAccess
+
+const CONV := """
+shader_type canvas_item;
+render_mode unshaded, blend_disabled;
+uniform sampler2D src : filter_linear, repeat_disable;
+uniform vec2 crop_min = vec2(0.0);
+uniform vec2 crop_size = vec2(1.0);
+uniform int layout = 0;   // 0 NV12, 1 I420
+const float W = 1280.0;
+const float H = 720.0;
+vec3 rgb_at(vec2 px) {
+	return texture(src, crop_min + px / vec2(W, H) * crop_size).rgb;
+}
+float yv(vec3 c) { return (16.0 + 65.481 * c.r + 128.553 * c.g + 24.966 * c.b) / 255.0; }
+float uv_(vec3 c) { return (128.0 - 37.797 * c.r - 74.203 * c.g + 112.0 * c.b) / 255.0; }
+float vv(vec3 c) { return (128.0 + 112.0 * c.r - 93.786 * c.g - 18.214 * c.b) / 255.0; }
+void fragment() {
+	// this pixel holds 4 bytes of the frame, in order
+	vec2 p = floor(FRAGCOORD.xy);
+	vec4 o;
+	if (p.y < H) {
+		float y = p.y + 0.5;
+		o = vec4(yv(rgb_at(vec2(p.x * 4.0 + 0.5, y))), yv(rgb_at(vec2(p.x * 4.0 + 1.5, y))),
+			yv(rgb_at(vec2(p.x * 4.0 + 2.5, y))), yv(rgb_at(vec2(p.x * 4.0 + 3.5, y))));
+	} else if (layout == 0) {
+		// NV12: rows of U V U V for each 2x2 block; the sample sits on the block's middle
+		float r = p.y - H;
+		float sy = r * 2.0 + 1.0;
+		vec3 a = rgb_at(vec2(p.x * 4.0 + 1.0, sy));
+		vec3 b = rgb_at(vec2(p.x * 4.0 + 3.0, sy));
+		o = vec4(uv_(a), vv(a), uv_(b), vv(b));
+	} else {
+		// I420: the U plane, then the V plane, each 640 x 360 bytes
+		float r = p.y - H;
+		bool is_v = r >= H / 4.0;
+		float rr = is_v ? r - H / 4.0 : r;
+		float b0 = rr * W + p.x * 4.0;
+		float vals[4];
+		for (int k = 0; k < 4; k++) {
+			float b = b0 + float(k);
+			float cy = floor(b / 640.0);
+			float cx = b - cy * 640.0;
+			vec3 c = rgb_at(vec2(cx * 2.0 + 1.0, cy * 2.0 + 1.0));
+			vals[k] = is_v ? vv(c) : uv_(c);
+		}
+		o = vec4(vals[0], vals[1], vals[2], vals[3]);
+	}
+	COLOR = o;
+}
+"""
+
+
+## Make the converter. Call once, then wait a frame before the first grab.
+func setup(src: Texture2D, screen: Vector2) -> void:
+	conv = SubViewport.new()
+	conv.size = Vector2i(W / 4, H * 3 / 2)
+	conv.transparent_bg = true   # RGBA8, so each pixel carries 4 bytes (blend_disabled keeps alpha out of the colour)
+	conv.disable_3d = true
+	conv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(conv)
+	var r := ColorRect.new()
+	r.size = Vector2(conv.size)
+	_mat = ShaderMaterial.new()
+	_mat.shader = Shader.new()
+	_mat.shader.code = CONV
+	_mat.set_shader_parameter("src", src)
+	# the middle 16:9 of the screen
+	var aspect := screen.x / maxf(screen.y, 1.0)
+	var want := float(W) / float(H)
+	if aspect > want:
+		var k := want / aspect
+		_mat.set_shader_parameter("crop_min", Vector2((1.0 - k) * 0.5, 0.0))
+		_mat.set_shader_parameter("crop_size", Vector2(k, 1.0))
+	else:
+		var k := aspect / want
+		_mat.set_shader_parameter("crop_min", Vector2(0.0, (1.0 - k) * 0.5))
+		_mat.set_shader_parameter("crop_size", Vector2(1.0, k))
+	r.material = _mat
+	conv.add_child(r)
+
+
+## Share of the screen width left free on each side of the 16:9 frame (0 on a 16:9 screen).
+static func side_margin(screen: Vector2) -> float:
+	var aspect := screen.x / maxf(screen.y, 1.0)
+	return maxf(0.0, (1.0 - (16.0 / 9.0) / aspect) * 0.5)
+
+
+## Start the encoder. Returns false (and sets error) when it can't.
+func open() -> bool:
+	frames = 0
+	error = ""
+	if OS.get_name() != "Android":
+		_raw = FileAccess.open("user://replay_test.yuv", FileAccess.WRITE)
+		path = ProjectSettings.globalize_path("user://replay_test.yuv")
+		return _raw != null
+	var mc := JavaClassWrapper.wrap("android.media.MediaCodec")
+	var mf := JavaClassWrapper.wrap("android.media.MediaFormat")
+	if mc == null or mf == null:
+		error = "no video classes"
+		return false
+	for lay in [0, 1]:
+		_codec = mc.createEncoderByType("video/avc")
+		if _codec == null:
+			error = "no H.264 encoder " + _exc()
+			return false
+		var fmt = mf.createVideoFormat("video/avc", W, H)
+		fmt.setInteger("color-format", 21 if lay == 0 else 19)
+		fmt.setInteger("bitrate", BITRATE)
+		fmt.setInteger("frame-rate", RATE)
+		fmt.setInteger("i-frame-interval", 1)
+		_exc()
+		_codec.configure(fmt, null, null, 1)
+		var e := _exc()
+		if e == "":
+			layout = lay
+			break
+		_codec.release()
+		_exc()
+		_codec = null
+		error = "configure: " + e
+	if _codec == null:
+		return false
+	error = ""
+	_mat.set_shader_parameter("layout", layout)
+	_codec.start()
+	if _fail("start"):
+		return false
+	var bi := JavaClassWrapper.wrap("android.media.MediaCodec$BufferInfo")
+	if bi:
+		_info = bi.call("BufferInfo")
+		if _info == null:
+			_exc()
+			_info = bi.call("MediaCodec$BufferInfo")
+	if _info == null:
+		error = "no buffer info " + _exc()
+		_close_codec()
+		return false
+	_file = OS.get_cache_dir().path_join("apexgt_replay.mp4")
+	if FileAccess.file_exists(_file):
+		DirAccess.remove_absolute(_file)
+	var mm := JavaClassWrapper.wrap("android.media.MediaMuxer")
+	_muxer = mm.MediaMuxer(_file, 0) if mm else null
+	if _muxer == null:
+		error = "no muxer " + _exc()
+		_close_codec()
+		return false
+	_track = -1
+	_muxing = false
+	_done_out = false
+	return true
+
+
+## The YUV bytes of the frame the converter drew last.
+func grab() -> PackedByteArray:
+	return conv.get_texture().get_image().get_data()
+
+
+## Hand one frame to the encoder. Returns false on a failure (error says what).
+func push(yuv: PackedByteArray) -> bool:
+	if _raw:
+		_raw.store_buffer(yuv)
+		frames += 1
+		return true
+	var idx := -1
+	for tries in 50:
+		idx = int(_codec.dequeueInputBuffer(10000))
+		if idx >= 0:
+			break
+		_drain(false)
+	if idx < 0:
+		error = "encoder busy " + _exc()
+		return false
+	var buf = _codec.getInputBuffer(idx)
+	if buf == null:
+		error = "no input buffer " + _exc()
+		return false
+	buf.clear()
+	buf.put(yuv)
+	if _fail("put"):
+		return false
+	_codec.queueInputBuffer(idx, 0, yuv.size(), frames * 1000000 / RATE, 0)
+	if _fail("queue"):
+		return false
+	frames += 1
+	_drain(false)
+	return error == ""
+
+
+## Finish the file. Returns the gallery path, or "" on a failure.
+func finish() -> String:
+	if _raw:
+		_raw.close()
+		_raw = null
+		return path
+	if _codec == null:
+		return ""
+	var idx := -1
+	for tries in 100:
+		idx = int(_codec.dequeueInputBuffer(10000))
+		if idx >= 0:
+			break
+		_drain(false)
+	if idx >= 0:
+		_codec.queueInputBuffer(idx, 0, 0, frames * 1000000 / RATE, 4)   # end of stream
+		_exc()
+	_drain(true)
+	if _muxing:
+		_muxer.stop()
+		_fail("muxer stop")
+	_muxer.release()
+	_exc()
+	_close_codec()
+	if error != "" or not _muxing:
+		if error == "":
+			error = "no video came out"
+		return ""
+	var bytes := FileAccess.get_file_as_bytes(_file)
+	DirAccess.remove_absolute(_file)
+	if bytes.is_empty():
+		error = "empty video file"
+		return ""
+	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
+	var name := "ApexGT_%s.mp4" % stamp
+	var e := _to_gallery(bytes, name)
+	if e != "":
+		error = e
+		return ""
+	path = "Movies/Apex GT".path_join(name)
+	return path
+
+
+func cancel() -> void:
+	if _raw:
+		_raw.close()
+		_raw = null
+		return
+	if _muxer:
+		if _muxing:
+			_muxer.stop()
+		_muxer.release()
+		_exc()
+	_close_codec()
+	if _file != "" and FileAccess.file_exists(_file):
+		DirAccess.remove_absolute(_file)
+
+
+## Move what the encoder has finished into the file. At the end, keep going until the
+## end-of-stream buffer (an empty one) comes out.
+func _drain(to_end: bool) -> void:
+	var idle := 0
+	while true:
+		var out := int(_codec.dequeueOutputBuffer(_info, 10000 if to_end else 0))
+		if out == -1:   # nothing ready
+			if not to_end or _done_out:
+				return
+			idle += 1
+			if idle > 300:
+				error = "the encoder never finished"
+				return
+			continue
+		if out == -2:   # the format is known: the muxer can start
+			if not _muxing:
+				_track = int(_muxer.addTrack(_codec.getOutputFormat()))
+				_muxer.start()
+				_muxing = not _fail("muxer start")
+			continue
+		if out < 0:     # buffers changed (old phones): nothing to do
+			continue
+		var ob = _codec.getOutputBuffer(out)
+		var size := int(ob.remaining()) if ob else 0
+		if size == 0:
+			_codec.releaseOutputBuffer(out, false)
+			_exc()
+			if to_end:
+				_done_out = true
+				return
+			continue
+		# the encoder's set-up data (SPS and PPS, NAL type 7 after the start code) is already in
+		# the format the muxer got, and must not be written as a frame
+		var nal := int(ob.get(int(ob.position()) + 4)) & 0x1F
+		if not (size < 256 and nal == 7) and _muxing:
+			_muxer.writeSampleData(_track, ob, _info)
+			_fail("write")
+		_codec.releaseOutputBuffer(out, false)
+		_exc()
+		if error != "":
+			return
+
+
+func _close_codec() -> void:
+	if _codec:
+		_codec.stop()
+		_exc()
+		_codec.release()
+		_exc()
+		_codec = null
+
+
+func _to_gallery(bytes: PackedByteArray, name: String) -> String:
+	if not Engine.has_singleton("AndroidRuntime"):
+		return "no AndroidRuntime"
+	var act = Engine.get_singleton("AndroidRuntime").getActivity()
+	var resolver = act.getContentResolver() if act else null
+	if resolver == null:
+		return "no resolver " + _exc()
+	var uri_c := JavaClassWrapper.wrap("android.net.Uri")
+	var cv_c := JavaClassWrapper.wrap("android.content.ContentValues")
+	var coll = uri_c.parse("content://media/external/video/media")
+	var cv = cv_c.ContentValues()
+	cv.put("_display_name", name)
+	cv.put("mime_type", "video/mp4")
+	cv.put("relative_path", "Movies/Apex GT")
+	var uri = resolver.insert(coll, cv)
+	if uri == null:
+		return "insert failed " + _exc()
+	var os = resolver.openOutputStream(uri)
+	if os == null:
+		return "no stream " + _exc()
+	os.write(bytes)
+	os.flush()
+	os.close()
+	var e := _exc()
+	return "" if e == "" else "gallery write: " + e
+
+
+func _fail(step: String) -> bool:
+	var e := _exc()
+	if e != "":
+		error = step + ": " + e
+		return true
+	return false
+
+
+static func _exc() -> String:
+	if not ClassDB.class_exists("JavaClassWrapper") or OS.get_name() != "Android":
+		return ""
+	var e = JavaClassWrapper.get_exception()
+	return str(e.toString()) if e else ""
