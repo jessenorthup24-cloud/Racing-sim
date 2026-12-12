@@ -46,6 +46,29 @@ var _trace_a := int(OS.get_environment("APEX_AITRACE").get_slice(",", 0)) if OS.
 var _trace_b := int(OS.get_environment("APEX_AITRACE").get_slice(",", 1)) if OS.get_environment("APEX_AITRACE") != "" else 0
 var spins := 0
 var _spun := false
+# personality (update 61). Jesse wanted rivals that feel like people: some brake later than they
+# should and lock up, some run wide under pressure, some defend hard, and they race each other,
+# not only you. Each driver gets three traits that only change how they drive (where they brake,
+# how much room they leave, how hard they push for a place), never a scripted event.
+var late_brake := 0.5     # how deep into a braking zone it goes when racing someone
+var stubborn := 0.5       # how hard it defends: covers more, gives way later
+var temper := 0.5         # how much a knock gets to it
+var nemesis = null        # the driver it most wants to beat
+var grudge := {}          # car -> 0..1, after being hit by that car, fades over about a minute
+var _late := 0.0          # metres deeper than usual it is braking into this zone
+var _zone := false        # inside a braking zone
+var lock_t := 0.0         # brakes stamped on hard enough to lock the wheels
+var lockups := 0          # test stats
+var dives := 0
+var _stamped := false
+var wides := 0
+var passes := 0
+var _wide := false
+var _ahead_id := 0
+var form := 0.0           # a driver's pace wanders a little over a race: some laps they're on it
+var form_to := 0.0
+var form_t := 0.0
+var chase := 0.0          # 0..1, closing on someone it wants to beat: pushing harder
 
 
 func setup(c, t, sk: float, agg: float, seed_v: int) -> void:
@@ -56,6 +79,10 @@ func setup(c, t, sk: float, agg: float, seed_v: int) -> void:
 	rng.seed = seed_v
 	consistency = clampf(0.75 + sk * 0.2 + rng.randf_range(-0.05, 0.05), 0.7, 0.99)
 	react = clampf(0.5 - sk * 0.38 + rng.randf_range(-0.06, 0.12), 0.1, 0.55)
+	var a01 := clampf(agg, 0.0, 1.0)
+	late_brake = clampf(0.35 * a01 + rng.randf_range(0.0, 0.65), 0.0, 1.0)
+	stubborn = clampf(0.3 * a01 + rng.randf_range(0.0, 0.7), 0.0, 1.0)
+	temper = rng.randf()
 	car.steer_assist = false
 	car.stability_on = true
 	car.allow_auto_reverse = false
@@ -179,6 +206,9 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		decide_t = 0.25
 		_decide(cars)
 	pressure = move_toward(pressure, 0.0, dt * 0.5)
+	var chase_to := 0.0
+	# braking soon for a bend: within stopping distance plus a margin the profile drops
+	var brake_soon := profile[track.idx(idx + int((v * v / 16.0 + 20.0) / track.step))] < v - 3.0 or _zone
 	side_by_side = 0.0
 	# cars alongside: the racing line may swing across the road, but we never swing into a car
 	var wall_r := INF
@@ -194,6 +224,9 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		var dlat: float = olat - lat
 		if ds < 0.0 and ds > -14.0 and absf(dlat) < 2.6:
 			pressure = minf(1.0, pressure + dt * 1.5)
+		if ds > 3.0 and ds < 45.0:
+			# someone just up the road: a driver who wants that place pushes to close the gap
+			chase_to = maxf(chase_to, clampf((45.0 - ds) / 30.0, 0.0, 1.0) * clampf((0.45 + 0.55 * aggression) * _fight(o) / 1.4, 0.0, 1.0))
 		if ds > -3.0 and ds < 5.0 and absf(dlat) > 1.4 and absf(dlat) < 4.0 and absf(bend) > 0.05:
 			# wheel to wheel into a bend: the inside car has the corner
 			var inside := signf(-dlat) == signf(bend)
@@ -201,7 +234,10 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		if ds > 0.0 and ds < 30.0 and (absf(dlat) < 2.3 or (ds < 14.0 and absf(dlat) < 3.0 and absf(bend) > 0.05)):
 			# car ahead in our path: hold a gap that shrinks with speed difference
 			var ov: float = o.speed
-			var want := ov + (ds - 5.5 - maxf(v, 0.0) * 0.22 - 4.0 * hp_prev) * 0.8
+			# chasing on a straight it tucks in closer behind, which puts that driver under pressure;
+			# coming up to a braking zone it drops back to its usual gap
+			var tuck := 0.0 if brake_soon else 0.3 * chase
+			var want := ov + (ds - 5.5 - maxf(v, 0.0) * 0.22 * (1.0 - tuck) - 4.0 * hp_prev) * 0.8
 			follow_v = minf(follow_v, maxf(want, 0.0))
 		if ds > -5.5 and ds < 7.0 and absf(dlat) < 5.0:
 			if dlat > 0.0:
@@ -211,7 +247,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		if absf(ds) < 6.5 and absf(dlat) < 2.9:
 			# alongside: lean away so we do not lean on them
 			var push := (2.9 - absf(dlat)) * (-signf(dlat) if dlat != 0.0 else 1.0)
-			lat_off += push * dt * 2.5
+			lat_off += push * dt * (2.5 - 1.0 * stubborn)
 	# hairpins: single file on the racing line, no room for two abreast
 	var hp := 0.0
 	for k in range(0, 24, 3):
@@ -220,6 +256,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	if hp > 0.0:
 		lat_off = move_toward(lat_off, 0.0, dt * 2.5 * hp)
 	lat_off = clampf(lat_off, -4.5, 4.5)
+	chase = move_toward(chase, chase_to, dt * 0.5)
 	# own line: a driver doesn't trace the ideal line to the centimetre
 	wander_t -= dt
 	if wander_t <= 0.0:
@@ -295,9 +332,53 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		spins += 1
 	_spun = absf(slip_ang) > (0.7 if _spun else 1.1) and v > 3.0
 	car.in_steer = clampf(steer, -1.0, 1.0)
+	for o in grudge.keys():
+		grudge[o] = float(grudge[o]) - dt / 60.0
+		if grudge[o] <= 0.0 or not is_instance_valid(o):
+			grudge.erase(o)
+	# running wide: the steering asks for more than the tyres have (test stat)
+	var off_line := absf(lat - (track.line[idx] + lat_cmd))
+	if not _wide and sat_t > 0.5 and off_line > 1.6:
+		wides += 1
+	_wide = sat_t > 0.2 and off_line > (0.8 if _wide else 1.6)
 	# -------- speed
 	var ahead := int(clampf(v * 0.12, 1.0, 8.0) / track.step) + 1
+	# a braking zone coming: decide once how late to brake into it. Racing someone for the place
+	# (diving up the inside, covering it, wheel to wheel, or close to its nemesis or someone it has
+	# a grudge with) a late braker goes deeper than it should. Sometimes that's a good move, and
+	# sometimes the wheels lock and the car runs wide, which the tyres decide, not a script.
+	var zone := profile[track.idx(idx + ahead + int(25.0 / track.step))] < v - 5.0
+	if zone and not _zone:
+		var racing := 0.0
+		if attack_t > 0.0 or side_by_side != 0.0:
+			racing = 1.0
+		elif defend_t > 0.0 and pressure > 0.3:
+			racing = 0.8
+		else:
+			for o in cars:
+				if o == car or o.ghost > 0.0:
+					continue
+				var d := absf(_gap(o))
+				if d < 12.0 and _fight(o) > 1.2:
+					racing = 0.6
+					break
+		racing = maxf(racing, maxf(chase * 0.7, pressure * 0.6))
+		# not with a car right in front in the same lane: there is nowhere to go but its gearbox
+		if follow_v < INF and side_by_side == 0.0:
+			racing = 0.0
+		var p_late := racing * (0.15 + 0.55 * late_brake) + (1.0 - consistency) * 0.4 * (0.5 + pressure)
+		# a late braker brakes a bit later into every bend anyway: quicker, and hard on the tyres
+		_late = rng.randf_range(4.0, 6.0 + 12.0 * late_brake) if rng.randf() < p_late else 2.5 * late_brake * rng.randf_range(0.6, 1.2)
+		_stamped = false
+		if _late > 3.5:
+			dives += 1
+	elif not zone and _zone:
+		_late = 0.0
+	_zone = zone
 	var vt := profile[track.idx(idx + ahead)]
+	if _late > 0.0:
+		# braking that many metres later: the speed it could still shed in the extra distance
+		vt = sqrt(vt * vt + 2.0 * 8.5 * _late)
 	vt *= (0.9 + 0.1 * skill) * boost
 	# worn tyres: corner speed goes with the square root of grip
 	vt *= sqrt(car.tyre_grip())
@@ -306,17 +387,32 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	# off the line in a hairpin the radius shrinks fast
 	vt *= 1.0 - hp * clampf(absf(lat_cmd), 0.0, 3.0) * 0.05
 	vt *= 1.0 - 0.12 * sat_t
+	# pushing: a little more speed through the bends while it chases, once it has a clear run
+	if follow_v == INF:
+		vt *= 1.0 + 0.02 * chase
+	# form: on it for a while, then off it a bit
+	form_t -= dt
+	if form_t <= 0.0:
+		form_t = rng.randf_range(8.0, 20.0)
+		form_to = rng.randf_range(-1.0, 1.0) * (0.006 + 0.01 * (1.0 - consistency))
+	form = move_toward(form, form_to, dt * 0.001)
+	vt *= 1.0 + form
 	hp_prev = hp
 	if mistake_t > 0.0:
 		mistake_t -= dt
 		vt *= mistake
-	elif rng.randf() < dt * (1.0 - consistency) * 0.25 * (1.0 + 2.5 * pressure):
+	elif rng.randf() < dt * (1.0 - consistency) * 0.25 * (1.0 + 3.0 * pressure + 1.5 * chase):
 		mistake_t = rng.randf_range(0.6, 1.6)
 		mistake = rng.randf_range(0.82, 0.95) if rng.randf() < 0.7 else rng.randf_range(1.03, 1.07)
 	if side_by_side > 0.0:
-		vt *= 1.0 + 0.025 * clampf(aggression, 0.0, 1.0)   # alongside on the inside: brake a touch later
+		# alongside on the inside: brake a touch later, a stubborn one later still
+		vt *= 1.0 + 0.02 * clampf(aggression, 0.0, 1.0) + 0.015 * stubborn
 	elif side_by_side < 0.0:
-		vt *= 0.975                         # concede on the outside rather than crash
+		# on the outside: most concede rather than crash, a stubborn one tries round the outside
+		vt *= 0.965 + 0.025 * stubborn
+	if follow_v < vt and side_by_side == 0.0:
+		# a car has come across in front: forget the late dive and brake for it
+		_late = 0.0
 	vt = minf(vt, follow_v)
 	if car.pit_cap >= 0.0:
 		vt = minf(vt, car.pit_cap)
@@ -329,6 +425,25 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 		brk = clampf(-err * AI_BRK, 0.0, 1.0)
 	else:
 		thr = 0.25
+	# braked late: it stamps on the pedal and, if it has left it too late, the wheels lock (the ABS
+	# is a car's, but a late braker stamps through it for a moment)
+	if _late > 3.5 and err < -1.5 and v > 12.0:
+		brk = 1.0
+		if not _stamped:
+			# the moment it stamps on the pedal: the later it left it, the likelier the wheels lock
+			_stamped = true
+			if rng.randf() < 0.25 + 0.5 * clampf(_late / 18.0, 0.0, 1.0) * (1.2 - skill * 0.5):
+				lock_t = rng.randf_range(0.3, 0.7)
+				lockups += 1
+	if lock_t > 0.0:
+		lock_t -= dt
+		if OS.get_environment("APEX_LOCKDBG") != "" and Engine.get_physics_frames() % 6 == 0:
+			print("LOCK %s v %.0f skid %.2f slip %.2f" % [name, v * 3.6, car.skid, car.slip_max])
+		brk = 1.0
+		thr = 0.0
+		car.abs_on = lock_t <= 0.0
+	else:
+		car.abs_on = true
 	# sliding: ease off
 	if car.slip_max > 1.6:
 		thr *= 0.5
@@ -496,6 +611,22 @@ func _turn_round(dt: float, v: float, cars: Array) -> bool:
 	return true
 
 
+## How much this driver wants to beat that car: more for its nemesis and for whoever knocked it.
+func _fight(o) -> float:
+	var f := 1.0
+	if o == nemesis:
+		f += 0.5
+	f += float(grudge.get(o, 0.0)) * (0.4 + 0.8 * temper)
+	return f
+
+
+## Hit by another car (from the race): it remembers who did it for a while.
+func on_hit(o, strength: float) -> void:
+	if o == null or o == car or not is_instance_valid(o):
+		return
+	grudge[o] = minf(1.0, float(grudge.get(o, 0.0)) + clampf(strength * 4.0, 0.15, 0.6))
+
+
 func _gap(o) -> float:
 	var oi: int = track.track_index(o.global_position, o.get_meta("track_idx", idx), 30)
 	var os: float = track.progress(o.global_position, oi)
@@ -520,9 +651,25 @@ func _decide(cars: Array) -> void:
 			if absf(olat - lat) < 3.2:
 				best_ds = ds
 				target = o
+	# passes made (test stat): the car that was just ahead is now just behind
+	if _ahead_id != 0:
+		var prev = instance_from_id(_ahead_id)
+		if prev != null and is_instance_valid(prev):
+			var pg := _gap(prev)
+			if pg < 0.0 and pg > -12.0:
+				passes += 1
+				_ahead_id = 0
+	if target != null:
+		_ahead_id = target.get_instance_id()
+	elif _ahead_id != 0:
+		var prev2 = instance_from_id(_ahead_id)
+		if prev2 == null or not is_instance_valid(prev2) or absf(_gap(prev2)) > 25.0:
+			_ahead_id = 0
+	var fight := _fight(target) if target != null else 1.0
+	var agg := clampf(aggression * fight, 0.0, 1.3)
 	# hairpins and chicanes are single file: queue through them and try again after
 	var tight_zone := target != null and (_tight(idx + 6) or _tight(idx + int(best_ds / track.step)))
-	if target != null and not tight_zone and car.speed > target.speed - 2.5 + (1.0 - aggression) * 3.0:
+	if target != null and not tight_zone and car.speed > target.speed - 2.5 + (1.0 - agg) * 3.0:
 		var ti: int = track.idx(idx + int(best_ds / track.step))
 		var half: float = track.half[ti]
 		var olat: float = track.lateral(target.global_position, ti)
@@ -546,7 +693,7 @@ func _decide(cars: Array) -> void:
 			var v_now: float = car.speed
 			# hold the inside line into it rather than drifting back to the racing line
 			var v_bend := profile[track.idx(idx + int(45.0 / track.step))]
-			if race_t > 20.0 and room >= 3.0 and side == pref and best_ds < 22.0 and v_bend < v_now * 0.85 and rng.randf() < 0.35 + 0.6 * aggression:
+			if race_t > 20.0 and room >= 3.0 and side == pref and best_ds < 22.0 and v_bend < v_now * 0.85 and rng.randf() < 0.35 + 0.6 * agg:
 				attack_t = 2.2
 		else:
 			blocked += 0.25
@@ -569,7 +716,7 @@ func _decide(cars: Array) -> void:
 	# only a car that is coming at us, and not one about to run into the back of us
 	if threat == null or threat.speed < car.speed - 2.0 or threat.speed > car.speed + 6.0:
 		return
-	if rng.randf() > 0.25 + 0.6 * clampf(aggression, 0.0, 1.0):
+	if rng.randf() > 0.2 + 0.45 * clampf(aggression, 0.0, 1.0) + 0.35 * stubborn:
 		return
 	var c2 := 0.0
 	for k in range(8, 40, 4):
@@ -578,13 +725,13 @@ func _decide(cars: Array) -> void:
 	var hw: float = track.half[idx] - 1.6
 	if absf(c2) > 0.08:
 		# cover the inside of the coming bend
-		lat_off = clampf(lat_off + signf(c2) * 2.0, -hw - here, hw - here)
+		lat_off = clampf(lat_off + signf(c2) * (1.6 + 1.2 * stubborn), -hw - here, hw - here)
 	else:
 		var tl: float = track.lateral(threat.global_position, track.idx(idx + int(t_ds / track.step)))
 		var dl: float = tl - lat
 		if absf(dl) < 1.2:
 			return
-		lat_off = clampf(lat_off + signf(dl) * 1.4, -hw - here, hw - here)
+		lat_off = clampf(lat_off + signf(dl) * (1.1 + 0.8 * stubborn), -hw - here, hw - here)
 	defend_used = true
 	defend_t = 4.0
 
@@ -694,3 +841,6 @@ func respawn(clear_ahead := false) -> void:
 	car.force_reverse = false
 	lat_off = 0.0
 	lat_cmd = 0.0
+	lock_t = 0.0
+	_late = 0.0
+	car.abs_on = true

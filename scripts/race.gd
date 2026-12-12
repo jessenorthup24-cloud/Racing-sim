@@ -484,6 +484,27 @@ func _spawn() -> void:
 			ai_i += 1
 			c = _make_car(f.id, false, f.name, f.skill, f.aggression, track.grid_pose(k), f.get("up", {}))
 		slot += 1
+	_pair_rivals()
+
+
+## Rivals (update 61): drivers next to each other on the grid, so close in pace, are each other's
+## nemesis and race each other harder. The story's rival, M. Varga, is after you.
+func _pair_rivals() -> void:
+	var list: Array = []
+	for c in cars:
+		if ais.has(c):
+			list.append(c)
+	for i in range(0, list.size() - 1, 2):
+		ais[list[i]].nemesis = list[i + 1]
+		ais[list[i + 1]].nemesis = list[i]
+	for c in list:
+		var d = ais[c]
+		if d.name == "M. Varga":
+			d.late_brake = 0.9
+			d.stubborn = 0.95
+			d.temper = 0.8
+			if player:
+				d.nemesis = player
 
 
 func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: float, xf: Transform3D, up: Dictionary = {}):
@@ -573,8 +594,13 @@ func _count_hit(c, strength: float, p, _o) -> void:
 		if _hitlog:
 			var ti: int = track.track_index(c.global_position, ais[c].idx if ais.has(c) else 0, 400)
 			print("HIT %s %.2f idx %d lat %.1f half %.1f v %.0f other %s" % [ais[c].name if ais.has(c) else "You", strength, ti, track.lateral(c.global_position, ti), track.half[ti], c.speed_abs * 3.6, (_o.name if _o is Node else str(_o))])
+			if ais.has(c) and _o != null and is_instance_valid(_o) and _o.has_method("reset_to"):
+				var d = ais[c]
+				print("   HITAI late %.1f lock %.2f chase %.2f sbs %.0f attack %.1f defend %.1f gap %.1f" % [d._late, d.lock_t, d.chase, d.side_by_side, d.attack_t, d.defend_t, d._gap(_o)])
 		if _o != null and is_instance_valid(_o) and _o.has_method("reset_to"):
 			c.set_meta("car_hits", c.get_meta("car_hits", 0) + 1)
+			if ais.has(c):
+				ais[c].on_hit(_o, strength)
 	if strength > 0.08 and c.speed_abs > 5.0:
 		# a shower of sparks from the impact
 		c.scrape_t = 0.18
@@ -1752,6 +1778,8 @@ func _show_results() -> void:
 		for c in cars:
 			var d = ais.get(c)
 			print("AISTAT %-14s %-28s hits %d car_hits %d respawns %d spins %d back %.1f turns %d" % [String(d.name) if d else "?", c.spec.name, c.get_meta("hits", 0), c.get_meta("car_hits", 0), d.respawns if d else -1, d.spins if d else -1, d.back_t if d else 0.0, d.turnarounds if d else 0])
+			if d:
+				print("AIPERS %-14s late %.2f stub %.2f temper %.2f lockups %d wides %d passes %d dives %d" % [String(d.name), d.late_brake, d.stubborn, d.temper, d.lockups, d.wides, d.passes, d.dives])
 		if OS.get_environment("APEX_RESULTS") == "":
 			get_tree().quit()
 			return
