@@ -13,16 +13,16 @@ uniform float rim_r = 0.68;
 void fragment() {
 	vec2 d = UV - vec2(0.5);
 	float r = length(d) * 2.0;
-	// a spinning rim smears its spokes into rings: brightness varies with radius, not angle
-	float rings = 0.9 + 0.07 * sin(r * 46.0) + 0.05 * sin(r * 113.0 + 1.3);
+	// a spinning rim smears its spokes into rings: the real rim stays faintly visible underneath
+	// (ghosted spokes, as a camera sees them) under a see-through ring blur in the rim's colour
+	float rings = 0.92 + 0.06 * sin(r * 46.0) + 0.04 * sin(r * 113.0 + 1.3);
 	vec3 c = rim_col * rings;
-	// darker hub and a bright lip at the rim's edge
-	c *= mix(0.55, 1.0, smoothstep(0.1, 0.24, r));
-	c = mix(c, rim_col * 1.15 + vec3(0.04), smoothstep(rim_r - 0.07, rim_r - 0.02, r) * 0.6);
-	float a = amount * (1.0 - smoothstep(rim_r - 0.015, rim_r + 0.02, r));
-	// the tyre wall picks up a faint blur too
-	float tyre = amount * 0.35 * smoothstep(rim_r, rim_r + 0.04, r) * (1.0 - smoothstep(0.94, 1.0, r));
-	ALBEDO = mix(vec3(0.05), c, a / max(a + tyre, 0.001));
+	c *= mix(0.6, 1.0, smoothstep(0.1, 0.24, r));
+	c = mix(c, rim_col * 1.12 + vec3(0.03), smoothstep(rim_r - 0.07, rim_r - 0.02, r) * 0.5);
+	float a = amount * 0.55 * smoothstep(0.04, 0.2, r) * (1.0 - smoothstep(rim_r - 0.02, rim_r + 0.015, r));
+	// the tyre wall picks up a faint smear too
+	float tyre = amount * 0.22 * smoothstep(rim_r, rim_r + 0.04, r) * (1.0 - smoothstep(0.93, 0.99, r));
+	ALBEDO = mix(vec3(0.06), c, a / max(a + tyre, 0.001));
 	ALPHA = clamp(a + tyre, 0.0, 1.0);
 }
 """
@@ -37,7 +37,7 @@ static func wheel_blur(c, speed: float, on: bool) -> void:
 		if not on:
 			return
 		_make_discs(c)
-	var amt := clampf((absf(speed) - 3.0) / 17.0, 0.0, 1.0) * 0.9 if on else 0.0
+	var amt := clampf((absf(speed) - 3.0) / 17.0, 0.0, 1.0) if on else 0.0
 	for d in c.get_meta("wheel_blur"):
 		if is_instance_valid(d):
 			d.visible = amt > 0.01
@@ -120,35 +120,111 @@ static func _rim_colour(w) -> Color:
 	return res
 
 
-## Focus blur on the camera: sharp around the car, softer in front and behind. level 0 is off.
-static func focus(cam: Camera3D, target: Vector3, level: int) -> void:
+## Focus blur: the car in focus stays sharp and everything around it softens, more the further
+## from the car on screen, like a long lens. Done on screen around the car's outline (the phone
+## renderer's distance buffer and its own depth of field weren't reliable enough to trust).
+const FOCUS_BLUR := """
+shader_type spatial;
+render_mode unshaded, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap, repeat_disable;
+uniform vec2 c_min = vec2(0.4);  // the car's outline on screen (0..1)
+uniform vec2 c_max = vec2(0.6);
+uniform float ramp = 0.25;       // share of the screen height to reach full blur
+uniform float max_px = 8.0;      // blur radius in pixels at full blur (at 720 high)
+const int TAPS = 16;
+void vertex() {
+	POSITION = vec4(VERTEX.xy * 2.0, 1.0, 1.0);
+}
+float coc(vec2 uv, float aspect) {
+	// distance outside the car's box, in screen heights; the road under the car blurs a bit
+	// more slowly sideways than up and down, so the ground leads into the car
+	vec2 d = max(max(c_min - uv, uv - c_max), vec2(0.0));
+	d.x *= aspect * 0.8;
+	return smoothstep(0.0, ramp, length(d));
+}
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	float aspect = VIEWPORT_SIZE.x / VIEWPORT_SIZE.y;
+	float c0 = coc(uv, aspect);
+	vec2 px = 1.0 / VIEWPORT_SIZE;
+	float rad = c0 * max_px * VIEWPORT_SIZE.y / 720.0;
+	vec3 acc = texture(screen_tex, uv).rgb;
+	if (rad > 0.5) {
+		float lod = log2(max(rad / 3.0, 1.0));
+		acc = textureLod(screen_tex, uv, lod).rgb;
+		float wsum = 1.0;
+		for (int i = 0; i < TAPS; i++) {
+			float a = float(i) * 2.39996;
+			float r = sqrt((float(i) + 0.5) / float(TAPS));
+			vec2 u = clamp(uv + vec2(cos(a), sin(a)) * r * rad * px, vec2(0.0), vec2(1.0));
+			// keep the sharp car from smearing out over the soft surroundings
+			float w = max(coc(u, aspect), 0.1);
+			acc += textureLod(screen_tex, u, lod).rgb * w;
+			wsum += w;
+		}
+		acc /= wsum;
+	}
+	ALBEDO = acc;
+}
+"""
+static var _focus_shader: Shader
+
+
+## level 0 is off, 1 soft, 2 strong.
+static func focus(cam: Camera3D, car, level: int) -> void:
 	if cam == null:
 		return
-	if level <= 0:
-		if cam.has_meta("photo_dof"):
-			cam.attributes = cam.get_meta("photo_dof_prev")
-			cam.remove_meta("photo_dof")
+	var q: MeshInstance3D = cam.get_meta("photo_focus") if cam.has_meta("photo_focus") else null
+	if level <= 0 or car == null:
+		if q and is_instance_valid(q):
+			q.visible = false
 		return
-	var a: CameraAttributesPractical
-	if cam.has_meta("photo_dof"):
-		a = cam.get_meta("photo_dof")
-	else:
-		cam.set_meta("photo_dof_prev", cam.attributes)
-		a = CameraAttributesPractical.new()
-		var prev := cam.attributes as CameraAttributesPractical
-		if prev:
-			a.exposure_multiplier = prev.exposure_multiplier
-			a.exposure_sensitivity = prev.exposure_sensitivity
-		cam.set_meta("photo_dof", a)
-		cam.attributes = a
-	var d := cam.global_position.distance_to(target)
-	a.dof_blur_far_enabled = true
-	a.dof_blur_far_distance = d + 2.8
-	a.dof_blur_far_transition = maxf(5.0, d * 1.1) / float(level)
-	a.dof_blur_near_enabled = d > 3.5
-	a.dof_blur_near_distance = maxf(0.3, d - 3.0)
-	a.dof_blur_near_transition = minf(2.0, a.dof_blur_near_distance * 0.8)
-	a.dof_blur_amount = 0.07 if level == 1 else 0.14
+	if q == null or not is_instance_valid(q):
+		if _focus_shader == null:
+			_focus_shader = Shader.new()
+			_focus_shader.code = FOCUS_BLUR
+		q = MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(1, 1)
+		q.mesh = qm
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.extra_cull_margin = 16384.0
+		var m := ShaderMaterial.new()
+		m.shader = _focus_shader
+		m.render_priority = 100
+		q.material_override = m
+		q.position = Vector3(0, 0, -1.0)
+		cam.add_child(q)
+		cam.set_meta("photo_focus", q)
+	# the car's outline on screen from the corners of its body box
+	var vp := cam.get_viewport().get_visible_rect().size
+	var lo := Vector2(1e9, 1e9)
+	var hi := Vector2(-1e9, -1e9)
+	var bb = car.body_box
+	var xf: Transform3D = car.global_transform
+	var ext := Vector3(1.0, 0.7, 2.3)
+	if bb and bb.shape is BoxShape3D:
+		xf = xf * bb.transform
+		ext = (bb.shape as BoxShape3D).size * 0.5
+	var any := false
+	for i in 8:
+		var p := xf * Vector3(ext.x * (1 if i & 1 else -1), ext.y * (1 if i & 2 else -1) - (0.25 if not (i & 2) else 0.0), ext.z * (1 if i & 4 else -1))
+		if cam.is_position_behind(p):
+			continue
+		var sp := cam.unproject_position(p) / vp
+		lo = lo.min(sp)
+		hi = hi.max(sp)
+		any = true
+	if not any:
+		q.visible = false
+		return
+	q.visible = true
+	var mat := q.material_override as ShaderMaterial
+	var pad := Vector2(0.012, 0.012)
+	mat.set_shader_parameter("c_min", lo - pad)
+	mat.set_shader_parameter("c_max", hi + pad)
+	mat.set_shader_parameter("ramp", 0.22 if level == 1 else 0.16)
+	mat.set_shader_parameter("max_px", 5.0 if level == 1 else 10.0)
 
 
 ## The Apex GT logo in the bottom right corner of a saved photo.

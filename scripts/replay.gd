@@ -40,8 +40,8 @@ var _photo_hint: Label
 var _save_b: Button   # photo mode: saves the shot to the phone's Pictures (update 53)
 var last_photo := ""
 var _blur_b: Button   # photo mode: focus blur Off, Soft, Strong (update 58)
-var _blur_level := 0
-const PHOTO_BLUR_READY := false   # wheel blur and focus blur still being tuned
+var _blur_level := int(OS.get_environment("APEX_DOFLVL")) if OS.get_environment("APEX_DOFLVL") != "" else 1
+const PHOTO_BLUR_READY := true
 var _drag := false
 var _drag_d := 0.0
 var _back_cb: Callable
@@ -414,7 +414,7 @@ func _photo_fx() -> void:
 	var live := get_viewport().get_camera_3d()
 	for cam in [_cam, race.cam]:
 		if cam:
-			PhotoFx.focus(cam, _watched().global_position + Vector3.UP * 0.6, _blur_level if on and cam == live else 0)
+			PhotoFx.focus(cam, _watched(), _blur_level if on and cam == live else 0)
 
 
 func _cycle_blur() -> void:
