@@ -1600,7 +1600,19 @@ func player_info() -> Dictionary:
 			behind = (float(st.progress) - float(state[_order[pi + 1]].progress)) / pace
 	return {"ghost": ghost.play_time if ghost and key_is_lap_ghost() else 0.0, "pos": st.get("pos", 1), "count": cars.size(), "lap": maxi(1, st.get("lap", 1)), "laps": cfg.laps,
 		"lap_time": lap_time if not player_finished else st.get("last", 0.0), "best": st.get("best", 0.0), "delta": delta, "delta_valid": dv,
-		"ahead": ahead, "behind": behind, "to_go": _to_go(st) if track.p2p else -1.0, "route": track.finish_s if track.p2p else 0.0}
+		"ahead": ahead, "behind": behind, "to_go": _to_go(st) if track.p2p else -1.0, "route": track.finish_s if track.p2p else 0.0,
+		"record": _route_record()}
+
+
+## A route has no lap to beat (polish, update 94): the HUD shows your class record for this route
+## and its conditions instead of an empty best lap.
+var _rec_cache := -1.0
+func _route_record() -> float:
+	if not track.p2p or game == null:
+		return 0.0
+	if _rec_cache < 0.0:
+		_rec_cache = float(game.save.records.get(str(cfg.get("variant", cfg.track)) + "|" + str(game.cls(cfg.car).id), 0.0))
+	return _rec_cache
 
 
 func key_is_lap_ghost() -> bool:
@@ -2290,8 +2302,12 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		cl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cl.clip_text = true
 		h.add_child(cl)
-		h.add_child(UI.label(("Best " + GameS.fmt_time(r.best)) if r.best > 0.0 else "No full lap", 14, UI.MUTED))
-		var tl := UI.label(GameS.fmt_time(r.time) if r.pos == 1 else "+%.3f" % (r.time - leader), 17, UI.TEXT, UI.display(600))
+		cl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		if not track.p2p:
+			# a route is one run: its time already says it (polish, update 94)
+			h.add_child(UI.label(("Best " + GameS.fmt_time(r.best)) if r.best > 0.0 else "No full lap", 14, UI.MUTED))
+		var gap: float = r.time - leader
+		var tl := UI.label(GameS.fmt_time(r.time) if r.pos == 1 else (("+%.3f" % gap) if gap < 60.0 else "+" + GameS.fmt_time(gap)), 17, UI.TEXT, UI.display(600))
 		tl.custom_minimum_size = Vector2(110, 0)
 		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		h.add_child(tl)

@@ -1090,7 +1090,11 @@ func _process(delta: float) -> void:
 	else:
 		lap_l.text = ("%d/%d" % [mini(info.lap, info.laps), info.laps]) if info.laps < 99 else str(info.lap)
 	time_l.text = GameS.fmt_time(info.lap_time) if info.lap_time > 0.0 else "0:00.000"
-	best_l.text = ("Ghost " + GameS.fmt_time(info.ghost)) if info.best <= 0.0 and info.get("ghost", 0.0) > 0.0 else ("Best " + GameS.fmt_time(info.best))
+	if float(info.get("route", 0.0)) > 0.0:
+		var rec: float = float(info.get("record", 0.0))
+		best_l.text = ("Record " + GameS.fmt_time(rec)) if rec > 0.0 else ""
+	else:
+		best_l.text = ("Ghost " + GameS.fmt_time(info.ghost)) if info.best <= 0.0 and info.get("ghost", 0.0) > 0.0 else ("Best " + GameS.fmt_time(info.best))
 	if info.delta_valid:
 		delta_l.text = ("+%.2f" % info.delta) if info.delta > 0.0 else ("−%.2f" % -info.delta)
 		delta_l.add_theme_color_override("font_color", UI.BAD if info.delta > 0.0 else UI.GOOD)

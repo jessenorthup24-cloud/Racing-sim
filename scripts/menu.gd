@@ -2432,7 +2432,12 @@ func _page_quick() -> void:
 		bv.position = Vector2(16, 10)
 		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bv.add_child(UI.label(t.name, 20, UI.TEXT, UI.display(700)))
-		var sub := UI.label("%s, %.1f km%s  ·  %d of 18 open" % [t.city, t.length / 1000.0, " start to finish" if is_route else "", game.variants_open(tid)], 13, UI.MUTED)
+		# polish (update 94): route cards ran past their edge with "start to finish" in them; the
+		# section heading already says point to point
+		var sub := UI.label("%s, %.1f km  ·  %d of 18 open" % [t.city, t.length / 1000.0, game.variants_open(tid)], 13, UI.MUTED)
+		sub.clip_text = true
+		sub.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		sub.custom_minimum_size = Vector2(255, 0)
 		bv.add_child(sub)
 		b.add_child(bv)
 		var id: String = tid
