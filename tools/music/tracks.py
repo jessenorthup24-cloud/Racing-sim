@@ -1,4 +1,5 @@
-"""Apex GT soundtrack (build 20): six original tracks, composed and synthesised here.
+"""Apex GT soundtrack: original EDM and hip hop tracks (six from build 20, six more and a house rework in build 68),
+composed and synthesised here.
 
 python3 tools/music/tracks.py [name ...]  ->  assets/music/<name>.ogg
 Every note, beat and sound is written in this file and synth.py; no samples are used.
@@ -343,52 +344,350 @@ def corniche():
                   verb_send={"lead": 0.35, "pad": 0.3, "snare": 0.15}, total=s.total)
 
 
-# ------------------------------------------------------------------ 6. synthwave
+# ------------------------------------------------------------------ 6. progressive house (build 68; replaces the synthwave cut)
 def harbour_lights():
-    form = [("intro", 8), ("verse", 16), ("chorus", 16), ("break", 8), ("chorus2", 8), ("outro", 4)]
+    form = [("intro", 8), ("build", 8), ("drop", 16), ("break", 8), ("build2", 8), ("drop2", 16), ("outro", 8)]
     per, starts = sections(form)
-    s = Song(118, len(per))
-    chords = [[64, 67, 71], [64, 67, 72], [62, 67, 71], [62, 66, 69]]   # Em C G D
-    roots = [28, 24, 31, 26]
-    mel = [[(0, 71, 6), (6, 74, 2), (8, 76, 4), (12, 74, 4)],
-           [(0, 72, 6), (6, 71, 2), (8, 67, 4), (12, 71, 4)],
-           [(0, 74, 6), (6, 76, 2), (8, 79, 4), (12, 78, 4)],
-           [(0, 78, 8), (8, 74, 4), (12, 76, 4)]]
-    arp_idx = [0, 1, 2, 1, 0, 1, 2, 3]
+    s = Song(124, len(per))
+    roots = [40, 36, 43, 38]           # E, C, G, D
+    chords = [[64, 67, 71], [60, 64, 67], [62, 67, 71], [62, 66, 69]]
+    arp = [0, 1, 2, 3, 2, 1, 2, 3]
+    hook = [[(0, 79, 3), (3, 78, 3), (6, 76, 4), (12, 74, 4)], [(0, 76, 3), (3, 74, 3), (6, 72, 6), (12, 71, 4)],
+            [(0, 74, 3), (3, 76, 3), (6, 79, 4), (12, 78, 4)], [(0, 78, 6), (6, 76, 4), (10, 74, 2), (12, 73, 4)]]
     bass = []
     for b, sec in enumerate(per):
         k = b % 4
-        chorus = sec.startswith("chorus")
+        drop = sec.startswith("drop")
+        build = sec.startswith("build")
         if b in starts and b > 0:
             s.hit("fx", b, 0, crash(), 0.35)
-        s.hit("pad", b, 0, pad(chords[k], s.bar + 0.1, 1500 if sec in ("intro", "verse", "outro") else 2600), 0.55)
-        tones = chords[k] + [chords[k][0] + 12]
-        for st in range(16):
-            m = tones[arp_idx[st % 8]] + (12 if st >= 8 and chorus else 0)
-            s.hit("chords", b, st, pluck(m, s.step * 1.2, 0.6 if sec == "intro" else 0.9, 0.12), 0.22, 0.4 if st % 2 else -0.4)
-        if sec in ("verse", "chorus", "chorus2", "outro") or (sec == "intro" and b >= 6):
-            s.kick(b, 0, kick_house(), 0.9)
-            s.kick(b, 8, kick_house(), 0.9)
-            if chorus:
-                s.kick(b, 4, kick_house(), 0.6)
-                s.kick(b, 12, kick_house(), 0.6)
+        if sec != "break":
+            for st in (0, 4, 8, 12):
+                s.kick(b, st, kick_house(), 0.9)
+            for st in (2, 6, 10, 14):
+                s.hit("hat", b, st, hat(True, 0.18, 1.05), 0.2 if drop else 0.14, -0.2)
+            hats(s, b, range(1, 16, 2), 0.08, 1.2, 0.3)
+        if drop or build or sec == "outro":
             for st in (4, 12):
-                sn = snare(0.5, 180, 0.2, 6000)
-                s.hit("snare", b, st, sn, 0.7)
-            hats(s, b, range(0, 16, 2), 0.22, 1.0, -0.2)
+                s.hit("snare", b, st, clap(), 0.5)
+        if build and b % 8 >= 6:
+            n = 8 if b % 8 == 6 else 16
+            for st in roll(n, 0, 16):
+                s.hit("snare", b, st, snare(0.12, 220, 0.06), 0.2 + 0.3 * st / 16)
+        tones = chords[k] + [chords[k][0] + 12]
+        cut = 900 if sec in ("intro", "break", "outro") else (900 + 3000 * (b % 8) / 8 if build else 5000)
+        for st in range(16):
+            v = pluck(tones[arp[st % 8]] + (12 if drop and st % 4 == 2 else 0), s.step * 1.3, 0.8, 0.14)
+            s.hit("chords", b, st, lp(v, cut), 0.22, 0.35 if st % 2 else -0.35)
+        if drop:
+            s.hit("pad", b, 0, mixin(*[supersaw(m, s.bar, 3800) for m in chords[k]]), 0.4)
+            for st, m, d in hook[k]:
+                s.hit("lead", b, st, lead_saw(m, d * s.step, 0.15, 5500), 0.3)
+        elif sec in ("break", "intro"):
+            s.hit("pad", b, 0, pad(chords[k], s.bar + 0.1, 1800), 0.5)
+            if sec == "break":
+                for st, m, d in hook[k]:
+                    s.hit("lead", b, st, bell(m, d * s.step + 0.5), 0.35)
+        if drop or build or sec == "outro":
             for st in range(0, 16, 2):
-                bass.append((s.t(b, st), s.step * 1.7, roots[k] + 12 * (st // 2 % 2), False))
-        if chorus or sec == "break":
-            for st, m, d in mel[k]:
-                s.hit("lead", b, st, lead_saw(m, d * s.step, 0.25, 4500), 0.32 if chorus else 0.22, 0.0)
-        if chorus:
-            s.hit("pad", b, 0, supersaw(chords[k][1] + 12, s.bar, 3000) * 0.5, 0.35)
-        if b + 1 in starts and per[min(b + 1, len(per) - 1)].startswith("chorus"):
-            s.mix.add("fx", s.t(b, 0), riser(s.bar, 400, 9000), 0.4)
+                bass.append((s.t(b, st + 1), s.step * 0.9, roots[k] + (12 if st % 4 == 2 else 0), False))
+        if b + 1 in starts and per[min(b + 1, len(per) - 1)].startswith("drop"):
+            s.mix.add("fx", s.t(b - 1, 0), riser(s.bar * 2, 400, 10000), 0.45)
     s.mix.add("bass", 0, bass_line(bass, s.total, "synth"), 0.85)
-    return master(s.mix, {"kick": 1.0, "snare": 0.75, "hat": 0.6, "bass": 0.9, "pad": 0.6, "chords": 0.7, "lead": 0.85, "fx": 0.5},
-                  sc_buses=("pad", "bass", "chords"), sc_depth=0.45, verb_ir=reverb_ir(2.6, 6000),
-                  verb_send={"snare": 0.45, "lead": 0.35, "pad": 0.25, "chords": 0.2}, dly=(s.beat * 0.75, {"lead": 0.3, "chords": 0.25}), total=s.total)
+    return master(s.mix, {"kick": 1.0, "snare": 0.75, "hat": 0.6, "bass": 0.9, "pad": 0.6, "chords": 0.7, "lead": 0.8, "fx": 0.5},
+                  sc_buses=("pad", "bass", "chords"), sc_depth=0.55, verb_ir=reverb_ir(2.4, 6500),
+                  verb_send={"snare": 0.3, "lead": 0.35, "pad": 0.25, "chords": 0.2}, dly=(s.beat * 0.75, {"lead": 0.3, "chords": 0.2}), total=s.total)
+
+
+def wobble(midi, dur, rate, cuts=(120, 380, 1200, 3200), drive=2.0):
+    """Dubstep bass: detuned saw and square through a low-pass that an LFO opens and shuts."""
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+    f = float(mtof(midi))
+    x = osc(np.full(n, f), "saw") * 0.5 + osc(np.full(n, f * 1.005), "square") * 0.4 + np.sin(2 * np.pi * f * 0.5 * t) * 0.6
+    lfo = 0.5 - 0.5 * np.cos(2 * np.pi * rate * t)
+    y = sweep(np.tanh(drive * x), lfo, list(cuts))
+    return fade(y * adsr(n, 0.004, 0.2, 0.9, 0.03), 0.002, 0.01)
+
+
+# ------------------------------------------------------------------ 7. big room electro (build 68)
+def apex_drop():
+    form = [("intro", 8), ("build", 8), ("drop", 16), ("break", 8), ("build2", 8), ("drop2", 16), ("outro", 4)]
+    per, starts = sections(form)
+    s = Song(128, len(per))
+    roots = [34, 34, 30, 32]           # Bb, Bb, Gb, Ab
+    lead = [[(0, 70), (2, 70), (3, 73), (6, 70), (8, 77), (10, 75), (12, 73), (14, 70)],
+            [(0, 70), (2, 70), (3, 73), (6, 70), (8, 73), (10, 72), (12, 70), (14, 68)],
+            [(0, 66), (2, 66), (3, 70), (6, 66), (8, 73), (10, 72), (12, 70), (14, 66)],
+            [(0, 68), (2, 68), (3, 72), (6, 68), (8, 75), (10, 73), (12, 72), (14, 75)]]
+    chords = [[58, 61, 65], [58, 61, 65], [54, 58, 61], [56, 60, 63]]
+    bass = []
+    for b, sec in enumerate(per):
+        k = b % 4
+        drop = sec.startswith("drop")
+        build = sec.startswith("build")
+        if b in starts and b > 0:
+            s.hit("fx", b, 0, crash(2.6), 0.45)
+        if sec in ("intro", "outro") or drop or (build and b % 8 < 4):
+            for st in (0, 4, 8, 12):
+                s.kick(b, st, kick_house(0.5), 1.0)
+        if build and b % 8 >= 4:
+            n = 4 if b % 8 == 4 else 8 if b % 8 == 5 else 16
+            for st in roll(n, 0, 16):
+                s.kick(b, st, kick_house(0.2), 0.45 + 0.35 * st / 16)
+            for st in roll(n * 2, 0, 16):
+                s.hit("snare", b, st, snare(0.1, 230, 0.05), 0.15 + 0.35 * st / 16)
+        if drop or sec == "outro":
+            for st in (4, 12):
+                s.hit("snare", b, st, clap(), 0.7)
+                s.hit("snare", b, st, snare(0.2, 200, 0.1), 0.3)
+        if sec != "break":
+            for st in (2, 6, 10, 14):
+                s.hit("hat", b, st, hat(True, 0.15, 1.1), 0.22 if drop else 0.12, 0.2)
+            if drop:
+                hats(s, b, range(16), 0.1, 1.15, -0.25)
+        for st, m in lead[k]:
+            if drop:
+                v = mixin(supersaw(m, s.step * 1.8, 6500, 7, 0.22), lead_saw(m - 12, s.step * 1.8, 0, 3000))
+                s.hit("lead", b, st, v, 0.5)
+            elif sec == "break" or (build and b % 8 < 4):
+                v = lp(pluck(m, s.step * 1.6, 0.7, 0.16), 2500 if sec == "break" else 1200 + 2400 * (b % 4) / 4)
+                s.hit("lead", b, st, v, 0.4, 0.15)
+        if sec in ("intro", "break"):
+            s.hit("pad", b, 0, pad(chords[k], s.bar + 0.1, 1400), 0.5)
+        if drop:
+            for st in (2, 6, 10, 14):
+                bass.append((s.t(b, st), s.step * 1.5, roots[k] + 12, False))
+        if b + 1 in starts and per[min(b + 1, len(per) - 1)].startswith("drop"):
+            s.mix.add("fx", s.t(b - 3, 0), riser(s.bar * 4, 300, 11000), 0.5)
+    s.mix.add("bass", 0, bass_line(bass, s.total, "synth"), 0.85)
+    return master(s.mix, {"kick": 1.05, "snare": 0.8, "hat": 0.7, "bass": 0.9, "pad": 0.6, "lead": 0.9, "fx": 0.55},
+                  sc_buses=("bass", "pad", "lead"), sc_depth=0.5, verb_ir=reverb_ir(2.2, 7000),
+                  verb_send={"lead": 0.25, "pad": 0.3, "snare": 0.2}, dly=(s.beat * 0.75, {"lead": 0.15}), total=s.total)
+
+
+# ------------------------------------------------------------------ 8. drum and bass (build 68)
+def overtake():
+    form = [("intro", 8), ("drop", 32), ("break", 8), ("drop2", 32), ("outro", 8)]
+    per, starts = sections(form)
+    s = Song(174, len(per))
+    roots = [38, 34, 36, 33]           # D, Bb, C, A
+    chords = [[62, 65, 69], [58, 62, 65], [60, 64, 67], [57, 61, 64]]
+    mel = [[(0, 74, 6), (6, 77, 4), (10, 76, 6)], [(0, 74, 4), (4, 72, 4), (8, 70, 8)],
+           [(0, 72, 6), (6, 76, 4), (10, 79, 6)], [(0, 76, 8), (8, 73, 8)]]
+    bass = []
+    for b, sec in enumerate(per):
+        k = (b // 2) % 4
+        drop = sec.startswith("drop")
+        if b in starts and b > 0:
+            s.hit("fx", b, 0, crash(), 0.35)
+        if b % 2 == 0 and sec != "drop2":
+            s.hit("pad", b, 0, pad(chords[k], s.bar * 2 + 0.1, 1600 if sec != "drop" else 2400), 0.45)
+        if drop or (sec == "intro" and b >= 4):
+            kp = [0, 10] if b % 2 == 0 else [0, 7, 10]
+            for st in kp:
+                s.kick(b, st, kick_house(0.3), 0.85)
+            for st in (4, 12):
+                s.hit("snare", b, st, snare(0.25, 210, 0.12, 7000), 0.8)
+            s.hit("snare", b, 15 if b % 4 == 3 else 9, snare(0.08, 220, 0.04), 0.18)
+            hats(s, b, range(0, 16, 2), 0.25, 1.15, 0.3)
+            if b % 2:
+                s.hit("hat", b, 14, hat(True, 0.2, 1.1), 0.15, -0.3)
+            if drop:
+                for i, st in enumerate([0, 6, 10]):
+                    nxt = [6, 10, 16][i]
+                    bass.append((s.t(b, st), (nxt - st) * s.step, roots[k] - 12 + (12 if (i == 2 and b % 2) else 0), i == 2))
+        if sec in ("drop2", "break") and b % 2 == 0:
+            for st, m, d in mel[k]:
+                s.hit("lead", b, st, mixin(bell(m, d * s.step * 2 + 0.4) * 0.7, pluck(m + 12, 0.3, 0.6, 0.2) * 0.3), 0.45, 0.15)
+        if sec == "drop" and b % 2 == 0 and b >= 24:
+            for st, m, d in mel[k]:
+                s.hit("lead", b, st, lead_saw(m, d * s.step * 2, 0.2, 3500), 0.2)
+        if b + 1 in starts and per[min(b + 1, len(per) - 1)].startswith("drop"):
+            s.mix.add("fx", s.t(b - 1, 0), riser(s.bar * 2, 400, 10000), 0.45)
+    s.mix.add("bass", 0, bass_line(bass, s.total, "reese", glide=0.05), 0.95)
+    return master(s.mix, {"kick": 1.0, "snare": 0.95, "hat": 0.65, "bass": 1.0, "pad": 0.55, "lead": 0.8, "fx": 0.5},
+                  sc_buses=("pad",), sc_depth=0.3, verb_ir=reverb_ir(1.8, 6000),
+                  verb_send={"snare": 0.15, "lead": 0.35, "pad": 0.2}, dly=(s.beat * 0.75, {"lead": 0.3}), total=s.total)
+
+
+# ------------------------------------------------------------------ 9. future bass (build 68)
+def golden_hour():
+    form = [("intro", 8), ("build", 4), ("drop", 16), ("break", 8), ("build2", 4), ("drop2", 16), ("break2", 8), ("build3", 4),
+            ("drop3", 16), ("outro", 4)]
+    per, starts = sections(form)
+    s = Song(150, len(per))
+    chords = [[62, 66, 69, 73], [59, 62, 66, 69], [55, 59, 62, 66], [57, 61, 64, 68]]   # Dmaj7 Bm7 Gmaj7 A
+    roots = [38, 35, 31, 33]
+    chop = [0, 3, 6, 8, 10, 12, 14]
+    vox = [[(0, 78), (3, 76), (6, 73), (10, 76)], [(0, 74), (3, 73), (6, 71), (10, 73)],
+           [(0, 71), (3, 74), (6, 78), (10, 76)], [(0, 76), (4, 73), (8, 69), (12, 71)]]
+    bass = []
+    for b, sec in enumerate(per):
+        k = b % 4
+        drop = sec.startswith("drop")
+        build = sec.startswith("build")
+        if b in starts and b > 0:
+            s.hit("fx", b, 0, crash(), 0.35)
+        if drop:
+            s.kick(b, 0, kick808(0.4, 48, 220, 2.0, 0.12), 0.8)
+            s.kick(b, 10 if b % 2 else 6, kick808(0.4, 48, 220, 2.0, 0.12), 0.6)
+            s.hit("snare", b, 8, clap(), 0.75)
+            s.hit("snare", b, 8, snare(0.3, 190, 0.15), 0.45)
+            hats(s, b, [0, 2, 4, 6, 8, 10, 12, 14] if b % 4 != 3 else [0, 2, 4, 6, 8] + roll(6, 10, 2) + roll(8, 12, 4), 0.25, 1.1)
+            for st in chop:
+                v = mixin(*[supersaw(m + 12, s.step * 1.7, 5200, 7, 0.25, spread=1.0) for m in chords[k]])
+                s.hit("chords", b, st, v, 0.4)
+            for st, m in vox[k]:
+                s.hit("lead", b, st, mixin(fm(m, s.step * 3, 2.0, 1.2, 0.2, 0.5) * 0.5, pluck(m, s.step * 3, 0.8, 0.2) * 0.5), 0.45)
+            bass.append((s.t(b, 0), s.bar * 0.95, roots[k], False))
+        elif build:
+            n = [4, 8, 16, 16][b % 4]
+            for st in roll(n, 0, 16):
+                s.hit("snare", b, st, snare(0.12, 230, 0.06), 0.2 + 0.4 * st / 16)
+            s.hit("chords", b, 0, lp(mixin(*[supersaw(m, s.bar, 4000) for m in chords[k]]), 800 + 900 * (b % 4)), 0.35)
+        else:
+            s.hit("pad", b, 0, pad(chords[k], s.bar + 0.1, 1500), 0.5)
+            if sec != "outro":
+                for st, m in vox[k]:
+                    s.hit("lead", b, st, bell(m, s.step * 4), 0.35, 0.2)
+            if sec == "break" or (sec == "intro" and b >= 4):
+                hats(s, b, range(0, 16, 4), 0.15)
+                s.hit("snare", b, 8, rim(), 0.2)
+        if b + 1 in starts and per[min(b + 1, len(per) - 1)].startswith("drop"):
+            s.mix.add("fx", s.t(b, 0), riser(s.bar, 500, 11000), 0.5)
+    s.mix.add("bass", 0, bass_line(bass, s.total, "808", 1.6, 0.06, 1.0), 0.8)
+    return master(s.mix, {"kick": 1.0, "snare": 0.85, "hat": 0.6, "bass": 0.9, "pad": 0.55, "chords": 0.8, "lead": 0.75, "fx": 0.5},
+                  sc_buses=("chords", "pad", "bass"), sc_depth=0.7, verb_ir=reverb_ir(2.6, 7000),
+                  verb_send={"snare": 0.3, "lead": 0.35, "chords": 0.2, "pad": 0.3}, dly=(s.beat * 0.5, {"lead": 0.3}), total=s.total)
+
+
+# ------------------------------------------------------------------ 10. dubstep (build 68)
+def redline():
+    form = [("intro", 8), ("build", 4), ("drop", 16), ("break", 8), ("build2", 4), ("drop2", 16), ("outro", 4)]
+    per, starts = sections(form)
+    s = Song(140, len(per))
+    roots = [29, 29, 32, 27]           # F, F, Ab, Eb (an octave down, wobble range)
+    chords = [[53, 56, 60], [53, 56, 60], [56, 60, 63], [51, 55, 58]]
+    rates = [[(0, 4, 2), (4, 4, 4), (8, 2, 8), (10, 2, 8), (12, 4, 3)], [(0, 6, 2), (6, 2, 6), (8, 8, 4)],
+             [(0, 4, 4), (4, 4, 2), (8, 4, 6), (12, 4, 8)], [(0, 2, 8), (2, 2, 8), (4, 4, 3), (8, 8, 2)]]
+    bell_line = [[(0, 72), (4, 68), (8, 67), (12, 65)], [(0, 72), (4, 75), (8, 72), (12, 68)],
+                 [(0, 68), (4, 72), (8, 75), (12, 74)], [(0, 70), (4, 67), (8, 63), (12, 67)]]
+    for b, sec in enumerate(per):
+        k = b % 4
+        drop = sec.startswith("drop")
+        build = sec.startswith("build")
+        if b in starts and b > 0:
+            s.hit("fx", b, 0, crash(2.6), 0.4)
+        if drop:
+            s.kick(b, 0, kick_house(0.4), 1.0)
+            if b % 2:
+                s.kick(b, 10, kick_house(0.4), 0.8)
+            s.hit("snare", b, 8, snare(0.35, 185, 0.18, 7000), 0.95)
+            s.hit("snare", b, 8, clap(), 0.4)
+            hats(s, b, range(0, 16, 2), 0.2, 1.1)
+            for st, d, r in rates[k]:
+                rr = r * (2 if sec == "drop2" and k == 3 else 1)
+                s.hit("bass", b, st, wobble(roots[k] + (12 if (st >= 8 and b % 2) else 0), d * s.step, rr / s.bar), 0.55)
+        elif build:
+            n = [4, 8, 16, 32][b % 4]
+            for st in roll(n, 0, 16):
+                s.hit("snare", b, st, snare(0.1, 230, 0.05), 0.2 + 0.45 * st / 16)
+        else:
+            s.hit("pad", b, 0, pad(chords[k], s.bar + 0.1, 1300), 0.5)
+            if sec in ("break", "intro") and b % 8 >= 2:
+                for st, m in bell_line[k]:
+                    s.hit("lead", b, st, bell(m, s.step * 4 + 0.3), 0.4, -0.15)
+                hats(s, b, range(0, 16, 4), 0.12)
+        if drop and b % 8 >= 4:
+            for st, m in bell_line[k]:
+                s.hit("lead", b, st, bell(m + 12, s.step * 3), 0.2, 0.2)
+        if b + 1 in starts and per[min(b + 1, len(per) - 1)].startswith("drop"):
+            s.mix.add("fx", s.t(b, 0), riser(s.bar, 400, 11000), 0.5)
+    return master(s.mix, {"kick": 1.0, "snare": 0.9, "hat": 0.6, "bass": 0.95, "pad": 0.55, "lead": 0.7, "fx": 0.5},
+                  sc_buses=("pad",), sc_depth=0.4, verb_ir=reverb_ir(2.0, 6000),
+                  verb_send={"snare": 0.25, "lead": 0.35, "pad": 0.25}, total=s.total)
+
+
+# ------------------------------------------------------------------ 11. west coast g-funk (build 68)
+def sunset_cruise():
+    form = [("intro", 4), ("a", 16), ("b", 8), ("a2", 16), ("outro", 4)]
+    per, starts = sections(form)
+    s = Song(94, len(per), swing=0.18)
+    roots = [41, 46, 43, 36]           # F, Bb, G, C
+    chords = [[53, 57, 60, 64], [58, 62, 65, 69], [55, 58, 62, 65], [48, 52, 55, 58]]   # Fmaj7 Bbmaj7 Gm7 C7
+    whistle = [[(0, 72, 4), (4, 69, 2), (6, 72, 2), (8, 74, 6)], [(0, 77, 4), (4, 74, 4), (8, 72, 8)],
+               [(0, 70, 3), (3, 72, 3), (6, 74, 4), (10, 77, 6)], [(0, 76, 4), (4, 72, 4), (8, 70, 4), (12, 67, 4)]]
+    bass = []
+    for b, sec in enumerate(per):
+        k = b % 4
+        drums = sec in ("a", "a2", "b")
+        s.hit("chords", b, 0, mixin(*[epiano(m, s.bar * 0.55) for m in chords[k]]) / 4 * 1.7, 0.6)
+        s.hit("chords", b, 10, mixin(*[epiano(m, s.step * 4) for m in chords[k]]) / 4 * 1.7, 0.4)
+        if drums:
+            for st in ([0, 6, 10] if b % 2 == 0 else [0, 3, 8, 11]):
+                s.kick(b, st, kick_boom(), 0.9)
+            for st in (4, 12):
+                s.hit("snare", b, st, clap(), 0.65)
+                s.hit("snare", b, st, snare(0.25, 200, 0.12, 5000), 0.4)
+            hats(s, b, range(0, 16, 2), 0.25, 1.0, 0.3)
+            s.hit("hat", b, 7, hat(True, 0.25, 1.0), 0.15, -0.3)
+            bl = [(0, 5, 0), (6, 2, 12), (8, 4, 7), (12, 4, 10)]
+            for st, d, off in bl:
+                bass.append((s.t(b, st), d * s.step, roots[k] - 12 + off, off == 12))
+        if sec in ("a2", "b", "outro") or (sec == "a" and b % 8 >= 4):
+            for st, m, d in whistle[k]:
+                v = lead_saw(m + 12, d * s.step + 0.1, 0.35, 2200, glide_from=m + 11)
+                s.hit("lead", b, st, lp(v, 2600), 0.3, 0.1)
+        if sec == "b":
+            s.hit("pad", b, 0, pad(chords[k][1:], s.bar + 0.1, 1700), 0.3)
+    s.mix.add("bass", 0, bass_line(bass, s.total, "synth", glide=0.05), 0.85)
+    return master(s.mix, {"kick": 1.0, "snare": 0.85, "hat": 0.55, "bass": 1.0, "chords": 0.7, "lead": 0.75, "pad": 0.5},
+                  sc_buses=(), verb_ir=reverb_ir(1.4, 5000), verb_send={"chords": 0.2, "lead": 0.35, "snare": 0.15},
+                  dly=(s.beat * 0.75, {"lead": 0.2}), total=s.total)
+
+
+# ------------------------------------------------------------------ 12. hard trap (build 68)
+def pit_lane():
+    form = [("intro", 8), ("drop", 16), ("break", 8), ("drop2", 16), ("drop3", 16), ("outro", 8)]
+    per, starts = sections(form)
+    s = Song(150, len(per))
+    roots = [33, 33, 36, 32]           # A, A, C, G#
+    choir = [[57, 60, 64], [57, 60, 64], [60, 64, 67], [56, 59, 64]]
+    riff = [[(0, 69), (3, 72), (6, 71), (8, 69), (11, 68), (14, 64)], [(0, 69), (3, 72), (6, 76), (8, 74), (11, 72), (14, 71)],
+            [(0, 72), (3, 76), (6, 74), (8, 72), (11, 71), (14, 67)], [(0, 68), (3, 71), (6, 74), (8, 71), (11, 68), (14, 64)]]
+    bass = []
+    for b, sec in enumerate(per):
+        k = b % 4
+        drop = sec.startswith("drop")
+        if b in starts and b > 0:
+            s.hit("fx", b, 0, crash(), 0.35)
+        s.hit("pad", b, 0, pad(choir[k], s.bar + 0.1, 1200 if not drop else 1900), 0.45)
+        for st, m in riff[k]:
+            v = mixin(fm(m, s.step * 3, 3.0, 3.0, 0.15, 0.4) * 0.5, pluck(m - 12, s.step * 3, 0.5, 0.2) * 0.4)
+            if sec in ("intro", "break"):
+                v = lp(v, 1800)
+            s.hit("lead", b, st, v, 0.5, 0.15 if st % 2 else -0.15)
+        if drop or (sec == "intro" and b >= 6):
+            s.hit("snare", b, 8, clap(), 0.8)
+            s.hit("snare", b, 8, snare(0.22, 210, 0.1, 6500), 0.4)
+            pattern = [[0, 2, 4, 6, 8, 10, 12, 14], [0, 2] + roll(3, 4, 2) + [6, 8, 10] + roll(4, 12, 2) + [14],
+                       [0, 2, 4, 6] + roll(6, 8, 4) + [12, 14], [0, 2, 4] + roll(3, 6, 2) + [8, 10] + roll(8, 12, 4)]
+            hats(s, b, pattern[k], 0.3, 1.15)
+            if drop:
+                kp = [0, 7, 10] if b % 2 == 0 else [0, 3, 10, 13]
+                for st in kp:
+                    s.kick(b, st, kick808(0.3, 50, 230, 2.2, 0.06), 0.6)
+                for i, st in enumerate(kp):
+                    nxt = kp[i + 1] if i + 1 < len(kp) else 16
+                    bass.append((s.t(b, st), (nxt - st) * s.step, roots[k] + (12 if st == 13 else 0) + (7 if (st == 10 and b % 4 == 2) else 0),
+                                 st in (10, 13)))
+        if b + 1 in starts and per[min(b + 1, len(per) - 1)].startswith("drop"):
+            s.mix.add("fx", s.t(b, 8), riser(s.bar * 0.5, 600, 10000), 0.45)
+    s.mix.add("bass", 0, bass_line(bass, s.total, "808", 2.6, 0.06, 1.1), 0.9)
+    return master(s.mix, {"kick": 1.0, "snare": 0.9, "hat": 0.8, "bass": 1.0, "pad": 0.5, "lead": 0.8, "fx": 0.55},
+                  sc_buses=("pad",), sc_depth=0.3, verb_ir=reverb_ir(2.2, 5000),
+                  verb_send={"lead": 0.3, "pad": 0.3, "snare": 0.15}, dly=(s.beat * 0.75, {"lead": 0.2}), total=s.total)
 
 
 TRACKS = {
@@ -398,6 +697,12 @@ TRACKS = {
     "neon_drift": neon_drift,
     "corniche": corniche,
     "harbour_lights": harbour_lights,
+    "apex_drop": apex_drop,
+    "overtake": overtake,
+    "golden_hour": golden_hour,
+    "redline": redline,
+    "sunset_cruise": sunset_cruise,
+    "pit_lane": pit_lane,
 }
 
 if __name__ == "__main__":

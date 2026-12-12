@@ -176,6 +176,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **EDM and hip hop soundtrack** (build 68): the soundtrack is now EDM and hip hop only, with 12 original tracks instead of 6. New: Apex Drop (big room house), Overtake (drum and bass), Golden Hour (future bass), Redline (dubstep), Sunset Cruise (west coast g-funk) and Pit Lane (hard trap). Harbour Lights was the one synthwave track, so it's been remade as progressive house under the same name. Night Shift (trap), Riviera Rush (house), Boulevard (boom bap), Neon Drift (drift phonk) and Corniche (UK drill) stay. All 12 show in Settings > Songs to switch on or off, and Next song in the pause menu still skips.
 - **Polish: menus and showroom** (build 67): Home's daily card counts all four daily challenges (it said 4 of 3), menu panels are a touch more solid so the spotlight stands no longer show through them, the showroom fixtures are turned so none sits right in front of the car, the Settings switches line up with their labels, and the credits name the Kokoro voices.
 - **Cars facing the right way** (build 66): 10 of the 315 car models were built back to front, so they looked like they were driving in reverse (your Raiden Aero GT-R among them). Each one is now turned round in the model itself, with its wheels, head and tail lights, hood and bumper cameras and length measurements following, so it faces forward in races, drift, drag, the garage, the dealer and replays. The cars: Raiden Aero GT-R, Hoshi Outlaw GT-R, Brigham Sabre R/T, Lindqvist Zephyr Sport, Valkor Ridge GT, Toro Nero Furia V10, Raiden Equinox GT3 R, Valkor Mirage GT3, Toro Nero Canyon GT3 and Valkor Nebula GT3 Evo.
 - **Track life** (build 65): a TV helicopter (the civil one from your aircraft pack) flies over the road ahead of you, keeping pace, banking through the turns and swapping sides now and then, with its rotor sound overhead and a blinking red beacon. On night variants fireworks go off over the city every so often, their bang arriving a moment after the flash depending on how far away they are, and a volley goes up over the line when you finish. No marshals, as you asked.
@@ -303,10 +304,12 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   side from `assets/fx/scuff.png`, stronger as it builds up), shown until the car is repaired;
   solid hits also dent the body. A repair costs at most 12% of the car's price, and light
   damage far less.
-- **Music** (build 20, `scripts/music.gd`, `assets/music/*.ogg`): six original tracks made for
-  the game, about two minutes each: Night Shift (trap, 140 BPM), Riviera Rush (Euro house, 126),
-  Boulevard (boom bap hip hop, 92), Neon Drift (drift phonk, 130), Corniche (UK drill, 142) and
-  Harbour Lights (synthwave, 118). They are shuffled and crossfaded, a new one starts with each
+- **Music** (build 20, 12 tracks since build 68, `scripts/music.gd`, `assets/music/*.ogg`): original
+  EDM and hip hop made for the game, about two minutes each: Night Shift (trap, 140 BPM), Riviera
+  Rush (Euro house, 126), Boulevard (boom bap, 92), Neon Drift (drift phonk, 130), Corniche (UK
+  drill, 142), Harbour Lights (progressive house, 124), Apex Drop (big room, 128), Overtake (drum
+  and bass, 174), Golden Hour (future bass, 150), Redline (dubstep, 140), Sunset Cruise (g-funk,
+  94) and Pit Lane (hard trap, 150). They are shuffled and crossfaded, a new one starts with each
   race and in the menus, a card under the minimap names it, and pausing turns it down. Settings
   has a Music volume slider (0 turns it off). `Game` creates the `Music` node so it can change
   over the air. `APEX_NOMUSIC=1` keeps tests silent.

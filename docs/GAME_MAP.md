@@ -224,11 +224,11 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 
 ## 18. Audio and music
 
-**What it is.** Engine, tyre, crash and crowd sounds, plus 6 original music tracks.
+**What it is.** Engine, tyre, crash and crowd sounds, plus 12 original EDM and hip hop tracks (6 until update 68).
 
 **How it works now.**
 - Engine sound per car type, tyre squeal, impacts, menu sounds, cash count-up and fireworks sounds.
-- Music shuffles: Night Shift, Riviera Rush, Boulevard, Neon Drift, Corniche, Harbour Lights. Ducks under race sounds. Volumes for effects, engine and music.
+- Music shuffles: Night Shift, Riviera Rush, Boulevard, Neon Drift, Corniche, Harbour Lights, Apex Drop, Overtake, Golden Hour, Redline, Sunset Cruise, Pit Lane. Ducks under race sounds. Volumes for effects, engine and music.
 
 - Since update 44, the pause menu shows the song playing with a Next song button. Since update 47, Settings, Songs switches each song on or off.
 
@@ -322,3 +322,4 @@ Full polish pass (Dec 12), one update per area:
 
 26. **Cars facing backwards** (update 66, live): 10 models (Car_082/085/127/153/155/203, RaceCar_048/059/062/076) were authored nose at +Z. tools/flip_cars.py bakes a 180 degree Y turn into their vertices, moves and renames the wheels (FL<->RR, FR<->RL), and updates wheels/axles/dims in cars.json and cars_base.json; cams.json re-baked and lamp .bin regenerated for them. Checked by rendering all 315 from both ends (tools/orient_sheet.gd).
 27. **Menus and showroom** (update 67, live): Home daily card counts dailies() (was hard-coded 3), UI.PANEL alpha 0.86 to 0.95, showroom fixtures at 0.672 rad + i*60 degrees (floor spill shader off matches), settings toggle rows centred, credits add Kokoro voices.
+28. **Soundtrack: EDM and hip hop only** (update 68, live): 12 tracks in tools/music/tracks.py (6 new: apex_drop, overtake, golden_hour, redline, sunset_cruise, pit_lane; harbour_lights synthwave remade as progressive house, same id so Settings toggles carry over). scripts/music.gd TRACKS lists all 12.

@@ -1,5 +1,6 @@
 extends Node
-## Soundtrack player: six original tracks made for the game (tools/music), shuffled, with crossfades.
+## Soundtrack player: twelve original EDM and hip hop tracks made for the game (tools/music), shuffled,
+## with crossfades.
 ## Created by Game at start-up. Menus and races each get their own track; pause ducks it.
 
 const TRACKS := [
@@ -9,6 +10,12 @@ const TRACKS := [
 	["neon_drift", "Neon Drift"],
 	["corniche", "Corniche"],
 	["harbour_lights", "Harbour Lights"],
+	["apex_drop", "Apex Drop"],
+	["overtake", "Overtake"],
+	["golden_hour", "Golden Hour"],
+	["redline", "Redline"],
+	["sunset_cruise", "Sunset Cruise"],
+	["pit_lane", "Pit Lane"],
 ]
 const FADE := 1.2
 const MENU_DB := -3.0
