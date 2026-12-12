@@ -3,7 +3,7 @@
 Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscape, touch controls.
 
 ## What's in it
-- **315 cars** from the Lowpoly Vehicle Mega Pack (road cars and race cars; the formula cars were
+- **298 cars** from the Lowpoly Vehicle Mega Pack (road cars and race cars; the formula cars were
   removed in build 6 and owners refunded from `data/retired.json`; 27 look-alikes that shared a
   body with another car were folded into one car per body in build 12, listed in
   `data/merged.json`, and owned ones become their twin with paint and upgrades), each with its own
@@ -176,6 +176,7 @@ Mobile racing sim built in Godot 4.4.1 (Mobile renderer, Jolt physics), landscap
   (`APEX_OTA_BASE`). The drag shift meter is the same needle dial as the start gauge
   (`hud.gd draw_dial`), and the showroom has a studio wall with light strips, a lit turntable
   and a gloss floor.
+- **Polish pass** (build 100): a full audit of every mode, screen and tool, with these fixes. Lap and race times no longer show "0:60.000" when a time rounds up to the next minute, the lap delta no longer shows "-0.00", and the results gap can't read "+60.000". Class R daily drags no longer freeze for a few seconds while working out the rival's time. Drag rivals in the same tier no longer share a name. Daily events change at the phone's own midnight instead of Arizona's. The career class tabs count only the 8 tier events, so a finished class no longer reads 8/9. The Bay Tunnel Express skyway cables now follow the curved deck instead of crossing the lanes. The drag, goals and OTA tests are brought up to date (quarter mile boss check, 12 songs, build number from APEX_OTA_BUILD).
 - **Strongest stat tags** (build 99): each car now shows its strongest stat for its class instead of Circuit/Drag/All-round: Top speed, Acceleration, Traction or Handling, or Balanced when nothing stands out. Each stat is compared with cars of the same PI. Shown in the garage, dealer (with a "Strongest" filter), inspect, race cards and Info.
 - **Fairer car tags** (build 98): tags now compare each car's quarter mile with a typical car of the same PI in its class; 0.3 s or more quicker is Drag, 0.3 s or more slower is Circuit. The quickest straight-line cars at the top of a class (like the Valkor Ridge) now read Drag instead of All-round. 58 Drag, 63 Circuit, 177 All-round.
 - **Car tags and a refund** (build 97): every car carries a tag for what it is best at, Circuit, Drag or All-round, worked out within its class from its quarter mile time against its PI. The tag shows in the dealer (with a "Best at" filter), the garage, the Info tab and on the cars that fit a race. A one-time refund pays back what the Raiden Aero GT-R's upgrades cost, with the parts left on.

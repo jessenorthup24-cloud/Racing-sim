@@ -1740,7 +1740,9 @@ func _drag_rival_finish(e: Dictionary, best: Dictionary) -> Dictionary:
 	best.kg = int(round(float(bs.mass)))
 	var lvl := clampi(int(setting("difficulty")), 0, 3)
 	var names := ["J. Reyes", "P. Doyle", "N. Sato", "C. Walsh", "B. Ortiz", "H. Kerr", "V. Lund", "F. Adeyemi"]
-	best.name = str(DRAG_TIERS[int(e.tier)].boss) if bool(e.boss) else names[rng.randi() % names.size()]
+	# a tier's runs each get a different driver (the same name turned up twice in a tier before)
+	var ni := (int(e.tier) * 3 + int(e.k)) % names.size() if e.has("k") else rng.randi() % names.size()
+	best.name = str(DRAG_TIERS[int(e.tier)].boss) if bool(e.boss) else names[ni]
 	best.sharp = clampf(float(e.sharp) + (lvl - 1) * 0.08, 0.2, 0.97)
 	# the time shown for the rival counts its reaction to the green, as drag_mode gives it
 	best.et = float(best.get("et", 0.0)) + lerpf(0.32, 0.06, float(best.sharp)) + 0.03
@@ -1752,7 +1754,7 @@ func _drag_rival_finish(e: Dictionary, best: Dictionary) -> Dictionary:
 var _drag_ranges := {}
 ## drag_range for each class and distance, worked out ahead (it takes a while on a phone).
 ## Rerun drag_range with the table emptied if the cars or Perf.drag_et change.
-const DRAG_RANGE := {"D|201": Vector2(10.34, 9.75), "D|402": Vector2(15.65, 14.50), "D|804": Vector2(24.43, 22.40), "C|201": Vector2(9.62, 8.93), "C|402": Vector2(14.30, 13.18), "C|804": Vector2(22.18, 19.91), "B|201": Vector2(8.87, 8.09), "B|402": Vector2(12.98, 11.90), "B|804": Vector2(19.61, 17.82), "A|201": Vector2(7.96, 7.38), "A|402": Vector2(11.58, 10.58), "A|804": Vector2(17.44, 15.54), "S|201": Vector2(7.28, 6.86), "S|402": Vector2(10.65, 9.95), "S|804": Vector2(16.25, 14.88)}
+const DRAG_RANGE := {"D|201": Vector2(10.34, 9.75), "D|402": Vector2(15.65, 14.50), "D|804": Vector2(24.43, 22.40), "C|201": Vector2(9.62, 8.93), "C|402": Vector2(14.30, 13.18), "C|804": Vector2(22.18, 19.91), "B|201": Vector2(8.87, 8.09), "B|402": Vector2(12.98, 11.90), "B|804": Vector2(19.61, 17.82), "A|201": Vector2(7.96, 7.38), "A|402": Vector2(11.58, 10.58), "A|804": Vector2(17.44, 15.54), "S|201": Vector2(7.28, 6.86), "S|402": Vector2(10.65, 9.95), "S|804": Vector2(16.25, 14.88), "R|201": Vector2(6.91, 6.16), "R|402": Vector2(10.16, 8.93), "R|804": Vector2(15.50, 13.63)}
 
 ## The slow and fast ends of a class down the strip, in seconds: the slow end is a middling stock
 ## car at the bottom of the class, the fast end the quickest tenth of the cars built right up to
@@ -2763,7 +2765,8 @@ func dailies() -> Array:
 	var rng2 := RandomNumberGenerator.new()
 	rng2.seed = hash(date + "_side")
 	var ti := clampi(Perf.class_index(c), 0, DRIFT_TIERS.size() - 1)
-	var day_n := int(Time.get_unix_time_from_system() / 86400.0 - 7.0 / 24.0)   # Arizona days
+	# counted from the phone's own date, so the drift and drag days turn over with the rest of the set
+	var day_n := int(Time.get_unix_time_from_datetime_string(date.substr(0, 4) + "-" + date.substr(4, 2) + "-" + date.substr(6, 2)) / 86400)
 	if day_n % 2 == 0:
 		var tier: Dictionary = DRIFT_TIERS[ti]
 		var row: Array = tier.events[rng2.randi() % tier.events.size()]
@@ -2800,6 +2803,6 @@ static func fmt_money(n: int) -> String:
 static func fmt_time(t: float) -> String:
 	if t <= 0.0 or t >= 3600.0:
 		return "--:--.---"
-	var m := int(t / 60.0)
-	var s := t - m * 60.0
-	return "%d:%06.3f" % [m, s]
+	# whole milliseconds first, so 59.9996 reads 1:00.000 and not 0:60.000
+	var ms := int(round(t * 1000.0))
+	return "%d:%02d.%03d" % [ms / 60000, (ms / 1000) % 60, ms % 1000]

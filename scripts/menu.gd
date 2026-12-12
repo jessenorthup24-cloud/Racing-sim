@@ -1419,6 +1419,8 @@ func _page_career() -> void:
 	# done counts on the tabs (build 49): progress per class at a glance
 	var counts := {}
 	for e in game.events():
+		if e.get("extra", false):
+			continue   # the class's route run is a bonus: the tier is done without it, so the count is too
 		var k: String = e.cls
 		if not counts.has(k):
 			counts[k] = [0, 0]

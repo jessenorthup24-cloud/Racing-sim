@@ -2307,7 +2307,7 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 			# a route is one run: its time already says it (polish, update 94)
 			h.add_child(UI.label(("Best " + GameS.fmt_time(r.best)) if r.best > 0.0 else "No full lap", 14, UI.MUTED))
 		var gap: float = r.time - leader
-		var tl := UI.label(GameS.fmt_time(r.time) if r.pos == 1 else (("+%.3f" % gap) if gap < 60.0 else "+" + GameS.fmt_time(gap)), 17, UI.TEXT, UI.display(600))
+		var tl := UI.label(GameS.fmt_time(r.time) if r.pos == 1 else (("+%.3f" % gap) if gap < 59.9995 else "+" + GameS.fmt_time(gap)), 17, UI.TEXT, UI.display(600))
 		tl.custom_minimum_size = Vector2(110, 0)
 		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		h.add_child(tl)

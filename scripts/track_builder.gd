@@ -2010,7 +2010,11 @@ func _route_mark(m: Dictionary) -> void:
 				for k in 6:
 					for dirn in [-1.0, 1.0]:
 						var a: Vector3 = base + Vector3(0, top - k * 3.0, 0) + Vector3(0, p.y - base.y, 0)
-						var b: Vector3 = p + r * sd * (w - 1.0) + f * dirn * (24.0 + k * 22.0) + Vector3(0, 1.2, 0)
+						# anchored at the deck edge where the road really is that far along (the deck curves,
+						# so a straight line along the tower's heading ran the far cables across the lanes)
+						var j: int = track.idx(i + int(round(dirn * (24.0 + k * 22.0) / float(track.step))))
+						var wj: float = (track.wall_r[j] if sd > 0 else track.wall_l[j]) + 1.0
+						var b: Vector3 = track.pts[j] + track.right[j] * sd * wj + Vector3(0, 1.2, 0)
 						var mid: Vector3 = (a + b) * 0.5
 						var dir: Vector3 = (a - b).normalized()
 						var xa: Vector3 = dir.cross(Vector3.UP).normalized()

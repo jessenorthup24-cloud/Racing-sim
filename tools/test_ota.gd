@@ -1,7 +1,8 @@
 extends SceneTree
 ## Update flow (build 34): nothing downloads until asked, progress is reported, a damaged
 ## download is refused, and a good one is ready to restart into.
-## Needs a local server: APEX_OTA_BASE=http://127.0.0.1:8765 with manifest.json, badhash.json, old.json.
+## Needs a local server: APEX_OTA_BASE=http://127.0.0.1:8765 with manifest.json, badhash.json, old.json,
+## and APEX_OTA_BUILD=<the build manifest.json offers> (one above data/build.json).
 
 var fails := 0
 
@@ -45,7 +46,8 @@ func _run() -> void:
 	o = _new_ota("manifest.json")
 	o.check()
 	ok(await _wait_state(o, ["available"]), "a newer build shows as available")
-	ok(o.available_build == 99 and o.size_bytes > 0, "build and size read from the manifest")
+	var want := int(OS.get_environment("APEX_OTA_BUILD")) if OS.get_environment("APEX_OTA_BUILD") != "" else 99
+	ok(o.available_build == want and o.size_bytes > 0, "build and size read from the manifest")
 	var t := 0.0
 	while t < 1.0:
 		await process_frame
@@ -58,7 +60,7 @@ func _run() -> void:
 	ok(await _wait_state(o, ["ready", "failed"], 60.0), "download finishes")
 	ok(o.state == "ready", "good download is ready")
 	ok(seen[0] > 0, "progress reported")
-	ok(o.downloaded_build() == 99, "pack and info written")
+	ok(o.downloaded_build() == want, "pack and info written")
 	o.queue_free()
 
 	# a fresh start with the pack waiting offers the restart straight away

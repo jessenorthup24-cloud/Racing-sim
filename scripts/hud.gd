@@ -1096,7 +1096,7 @@ func _process(delta: float) -> void:
 	else:
 		best_l.text = ("Ghost " + GameS.fmt_time(info.ghost)) if info.best <= 0.0 and info.get("ghost", 0.0) > 0.0 else ("Best " + GameS.fmt_time(info.best))
 	if info.delta_valid:
-		delta_l.text = ("+%.2f" % info.delta) if info.delta > 0.0 else ("−%.2f" % -info.delta)
+		delta_l.text = ("+%.2f" % info.delta) if info.delta > -0.005 else ("−%.2f" % -info.delta)
 		delta_l.add_theme_color_override("font_color", UI.BAD if info.delta > 0.0 else UI.GOOD)
 	else:
 		delta_l.text = ""

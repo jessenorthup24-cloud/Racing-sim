@@ -66,14 +66,17 @@ func _run() -> void:
 		if r.id == c_any:
 			bad.append(e.id + " same car")
 	check("every rival is in the class and the same each time", bad.is_empty(), bad)
+	# rivals are picked by time down the strip since build 96, so compare both over a quarter mile
 	var rise := []
 	for cls in ["D", "C", "B", "A", "S"]:
 		var tier := evs.filter(func(e): return e.cls == cls)
-		var p0 := int(g.drag_rival(tier[0], c_any).pi)
-		var p3 := int(g.drag_rival(tier[3], c_any).pi)
-		if p3 <= p0 + 20:
-			rise.append("%s %d->%d" % [cls, p0, p3])
-	check("the boss sits well above the first rival on PI", rise.is_empty(), rise)
+		var r0: Dictionary = g.drag_rival(tier[0], c_any)
+		var r3: Dictionary = g.drag_rival(tier[3], c_any)
+		var t0 := Perf.drag_et(Perf.build(g.base(r0.id), r0.up, {}), 402.34).x
+		var t3 := Perf.drag_et(Perf.build(g.base(r3.id), r3.up, {}), 402.34).x
+		if t3 >= t0 - 0.2:
+			rise.append("%s %.2f->%.2f" % [cls, t0, t3])
+	check("the boss is well quicker than the first rival over a quarter mile", rise.is_empty(), rise)
 	check("bosses are named drivers", g.drag_rival(evs[3], c_any).name == "Rosa Vega" and g.drag_rival(evs[19], c_any).name == "Kai Mercer")
 	# tiers and class rules
 	check("D open, C shut at the start", g.drag_tier_open(0) and not g.drag_tier_open(1))

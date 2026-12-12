@@ -181,13 +181,18 @@ func _run() -> void:
 	await process_frame
 	var mu = root.get_node_or_null("Music")
 	check("music player made", mu != null)
-	check("all songs on by default", mu.enabled().size() == 6)
+	var n_songs: int = mu.TRACKS.size()
+	check("all songs on by default", mu.enabled().size() == n_songs, mu.enabled().size())
 	g.save.settings.songs_off = ["boulevard", "corniche"]
 	mu.songs_changed()
-	check("off songs left out of the shuffle", mu.enabled().size() == 4 and not "boulevard" in mu._order and not "corniche" in mu._order and mu._order.size() == 4, mu._order)
-	g.save.settings.songs_off = ["night_shift", "riviera_rush", "boulevard", "neon_drift", "corniche", "harbour_lights", "junk", "corniche"]
+	check("off songs left out of the shuffle", mu.enabled().size() == n_songs - 2 and not "boulevard" in mu._order and not "corniche" in mu._order and mu._order.size() == n_songs - 2, mu._order)
+	var all_off: Array = []
+	for t in mu.TRACKS:
+		all_off.append(str(t[0]))
+	all_off.append_array(["junk", "corniche"])
+	g.save.settings.songs_off = all_off
 	g._sanitize()
-	check("all off is cleaned back to all on", (g.setting("songs_off") as Array).is_empty() and mu.enabled().size() == 6, g.setting("songs_off"))
+	check("all off is cleaned back to all on", (g.setting("songs_off") as Array).is_empty() and mu.enabled().size() == n_songs, g.setting("songs_off"))
 	g.save.settings.songs_off = ["junk", "neon_drift", "neon_drift"]
 	g._sanitize()
 	check("unknown and repeated songs cleaned", g.setting("songs_off") == ["neon_drift"], g.setting("songs_off"))
