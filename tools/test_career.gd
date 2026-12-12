@@ -3,6 +3,7 @@ extends SceneTree
 ## retired from), dailies, medals, goals, levels, selling, and refunds for retired cars.
 
 const GameS = preload("res://scripts/game.gd")
+const Perf = preload("res://scripts/perf.gd")
 const FILES := ["user://save.json", "user://save.bak.json", "user://save.tmp.json"]
 var stash := {}
 var fails := 0
@@ -193,6 +194,43 @@ func _run() -> void:
 	check("class R rivals are all class R", g.pending.field.all(func(f): return int(g.base(f.id).pi) >= 800), g.pending.field.map(func(f): return int(g.base(f.id).pi)))
 	g.set_current(d_car)
 	g.sell(r_car)
+	# build 102: upgrades raise a car's PI inside its own class and never take it out
+	var all_up := {}
+	for k in Perf.UPGRADES:
+		all_up[k] = 3
+	var left := []
+	var tops := {}
+	for x in g.cars:
+		var r := Perf.rating(x, Perf.build(x, all_up))
+		if Perf.pi_class(r).id != str(x.cls) or r <= int(x.pi):
+			left.append("%s %d->%d" % [x.id, int(x.pi), r])
+		tops[x.cls] = maxi(int(tops.get(x.cls, 0)), r)
+	check("every car fully upgraded stays in its class, higher than stock", left.is_empty(), left.slice(0, 6))
+	check("the quickest car of each class tops out at the class limit", Perf.CLASSES.all(func(c): return int(tops.get(c.id, 0)) == int(c.max)), tops)
+	var steps_ok := true
+	var stepped := {}
+	for cat in ["engine", "tires", "weight", "aero", "brakes", "suspension", "gearbox"]:
+		for lv in range(1, 4):
+			var nx := stepped.duplicate()
+			nx[cat] = lv
+			if g.pi_with(d_car, nx) < g.pi_with(d_car, stepped):
+				steps_ok = false
+			stepped = nx
+	check("each part in the garage raises PI or keeps it", steps_ok and g.pi_with(d_car, stepped) > g.pi(d_car), [g.pi(d_car), g.pi_with(d_car, stepped)])
+	var d_cls: String = g.cls(d_car).id
+	g.save.owned[d_car].upgrades = all_up.duplicate()
+	g._pi_cache.clear()
+	g.save_game()
+	g.free()
+	g = GameS.new()
+	root.add_child(g)
+	check("a saved, fully upgraded car loads in its own class", g.cls(d_car).id == d_cls and g.class_ok(d_car, d_cls) and g.pi(d_car) > int(g.base(d_car).pi), [d_cls, g.pi(d_car)])
+	var opp: Array = g.opponents(d_car, 7, 0.9, 11)
+	var cd: Dictionary = Perf.CLASSES[Perf.class_index(d_cls)]
+	check("rivals of a fully upgraded car are in its class and fit parts to keep up", opp.size() == 7 and opp.all(func(f):
+		var r := Perf.rating(g.base(f.id), Perf.build(g.base(f.id), f.get("up", {}), {}))
+		return r >= int(cd.min) and r <= int(cd.max)) and opp.any(func(f): return not f.get("up", {}).is_empty()),
+		opp.map(func(f): return [f.id, f.get("pi", g.base(f.id).pi)]))
 	var conds_ok := true
 	for ev in g.events():
 		if ev.conds.size() != ev.tracks.size() or not V.valid(g.event_variant(ev, ev.tracks.size() - 1)) or (ev.type == "tt" and g.event_weather(ev) != "dry"):

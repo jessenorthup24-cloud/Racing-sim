@@ -50,18 +50,18 @@ func _init() -> void:
 			var mx := 0.0
 			var my := 0.0
 			for c in list:
-				mx += float(c.pi) / list.size()
+				mx += float(c.get("pi_raw", c.pi)) / list.size()
 				my += float(c._m[key]) / list.size()
 			var sxy := 0.0
 			var sxx := 0.0
 			for c in list:
-				sxy += (float(c.pi) - mx) * (float(c._m[key]) - my)
-				sxx += pow(float(c.pi) - mx, 2)
+				sxy += (float(c.get("pi_raw", c.pi)) - mx) * (float(c._m[key]) - my)
+				sxx += pow(float(c.get("pi_raw", c.pi)) - mx, 2)
 			var slope := sxy / maxf(sxx, 1e-6)
 			var res := {}
 			var ss := 0.0
 			for c in list:
-				res[c.id] = float(c._m[key]) - (my + slope * (float(c.pi) - mx))
+				res[c.id] = float(c._m[key]) - (my + slope * (float(c.get("pi_raw", c.pi)) - mx))
 				ss += pow(res[c.id], 2) / list.size()
 			var sd := maxf(sqrt(ss), 1e-6)
 			for c in list:

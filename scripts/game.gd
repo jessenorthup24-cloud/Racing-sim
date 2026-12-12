@@ -81,18 +81,20 @@ const BODIES := [
 	["proto", "Prototype", ["proto"]],
 ]
 ## Series (build 22): six races for one body type, each race for one class. The classes step up
-## through the ones that body type covers (with upgrades), so every race has a real field.
+## through the ones that body type covers. Since build 102 upgrades keep a car in its own class,
+## so each round is a class with at least two cars of the type (the rounds that asked for a car
+## upgraded into a class the type has no cars in now stay in the class below).
 const SERIES := [
-	{"id": "hatch", "body": "hatch", "name": "Hatchback Series", "classes": ["D", "D", "C", "C", "B", "B"]},
-	{"id": "sedan", "body": "sedan", "name": "Sedan Series", "classes": ["D", "D", "C", "C", "B", "B"]},
+	{"id": "hatch", "body": "hatch", "name": "Hatchback Series", "classes": ["D", "D", "C", "C", "C", "C"]},
+	{"id": "sedan", "body": "sedan", "name": "Sedan Series", "classes": ["D", "D", "C", "C", "C", "C"]},
 	{"id": "pickup", "body": "pickup", "name": "Pickup Truck Series", "classes": ["D", "D", "C", "C", "B", "B"]},
-	{"id": "suv", "body": "suv", "name": "SUV Series", "classes": ["D", "D", "C", "C", "B", "B"]},
-	{"id": "muscle", "body": "muscle", "name": "Muscle Series", "classes": ["D", "C", "C", "B", "B", "A"]},
-	{"id": "coupe", "body": "coupe", "name": "Coupe Series", "classes": ["D", "C", "B", "A", "A", "S"]},
-	{"id": "touring", "body": "touring", "name": "Touring Car Series", "classes": ["B", "B", "A", "A", "S", "S"]},
-	{"id": "super", "body": "super", "name": "Supercar Series", "classes": ["B", "B", "A", "A", "S", "S"]},
+	{"id": "suv", "body": "suv", "name": "SUV Series", "classes": ["D", "D", "D", "D", "D", "D"]},
+	{"id": "muscle", "body": "muscle", "name": "Muscle Series", "classes": ["D", "C", "C", "B", "B", "B"]},
+	{"id": "coupe", "body": "coupe", "name": "Coupe Series", "classes": ["D", "C", "B", "A", "A", "A"]},
+	{"id": "touring", "body": "touring", "name": "Touring Car Series", "classes": ["B", "B", "A", "A", "A", "A"]},
+	{"id": "super", "body": "super", "name": "Supercar Series", "classes": ["B", "B", "A", "A", "A", "A"]},
 	{"id": "gt", "body": "gt", "name": "GT Series", "classes": ["C", "B", "S", "S", "R", "R"]},
-	{"id": "exotic", "body": "exotic", "name": "Exotic Series", "classes": ["A", "A", "S", "S", "R", "R"]},
+	{"id": "exotic", "body": "exotic", "name": "Exotic Series", "classes": ["A", "A", "S", "S", "S", "S"]},
 	{"id": "proto", "body": "proto", "name": "Prototype Series", "classes": ["R", "R", "R", "R", "R", "R"]},
 ]
 ## Conditions for the six rounds of a series: [time, weather], "" for the circuit's own time.
@@ -923,7 +925,7 @@ func pi_with(id: String, up: Dictionary) -> int:
 	var e := entry(id)
 	var key := id + JSON.stringify(up) + JSON.stringify(e.get("tune", {}))
 	if not _pi_cache.has(key):
-		_pi_cache[key] = Perf.pi(Perf.build(base(id), up, e.get("tune", {})))
+		_pi_cache[key] = Perf.rating(base(id), Perf.build(base(id), up, e.get("tune", {})))
 	return _pi_cache[key]
 
 
@@ -933,7 +935,7 @@ func pi(id: String) -> int:
 	var e := entry(id)
 	var key := id + JSON.stringify(e.get("upgrades", {})) + JSON.stringify(e.get("tune", {}))
 	if not _pi_cache.has(key):
-		_pi_cache[key] = Perf.pi(Perf.build(base(id), e.get("upgrades", {}), e.get("tune", {})))
+		_pi_cache[key] = Perf.rating(base(id), Perf.build(base(id), e.get("upgrades", {}), e.get("tune", {})))
 	return _pi_cache[key]
 
 
@@ -1215,8 +1217,9 @@ func starter_choices() -> Array:
 	for t in want:
 		var best = null
 		for c in cars:
-			if c.type == t and c.pi >= 230 and c.pi <= 395 and not c.type in used_types:
-				if best == null or c.pi > best.pi:
+			var raw := int(c.get("pi_raw", c.pi))
+			if c.type == t and raw >= 230 and raw <= 395 and not c.type in used_types:
+				if best == null or raw > int(best.get("pi_raw", best.pi)):
 					best = c
 		if best != null:
 			out.append(best.id)
@@ -1241,15 +1244,20 @@ func family(t: String) -> String:
 func opponents(player_id: String, n: int, skill: float, seed_v: int, cls_id: String = "") -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
-	var p_pi := pi(player_id)
-	var c = Perf.pi_class(p_pi) if cls_id == "" else Perf.CLASSES[Perf.class_index(cls_id)]
+	var c = Perf.pi_class(pi(player_id)) if cls_id == "" else Perf.CLASSES[Perf.class_index(cls_id)]
+	var p_pi := clampi(pi(player_id), int(c.min), int(c.max))
+	# rivals within 110 raw PI of the player, as before build 102; the class range is narrower
+	# than that now, so the window is scaled to it
+	var w := maxi(10, int(round(110.0 * Perf.class_scale(c.id))))
 	var fam := family(base(player_id).type)
 	var pool := []
 	for car in cars:
 		if car.id == player_id:
 			continue
-		# rivals are in the event's class, like the player has to be
-		if car.pi >= c.min and car.pi <= c.max and absi(int(car.pi) - p_pi) < 110:
+		# rivals are in the event's class, like the player has to be; a car rated below the window
+		# comes along when its upgrades can bring it up into it (build 102: a fully upgraded car
+		# rates at the top of its class, above every stock car there)
+		if car.pi >= c.min and car.pi <= c.max and int(car.pi) - p_pi < w and (p_pi - int(car.pi) < w or pi_max(car.id) >= p_pi - w):
 			pool.append(car)
 	var same := pool.filter(func(x): return family(x.type) == fam)
 	if same.size() >= n:
@@ -1267,7 +1275,14 @@ func opponents(player_id: String, n: int, skill: float, seed_v: int, cls_id: Str
 	for i in n:
 		var car: Dictionary = pool[rng.randi() % pool.size()] if i >= pool.size() else pool[i]
 		var sk := clampf(skill + rng.randf_range(-0.045, 0.03), 0.75, 1.0)
-		out.append({"id": car.id, "skill": sk, "aggression": rng.randf_range(0.4, 0.95), "name": names[i % names.size()]})
+		var f := {"id": car.id, "skill": sk, "aggression": rng.randf_range(0.4, 0.95), "name": names[i % names.size()]}
+		# a car under the window fits parts to land somewhere in it
+		if p_pi - int(car.pi) >= w:
+			var up := fit_upgrades(car.id, rng.randi_range(p_pi - w, p_pi), rng, int(c.min), int(c.max))
+			if not up.is_empty():
+				f.up = up
+				f.pi = Perf.rating(base(car.id), Perf.build(base(car.id), up, {}))
+		out.append(f)
 	return out
 
 
@@ -1290,12 +1305,12 @@ func pi_max(id: String) -> int:
 		var full := {}
 		for k in Perf.UPGRADES:
 			full[k] = 3
-		_pi_max[id] = Perf.pi(Perf.build(base(id), full, {}))
+		_pi_max[id] = Perf.rating(base(id), Perf.build(base(id), full, {}))
 	return _pi_max[id]
 
 
-## True when the car can be made to fit this class: it starts at or under the limit and
-## upgrades can take it into the class.
+## True when the car can be made to fit this class. Since build 102 a car stays in the class its
+## stock PI puts it in, whatever its upgrades, so this is that class.
 func can_reach(id: String, cls_id: String) -> bool:
 	var c: Dictionary = Perf.CLASSES[Perf.class_index(cls_id)]
 	return int(base(id).pi) <= c.max and pi_max(id) >= c.min
@@ -1405,13 +1420,13 @@ func fit_upgrades(id: String, target: int, rng: RandomNumberGenerator, lo := 0, 
 			if int(up.get(cat, 0)) != lv - 1:
 				continue
 			up[cat] = lv
-			if Perf.pi(Perf.build(b, up, {})) > cap:
+			if Perf.rating(b, Perf.build(b, up, {})) > cap:
 				if lv == 1:
 					up.erase(cat)
 				else:
 					up[cat] = lv - 1
 	# still under the class: any further step that stays inside it
-	var p := Perf.pi(Perf.build(b, up, {}))
+	var p := Perf.rating(b, Perf.build(b, up, {}))
 	var guard := 0
 	while p < lo and guard < 21:
 		guard += 1
@@ -1421,7 +1436,7 @@ func fit_upgrades(id: String, target: int, rng: RandomNumberGenerator, lo := 0, 
 			if cur >= 3:
 				continue
 			up[cat] = cur + 1
-			var np := Perf.pi(Perf.build(b, up, {}))
+			var np := Perf.rating(b, Perf.build(b, up, {}))
 			if np <= hi:
 				p = np
 				moved = true
@@ -1453,13 +1468,15 @@ func series_field(e: Dictionary, car_id: String, skill: float, seed_v: int) -> A
 	var out := []
 	var k := 0
 	var tries := 0
-	while out.size() < int(e.field) and tries < pool.size() * 3:
+	# a type with only a car or two in the class (build 102) fills its grid with more of them
+	while out.size() < int(e.field) and tries < maxi(pool.size(), int(e.field)) * 3:
 		var car: Dictionary = pool[k % pool.size()]
 		k += 1
 		tries += 1
-		var target := clampi(p_pi + rng.randi_range(-35, 25), int(c.min), int(c.max))
+		var sc := Perf.class_scale(e.cls)
+		var target := clampi(p_pi + rng.randi_range(int(round(-35 * sc)), int(round(25 * sc))), int(c.min), int(c.max))
 		var up := fit_upgrades(car.id, target, rng, int(c.min), int(c.max))
-		var rp := Perf.pi(Perf.build(base(car.id), up, {}))
+		var rp := Perf.rating(base(car.id), Perf.build(base(car.id), up, {}))
 		# rivals are in the class too, like the player
 		if rp < int(c.min) or rp > int(c.max):
 			continue
@@ -1717,7 +1734,7 @@ func drag_rival_pick(e: Dictionary, leave_out: Array) -> Dictionary:
 		var want := rng.randi_range(int(c.min), int(c.max))
 		var up := fit_upgrades(car.id, want, rng, int(c.min), int(c.max))
 		var bs := Perf.build(base(car.id), up, {})
-		var rp := Perf.pi(bs)
+		var rp := Perf.rating(base(car.id), bs)
 		if rp < int(c.min) or rp > int(c.max):
 			continue
 		var et := Perf.drag_et(bs, dist).x
@@ -1754,11 +1771,11 @@ func _drag_rival_finish(e: Dictionary, best: Dictionary) -> Dictionary:
 var _drag_ranges := {}
 ## drag_range for each class and distance, worked out ahead (it takes a while on a phone).
 ## Rerun drag_range with the table emptied if the cars or Perf.drag_et change.
-const DRAG_RANGE := {"D|201": Vector2(10.34, 9.75), "D|402": Vector2(15.65, 14.50), "D|804": Vector2(24.43, 22.40), "C|201": Vector2(9.62, 8.93), "C|402": Vector2(14.30, 13.18), "C|804": Vector2(22.18, 19.91), "B|201": Vector2(8.87, 8.09), "B|402": Vector2(12.98, 11.90), "B|804": Vector2(19.61, 17.82), "A|201": Vector2(7.96, 7.38), "A|402": Vector2(11.58, 10.58), "A|804": Vector2(17.44, 15.54), "S|201": Vector2(7.28, 6.86), "S|402": Vector2(10.65, 9.95), "S|804": Vector2(16.25, 14.88), "R|201": Vector2(6.91, 6.16), "R|402": Vector2(10.16, 8.93), "R|804": Vector2(15.50, 13.63)}
+const DRAG_RANGE := {"D|201": Vector2(10.34, 9.06), "D|402": Vector2(15.65, 13.45), "D|804": Vector2(24.43, 20.69), "C|201": Vector2(9.51, 8.39), "C|402": Vector2(14.21, 12.11), "C|804": Vector2(21.59, 18.55), "B|201": Vector2(8.61, 7.65), "B|402": Vector2(12.72, 11.09), "B|804": Vector2(19.23, 16.79), "A|201": Vector2(7.75, 6.35), "A|402": Vector2(11.16, 9.40), "A|804": Vector2(16.60, 14.31), "S|201": Vector2(7.24, 6.53), "S|402": Vector2(10.71, 9.57), "S|804": Vector2(16.53, 14.62), "R|201": Vector2(6.76, 6.02), "R|402": Vector2(9.87, 8.65), "R|804": Vector2(15.05, 13.21)}
 
 ## The slow and fast ends of a class down the strip, in seconds: the slow end is a middling stock
-## car at the bottom of the class, the fast end the quickest tenth of the cars built right up to
-## the top of it. Worked out once per class and distance.
+## car at the bottom of the class, the fast end the quickest quarter of the cars built right up to
+## the top of it (since build 102 that is every part fitted, as upgrades stay inside the class). Worked out once per class and distance.
 func drag_range(cls_id: String, dist: float) -> Vector2:
 	var key := "%s|%d" % [cls_id, int(dist)]
 	if _drag_ranges.has(key):
@@ -1776,10 +1793,10 @@ func drag_range(cls_id: String, dist: float) -> Vector2:
 		var b: Dictionary = base(x.id)
 		var lo_up := fit_upgrades(x.id, int(c.min), rng, int(c.min), int(c.max))
 		var lo_s := Perf.build(b, lo_up, {})
-		if Perf.pi(lo_s) <= int(c.max):
+		if Perf.rating(b, lo_s) <= int(c.max):
 			lo_t.append(Perf.drag_et(lo_s, dist).x)
 		var hi_s := Perf.build(b, fit_upgrades(x.id, int(c.max), rng, int(c.min), int(c.max)), {})
-		if Perf.pi(hi_s) <= int(c.max) and Perf.pi(hi_s) >= int(c.min):
+		if Perf.rating(b, hi_s) <= int(c.max) and Perf.rating(b, hi_s) >= int(c.min):
 			hi_t.append(Perf.drag_et(hi_s, dist).x)
 	lo_t.sort()
 	hi_t.sort()

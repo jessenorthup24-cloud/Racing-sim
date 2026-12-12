@@ -321,6 +321,39 @@ static func pi(spec: Dictionary) -> int:
 	return clampi(int(round(100.0 + 899.0 * pow(x, 1.25))), 100, 999)
 
 
+## A car keeps the class its stock PI puts it in (build 102): upgrades move it up inside that
+## class and never out of it. Each class's PI range is spread over the raw ratings its cars can
+## reach, from the bottom of the class to its quickest car with every upgrade fitted, so a stock
+## car sits low in the range, a fully upgraded one near the top, and the order of cars by pace
+## is kept: a better car stays ahead, stock or upgraded. Worked out by tools/rate_classes.gd from
+## the roster; rerun it when the cars, the upgrades or ref_lap change.
+const RAW_SPAN := {"D": [100, 527], "C": [400, 617], "B": [500, 723], "A": [600, 808], "S": [700, 892], "R": [800, 999]}
+
+
+## The class PI for a raw rating (pi()) of a car whose stock class is cls_id.
+static func rate(cls_id: String, raw: int) -> int:
+	var c: Dictionary = CLASSES[class_index(cls_id)]
+	var lo_c := maxi(int(c.min), 100)
+	var span: Array = RAW_SPAN.get(cls_id, [lo_c, int(c.max)])
+	var r := float(lo_c) + float(raw - int(span[0])) * float(int(c.max) - lo_c) / maxf(1.0, float(int(span[1]) - int(span[0])))
+	return clampi(int(round(r)), lo_c, int(c.max))
+
+
+## Raw PI points per class PI point in a class (the class range is narrower than what its cars
+## reach with upgrades). Windows and spreads written in raw PI go through this.
+static func class_scale(cls_id: String) -> float:
+	var c: Dictionary = CLASSES[class_index(cls_id)]
+	var lo_c := maxi(int(c.min), 100)
+	var span: Array = RAW_SPAN.get(cls_id, [lo_c, int(c.max)])
+	return float(int(c.max) - lo_c) / maxf(1.0, float(int(span[1]) - int(span[0])))
+
+
+## The class PI of a built spec for a car (base data): rated round the reference course, then
+## placed in the car's own stock class.
+static func rating(base: Dictionary, spec: Dictionary) -> int:
+	return rate(str(base.get("cls", pi_class(int(base.get("pi_raw", base.get("pi", 100)))).id)), pi(spec))
+
+
 static func pi_class(p: int) -> Dictionary:
 	for c in CLASSES:
 		if p <= c.max:

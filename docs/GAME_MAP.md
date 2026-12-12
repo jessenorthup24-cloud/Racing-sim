@@ -61,6 +61,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - 11 series: Hatchback, Sedan, Pickup Truck, SUV, Muscle, Coupe, Touring Car, Supercar, GT, Exotic, Prototype.
 - Picture cards with an example car and your fitting car. Entry lists your owned cars that fit.
 - A podium opens the next round. All six on the podium pays a bonus.
+- Since update 102 each round is a class the body type has at least two cars in (upgrades no longer lift a car into the next class). A round with only a car or two of the type in its class fills the grid with more of them on different parts.
 
 **Rough edges and gaps.**
 - None major (finished Series count toward goals since update 41).
@@ -131,7 +132,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **What it is.** Where you upgrade, tune and style your cars.
 
 **How it works now.**
-- Upgrades: Engine, Weight, Tires, Brakes, Suspension, Aero, Gearbox, each with 3 levels. The card shows the PI change and class before you buy.
+- Upgrades: Engine, Weight, Tires, Brakes, Suspension, Aero, Gearbox, each with 3 levels. The card shows the PI change before you buy. Since update 102 parts raise PI inside the car's own class and never take it out.
 - Tuning sliders (final drive, brake bias, anti-roll bars, aero, diff, steering lock, ride height) and 5 presets: Stock, Agile, Stable, Drift, Top speed.
 - Test drive to feel a setup (nothing is saved).
 - Paint: palette plus factory colour, in Gloss, Metallic or Matte.
@@ -140,7 +141,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 
 **Rough edges and gaps.**
 - Since update 46, each car has three saved tune slots (Save and Load), also in the test drive pause menu.
-- Removing a part is explained under the upgrade list: free, no refund, used to drop back into a class.
+- Removing a part is explained under the upgrade list: free, no refund.
 
 ## 11. Dealer and inspect showroom
 
@@ -174,6 +175,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **How it works now.**
 - D up to 399, C 400s, B 500s, A 600s, S 700s, R 800 and up. Colour-coded badges everywhere.
 - PI comes from a reference lap time calculated from the car's power, weight, grip and aero, so upgrades move it predictably.
+- A car's class is the one its stock PI puts it in, for good (update 102). Each class's PI range is spread over the raw ratings its cars reach, from the bottom of the class to its quickest car with every part fitted, so stock cars sit low in the range and fully upgraded ones near the top, and a better car stays ahead stock or upgraded.
 
 **Rough edges and gaps.**
 - None major.
