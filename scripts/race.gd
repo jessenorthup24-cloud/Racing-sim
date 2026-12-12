@@ -53,6 +53,7 @@ var player_finished := false
 var radio                  # Dee on the radio (update 62)
 var crowd_fx               # the crowd reacts (update 63)
 var _audible: Array = []   # rivals whose sound is on (update 64)
+var track_life             # helicopter and night fireworks (update 65)
 var finish_t := 0.0
 var contacts := 0
 var tt_targets := []
@@ -404,6 +405,9 @@ func _build() -> void:
 		crowd_fx = preload("res://scripts/crowd_fx.gd").new()
 		add_child(crowd_fx)
 		crowd_fx.setup(self)
+		track_life = preload("res://scripts/track_life.gd").new()
+		add_child(track_life)
+		track_life.setup(self)
 	if not cfg.mode in ["tt", "practice", "test", "drift", "drag"] and cfg.get("field", []).size() > 0:
 		radio = preload("res://scripts/radio.gd").new()
 		add_child(radio)
@@ -1727,6 +1731,8 @@ func _player_finish() -> void:
 		radio.event("finish", int(st.get("pos", 0)))
 	if crowd_fx:
 		crowd_fx.event("finish")
+	if track_life:
+		track_life.finish_volley()
 	if drag_mode:
 		var et_p: float = float(drag_mode.et.get(player, 0.0))
 		if drag_mode.won:
