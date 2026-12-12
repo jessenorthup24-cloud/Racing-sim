@@ -67,6 +67,18 @@ const THEMES := {
 		"trees": ["CommonTree_1", "CommonTree_2", "CommonTree_4", "BirchTree_1", "Willow_1", "PineTree_2"], "tree_gap": 9.0, "tree_s": 3.0,
 		"band1": Color(0.1, 0.3, 0.7), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 1.0, "skyline": true,
 	},
+	# Cape Light Run (update 83): the harbour town's pastel houses thinning out along the cliffs
+	"cape": {
+		"sun": Vector2(48, 120), "sun_col": Color(1.0, 0.95, 0.86), "sun_e": 1.3, "night": false,
+		"sky_top": Color(0.14, 0.42, 0.84), "sky_hor": Color(0.76, 0.88, 0.97), "sky_bot": Color(0.4, 0.45, 0.5), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.62, "fog": Color(0.76, 0.85, 0.94), "fog_d": 0.0009, "exposure": 1.0,
+		"ground_a": Color(0.6, 0.58, 0.42), "ground_b": Color(0.5, 0.5, 0.34), "urban": 0.35,
+		"bld": [Color(0.96, 0.9, 0.78), Color(0.95, 0.8, 0.66), Color(0.98, 0.95, 0.86), Color(0.88, 0.68, 0.55), Color(0.86, 0.9, 0.92), Color(0.98, 0.86, 0.6)],
+		"bld_h": Vector2(7, 18), "style": Vector2(0.0, 0.3), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": true, "roof_col": Color(0.68, 0.34, 0.22),
+		"trees": ["PalmTree_1", "PalmTree_3", "CommonTree_2", "CommonTree_5"], "tree_gap": 22.0, "tree_s": 2.6,
+		"band1": Color(0.08, 0.3, 0.62), "band2": Color(0.96, 0.96, 0.96), "rows": 2, "lamp": true, "neon": 0.0, "park": 0.15,
+		"sparse": 0.2, "town": Vector2(-300, 1400), "rock": Color(0.62, 0.56, 0.44),
+	},
 	# the drag strip (build 33): open desert at the edge of town, a city skyline far off
 	"dragway": {
 		"sun": Vector2(9, 250), "sun_col": Color(1.0, 0.7, 0.48), "sun_e": 1.1, "night": false, "dusk": true,
@@ -159,6 +171,8 @@ func build(t, q: int = 2, at_time := "") -> void:
 	_walls()
 	_ground()
 	_start_area()
+	if track.p2p:
+		_route_ends()
 	_tunnels()
 	_buildings()
 	_trees_and_lamps()
@@ -436,10 +450,19 @@ func _up(i: int) -> Vector3:
 	return track.right[track.idx(i)].cross(track.fwd[track.idx(i)]).normalized()
 
 
+## Where the built road starts and ends, in metres along the data (a route's run-up is negative).
+func _s0() -> float:
+	return track.b0 * track.step
+
+
+func _s1() -> float:
+	return track.b1 * track.step
+
+
 # ------------------------------------------------------------------ road, runoff, curbs
 func _road() -> void:
-	var n: int = track.n
-	var c0 := 0
+	var n: int = track.b1
+	var c0: int = track.b0
 	while c0 < n:
 		var c1 := mini(c0 + CHUNK, n)
 		var cnt := c1 - c0 + 1
@@ -489,10 +512,10 @@ func _curbs() -> void:
 
 # ------------------------------------------------------------------ walls
 func _walls() -> void:
-	var n: int = track.n
+	var n: int = track.b1
 	for side in [-1.0, 1.0]:
 		var verge := _room(side, 5.0)
-		var c0 := 0
+		var c0: int = track.b0
 		while c0 < n:
 			var c1 := mini(c0 + CHUNK, n)
 			var cnt := c1 - c0 + 1
@@ -573,7 +596,6 @@ func _ground() -> void:
 	var data: Array = g.data
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
-	var idx := PackedInt32Array()
 	verts.resize(w * h)
 	norms.resize(w * h)
 	for j in h:
@@ -586,17 +608,37 @@ func _ground() -> void:
 			var hd: float = data[maxi(j - 1, 0) * w + i]
 			var hu: float = data[mini(j + 1, h - 1) * w + i]
 			norms[j * w + i] = Vector3(hl - hr, 2.0 * res, hd - hu).normalized()
-	for j in h - 1:
-		for i in w - 1:
-			var a := j * w + i
-			idx.append_array([a, a + 1, a + w, a + 1, a + w + 1, a + w])
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_NORMAL] = norms
-	arr[Mesh.ARRAY_INDEX] = idx
-	var mi := _add_mesh(arr, mats.ground, false)
-	mi.name = "Ground"
+	# in tiles (update 83), so the long routes' ground is skipped where it is out of view; a
+	# circuit's ground is small enough to stay one piece
+	var tile := 64 if w * h > 60000 else maxi(w, h)
+	var tj := 0
+	while tj < h - 1:
+		var ti := 0
+		var j1 := mini(tj + tile, h - 1)
+		while ti < w - 1:
+			var i1 := mini(ti + tile, w - 1)
+			var tv := PackedVector3Array()
+			var tn := PackedVector3Array()
+			var tx := PackedInt32Array()
+			var cw := i1 - ti + 1
+			for j in range(tj, j1 + 1):
+				for i in range(ti, i1 + 1):
+					tv.append(verts[j * w + i])
+					tn.append(norms[j * w + i])
+			for j in j1 - tj:
+				for i in i1 - ti:
+					var a := j * cw + i
+					tx.append_array([a, a + 1, a + cw, a + 1, a + cw + 1, a + cw])
+			var arr := []
+			arr.resize(Mesh.ARRAY_MAX)
+			arr[Mesh.ARRAY_VERTEX] = tv
+			arr[Mesh.ARRAY_NORMAL] = tn
+			arr[Mesh.ARRAY_INDEX] = tx
+			var mi := _add_mesh(arr, mats.ground, false)
+			mi.name = "Ground"
+			ti = i1
+		tj = j1
+
 	# safety collider below everything (if a car ever clears a wall)
 	var body := _static_body(2)
 	var cs := CollisionShape3D.new()
@@ -947,7 +989,7 @@ func _start_area() -> void:
 		for u in used:
 			if absi(u - i) < 120:
 				ok = false
-		if not ok or i < 60 or i > track.n - 60:
+		if not ok or i < 60 or i > track.n - 60 or not track.live(i) or (track.p2p and (i > track.b1 - 60 or track.idx(i - track.finish_i) < 40)):
 			continue
 		used.append(i)
 		var side := -1.0 if track.curv[i] > 0.0 else 1.0
@@ -958,6 +1000,93 @@ func _start_area() -> void:
 			var pos: Vector3 = track.pts[ii] + rr * (w + 12.0)
 			if _clear(pos, 9.0) and not is_water(pos):
 				place("grandStandCovered", Vector3(pos.x, track.pts[ii].y, pos.z), -rr, 12.0)
+
+
+## Point to point (update 83): the finish arch and checkered line, the checkpoint arches, the
+## grandstands at the finish, and closed road barriers across both ends of the built road.
+func _route_ends() -> void:
+	var fi: int = track.finish_i
+	var p: Vector3 = track.pts[fi]
+	var r: Vector3 = track.right[fi]
+	var f: Vector3 = track.fwd[fi]
+	var line := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(track.half[fi] * 2.0, 2.4)
+	line.mesh = pm
+	line.material_override = mats.check
+	line.transform = Transform3D(Basis(r, Vector3.UP, -f), p + Vector3(0, 0.02, 0))
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(line)
+	_arch(fi, "FINISH", Color(1.0, 0.82, 0.2))
+	for c in track.cps:
+		_arch(int(c), "CHECKPOINT", Color(0.35, 0.8, 1.0))
+	for side in [-1.0, 1.0]:
+		for k in 3:
+			var ii: int = track.idx(fi + int((-24.0 + k * 22.0) / track.step))
+			var rr: Vector3 = track.right[ii] * side
+			var w: float = track.wall_r[ii] if side > 0 else track.wall_l[ii]
+			var pos: Vector3 = track.pts[ii] + rr * (w + 10.0)
+			if _clear(pos, 6.0) and not is_water(pos):
+				place("grandStandCovered", Vector3(pos.x, track.pts[ii].y, pos.z), -rr, 14.0)
+	_road_closed(track.b0, 1.0)
+	_road_closed(track.b1 - 1, -1.0)
+
+
+## A gantry over the road at sample i with a lit sign.
+func _arch(i: int, text: String, col: Color) -> void:
+	i = track.idx(i)
+	var p: Vector3 = track.pts[i]
+	var r: Vector3 = track.right[i]
+	var f: Vector3 = track.fwd[i]
+	var wl: float = track.wall_l[i]
+	var wr: float = track.wall_r[i]
+	var post_h := 7.0
+	_spots.append(p - r * (wl + 0.8))
+	_spots.append(p + r * (wr + 0.8))
+	_box(p - r * (wl + 0.8) + Vector3(0, post_h * 0.5 - 0.2, 0), Vector3(0.6, post_h, 0.6), f, mats.dark)
+	_box(p + r * (wr + 0.8) + Vector3(0, post_h * 0.5 - 0.2, 0), Vector3(0.6, post_h, 0.6), f, mats.dark)
+	var span := wl + wr + 1.6
+	var mid := p + r * (wr - wl) * 0.5 + Vector3(0, post_h - 0.6, 0)
+	var beam := _box(mid, Vector3(span, 1.3, 0.7), r.cross(Vector3.UP), mats.dark)
+	beam.transform.basis = Basis(r, Vector3.UP, r.cross(Vector3.UP).normalized())
+	var strip := _box(mid + Vector3(0, -0.72, 0), Vector3(span, 0.12, 0.74), r.cross(Vector3.UP), _emissive(col, 3.0), false)
+	strip.transform.basis = Basis(r, Vector3.UP, r.cross(Vector3.UP).normalized())
+	for back in [false, true]:
+		var label := Label3D.new()
+		label.text = text
+		label.font_size = 150
+		label.pixel_size = 0.006
+		label.outline_size = 0
+		label.modulate = col.lerp(Color.WHITE, 0.35)
+		var dirv := f if back else -f
+		label.transform = Transform3D(Basis(r * (-1.0 if back else 1.0), Vector3.UP, dirv), mid + dirv * 0.38 + Vector3(0, 0.1, 0))
+		add_child(label)
+
+
+## Closed road at sample i: a solid barrier across the whole road with chevron boards. dir is the
+## way the road runs on from the barrier (+1: the barrier faces forwards, at the run-up's start).
+func _road_closed(i: int, dir: float) -> void:
+	i = track.idx(i)
+	var p: Vector3 = track.pts[i]
+	var r: Vector3 = track.right[i]
+	var f: Vector3 = track.fwd[i] * dir
+	var w: float = track.wall_l[i] + track.wall_r[i] + 1.4
+	var mid: Vector3 = p + r * (track.wall_r[i] - track.wall_l[i]) * 0.5
+	var bmat: Material = mats.tecpro
+	var wall := _box(mid + Vector3(0, 0.55, 0) - f * 0.5, Vector3(w, 1.3, 1.0), f, bmat)
+	wall.transform.basis = Basis(r, Vector3.UP, r.cross(Vector3.UP).normalized() * dir)
+	var board := _box(mid + Vector3(0, 2.0, 0) - f * 0.6, Vector3(minf(w, 14.0), 1.4, 0.2), f, _shader_mat("""shader_type spatial;
+render_mode unshaded;
+void fragment(){ float c = step(0.5, fract(UV.x * 8.0 + abs(UV.y - 0.5) * 2.0)); ALBEDO = mix(vec3(0.95,0.95,0.92), vec3(0.85,0.08,0.06), c); }"""), false)
+	board.transform.basis = Basis(r * minf(w, 14.0), Vector3.UP * 1.4, r.cross(Vector3.UP).normalized() * dir * 0.2)
+	(board.mesh as BoxMesh).size = Vector3.ONE
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(w, 4.0, 1.6)
+	cs.shape = bs
+	cs.transform = Transform3D(Basis(r, Vector3.UP, r.cross(Vector3.UP).normalized()), mid + Vector3(0, 1.4, 0) - f * 0.6)
+	_wall_body.add_child(cs)
+	_spots.append(mid)
 
 
 ## Props on or near the sidewalks, bucketed in 4 m cells for the crowd to step round.
@@ -1094,9 +1223,26 @@ func _tunnels() -> void:
 		_add_mesh(_ribbon([WL, L], PackedFloat32Array([0.0, 1.0]), v), concrete, true)
 		_add_mesh(_ribbon([WR, R], PackedFloat32Array([0.0, 1.0]), v), concrete, true)
 		_add_mesh(_ribbon(strip_rows, PackedFloat32Array([0.0, 1.0]), v, PackedVector2Array(), true), mats.glow, false)
-		# a hotel block sits on top of the tunnel, as in the real one
 		var mid_i: int = track.idx(a + cnt / 2)
 		var mp: Vector3 = track.pts[mid_i]
+		if theme.has("rock"):
+			# a headland over the tunnel (point to point routes): a low rocky hill the road cuts through
+			var hill := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 1.0
+			sm.height = 2.0
+			sm.radial_segments = 24
+			sm.rings = 12
+			hill.mesh = sm
+			var rm := StandardMaterial3D.new()
+			rm.albedo_color = theme.rock
+			rm.roughness = 1.0
+			hill.material_override = rm
+			var hl: float = cnt * track.step * 0.62
+			hill.transform = Transform3D(_sb(Basis(track.right[mid_i], Vector3.UP, -track.fwd[mid_i]), Vector3(90.0, 26.0, hl)), mp + Vector3(0, 4.0, 0))
+			add_child(hill)
+			continue
+		# a hotel block sits on top of the tunnel, as in the real one
 		var col := Color(0.95, 0.92, 0.86, 0.5)
 		var xf := Transform3D(_sb(Basis(track.right[mid_i], Vector3.UP, -track.fwd[mid_i]), Vector3(60, 22, cnt * track.step * 0.8)), mp + Vector3(0, 8.0, 0))
 		_queue("bld", box_mesh(), xf, col, true, mats.building)
@@ -1122,8 +1268,8 @@ func _buildings() -> void:
 	var sparse: float = theme.get("sparse", 0.0)
 	for side in [-1.0, 1.0]:
 		for row in rows:
-			var s := rng.randf_range(0, 20)
-			while s < track.length:
+			var s := rng.randf_range(0, 20) + _s0()
+			while s < _s1():
 				var i: int = track.at_dist(s)
 				var w := rng.randf_range(lot.x, lot.y)
 				s += w + rng.randf_range(0.5, 6.0)
@@ -1131,6 +1277,11 @@ func _buildings() -> void:
 					continue
 				if rng.randf() < sparse:
 					continue
+				if theme.has("town") and track.p2p:
+					var rs: float = track.route_s(i)
+					var tw: Vector2 = theme.town
+					if (rs < tw.x or rs > tw.y) and rng.randf() < 0.85:
+						continue
 				var depth := rng.randf_range(12, 26) if row < 2 else rng.randf_range(18, 40)
 				var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
 				var setback := wall + 6.0 + row * 34.0 + depth * 0.5
@@ -1241,8 +1392,8 @@ func _trees_and_lamps() -> void:
 	var ts: float = theme.tree_s
 	var lamp_glow := []
 	for side in [-1.0, 1.0]:
-		var s := rng.randf_range(0, gap)
-		while s < track.length:
+		var s := rng.randf_range(0, gap) + _s0()
+		while s < _s1():
 			var i: int = track.at_dist(s)
 			# (build 21: the crown check lets more spots through, so space them out to keep the count)
 			s += gap * 1.4 * rng.randf_range(0.7, 1.3)
@@ -1264,8 +1415,8 @@ func _trees_and_lamps() -> void:
 	# street lamps on both sides
 	if theme.lamp:
 		for side in [-1.0, 1.0]:
-			var s := 10.0 if side > 0 else 25.0
-			while s < track.length:
+			var s := (10.0 if side > 0 else 25.0) + _s0()
+			while s < _s1():
 				var i: int = track.at_dist(s)
 				s += 32.0
 				if _in_tunnel(i):
@@ -1280,8 +1431,8 @@ func _trees_and_lamps() -> void:
 				place("lightPostModern", pos, -rdir, 10.0, false)
 				lamp_glow.append(Transform3D(_sb(Basis(), Vector3(0.5, 0.18, 1.1)), pos - rdir * 1.4 + Vector3(0, 7.45, 0)))
 	if theme.get("flood", false):
-		var s := 0.0
-		while s < track.length:
+		var s := _s0()
+		while s < _s1():
 			var i: int = track.at_dist(s)
 			s += 70.0
 			var side := 1.0 if (int(s / 70.0) % 2 == 0) else -1.0
@@ -1312,8 +1463,8 @@ func _trees_and_lamps() -> void:
 			place(tname, pos, Vector3(rng.randf_range(-1, 1), 0, 1), tsc)
 	# bushes and flower beds along the sidewalks in day themes
 	if not night:
-		var s := 5.0
-		while s < track.length:
+		var s := 5.0 + _s0()
+		while s < _s1():
 			var i: int = track.at_dist(s)
 			s += rng.randf_range(16, 30) * 1.5
 			var side := 1.0 if rng.randf() < 0.5 else -1.0
@@ -1352,6 +1503,8 @@ func _emissive(col: Color, e: float) -> StandardMaterial3D:
 func _landmarks() -> void:
 	var c: Vector2 = track.bounds.get_center()
 	var center := Vector3(c.x, 0, c.y)
+	for m in track.marks:
+		_route_mark(m)
 	match track.theme:
 		"marina":
 			# three hotel towers joined by a sky park, by the bay
@@ -1446,6 +1599,105 @@ float grid = step(0.85, fract(UV.y * 40.0)) * 0.4; ALBEDO = glass * (1.0 - grid)
 			jet.position = p + Vector3(0, 90, 0)
 			jet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(jet)
+
+
+## One landmark of a point to point route (update 83), from the route's data.
+func _route_mark(m: Dictionary) -> void:
+	match str(m.type):
+		"lighthouse":
+			var i: int = track.idx(int(m.s_i))
+			var side: float = float(m.side)
+			var pos: Vector3 = track.pts[i] + track.right[i] * side * (track.wall_r[i] if side > 0 else track.wall_l[i]) + track.right[i] * side * float(m.off)
+			pos.y = ground_h(pos)
+			var white := StandardMaterial3D.new()
+			white.albedo_color = Color(0.96, 0.95, 0.92)
+			var red := StandardMaterial3D.new()
+			red.albedo_color = Color(0.78, 0.12, 0.1)
+			# tower in three bands, a gallery, the lamp room and its cap
+			var h := 0.0
+			for k in 3:
+				var seg := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.height = 9.0
+				cm.bottom_radius = 4.2 - k * 0.6
+				cm.top_radius = 3.6 - k * 0.6
+				cm.radial_segments = 16
+				seg.mesh = cm
+				seg.material_override = white if k != 1 else red
+				seg.position = pos + Vector3(0, h + 4.5, 0)
+				add_child(seg)
+				h += 9.0
+			_box(pos + Vector3(0, h + 0.3, 0), Vector3(6.0, 0.6, 6.0), Vector3.BACK, mats.dark)
+			var lamp := MeshInstance3D.new()
+			var lm := CylinderMesh.new()
+			lm.height = 3.2
+			lm.top_radius = 1.8
+			lm.bottom_radius = 1.8
+			lm.radial_segments = 12
+			lamp.mesh = lm
+			lamp.material_override = _emissive(Color(1.0, 0.92, 0.6), 4.0 if night or dusk else 1.2)
+			lamp.position = pos + Vector3(0, h + 2.2, 0)
+			lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			add_child(lamp)
+			var cap := MeshInstance3D.new()
+			var cc := CylinderMesh.new()
+			cc.height = 2.4
+			cc.top_radius = 0.2
+			cc.bottom_radius = 2.4
+			cc.radial_segments = 12
+			cap.mesh = cc
+			cap.material_override = red
+			cap.position = pos + Vector3(0, h + 5.0, 0)
+			add_child(cap)
+			# keeper's cottage
+			_queue("bld", box_mesh(), Transform3D(_sb(Basis(), Vector3(12, 6, 9)), pos + Vector3(10, 0, 4)), Color(0.96, 0.95, 0.9, 0.1), true, mats.building)
+			_queue("roof", roof_mesh(), Transform3D(_sb(Basis(), Vector3(12.4, 3, 9.4)), pos + Vector3(10, 6, 4)), Color(), true, mats.roof)
+			if night or dusk:
+				light_points.append(pos + Vector3(0, h + 2.2, 0))
+		"yachts":
+			var made := 0
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			for k in 200:
+				if made >= 12:
+					break
+				var i: int = track.idx(a + rng.randi() % maxi(cnt, 1))
+				var side: float = float(m.side)
+				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				var p: Vector3 = track.pts[i] + track.right[i] * side * (w + rng.randf_range(34, 70))
+				if not is_water(p):
+					continue
+				_yacht(Vector3(p.x, -0.7, p.z), track.fwd[i], rng.randf_range(16, 34))
+				made += 1
+		"bridge":
+			# stone piers under the road where it crosses the cove
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var stone := StandardMaterial3D.new()
+			stone.albedo_color = Color(0.7, 0.66, 0.58)
+			stone.roughness = 1.0
+			var k := 0
+			while k <= cnt:
+				var i: int = track.idx(a + k)
+				var p: Vector3 = track.pts[i]
+				var low := minf(ground_h(p), -1.0)
+				var hgt := p.y - low
+				if hgt > 2.0:
+					var pier := _box(p + Vector3(0, low + hgt * 0.5 - p.y - 0.4, 0), Vector3((track.half[i] + 1.5) * 2.0, hgt, 3.0), track.fwd[i], stone)
+					pier.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				k += 12
+		"olives":
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			for k in 90:
+				var i: int = track.idx(a + rng.randi() % maxi(cnt, 1))
+				var side := 1.0 if rng.randf() < 0.5 else -1.0
+				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				var p: Vector3 = track.pts[i] + track.right[i] * side * (w + rng.randf_range(10, 80))
+				if not _clear(p, 2.0) or is_water(p):
+					continue
+				p.y = ground_h(p)
+				place("CommonTree_5", p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.6, 2.1))
 
 
 var _balls := {}

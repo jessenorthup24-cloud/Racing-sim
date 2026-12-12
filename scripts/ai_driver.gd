@@ -143,6 +143,11 @@ func build_profile() -> void:
 		if den > 1e-5:
 			lim = minf(lim, sqrt(mu * G / den))
 		profile[i] = lim
+	if track.p2p:
+		# the hidden leg of a route is never driven: nothing on it to brake for (update 83)
+		for i in n:
+			if not track.live(i):
+				profile[i] = v_gear
 	var ds: float = track.step
 	for pass_i in 2:
 		var cur := profile[n - 1]
@@ -471,6 +476,35 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 ## Nitrous (build 82): opened on a straight long enough to use the whole bottle, at full throttle
 ## and pointing down the road. Not at a fixed spot: a driver chasing someone or being chased goes
 ## for it sooner, and one that is sliding or sat at the grip limit waits.
+## After the finish of a point to point route (update 83): ease off, move over to one side of
+## the run-off and come to a stop short of the closed road. slot: which side and how far along.
+func park(dt: float, slot: int) -> void:
+	var pos: Vector3 = car.global_position
+	idx = track.track_index(pos, idx, 20)
+	var v: float = car.speed
+	var side := -1.0 if slot % 2 == 0 else 1.0
+	var stop_i: int = track.b1 - 1 - int((22.0 + floorf(slot / 2.0) * 11.0) / track.step)
+	var togo: float = float(track.idx(stop_i - idx)) * track.step
+	if togo > track.length * 0.5:
+		togo = 0.0
+	var vt := clampf(sqrt(2.0 * 3.0 * togo), 0.0, 22.0)
+	var ti: int = track.idx(idx + int(maxf(10.0, v * 0.8) / track.step))
+	var tgt: Vector3 = track.pts[ti] + track.right[ti] * side * maxf(float(track.half[ti]) - 2.4, 0.0)
+	var local: Vector3 = car.global_transform.affine_inverse() * tgt
+	var alpha := atan2(local.x, -local.z)
+	var lock := deg_to_rad(car.spec.steer_lock)
+	car.in_steer = clampf(atan(2.0 * car.wheelbase * sin(alpha) / maxf(10.0, v * 0.8)) / lock, -1.0, 1.0)
+	if v > vt + 1.0:
+		car.in_throttle = 0.0
+		car.in_brake = clampf((v - vt) / 8.0, 0.2, 1.0)
+	elif v < vt - 2.0 and togo > 4.0:
+		car.in_throttle = 0.35
+		car.in_brake = 0.0
+	else:
+		car.in_throttle = 0.0
+		car.in_brake = 0.15 if togo > 4.0 else 1.0
+
+
 func _nitrous(dt: float, v: float) -> void:
 	if race_t < 3.0 or sat_t > 0.05 or car.slip_max > 1.0 or absf(car.in_steer) > 0.35:
 		return

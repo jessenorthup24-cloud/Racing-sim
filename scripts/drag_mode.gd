@@ -116,14 +116,14 @@ func cam_side() -> Vector3:
 
 
 ## Before the green: the player revs with the throttle, the rival holds its revs.
-func pre_step(delta: float, gas: bool) -> void:
+func pre_step(delta: float, gas: float) -> void:
 	for c in [car, rival]:
 		if not c.prestart:
 			c.prestart = true
 	if race.autopilot:
 		car.in_throttle = _rev_to(car, 0.5 * (car.launch_zone().x + car.launch_zone().y))
 	else:
-		car.in_throttle = 1.0 if gas else 0.0
+		car.in_throttle = gas   # a controller's trigger revs by how far it's pressed
 	rival.in_throttle = _rev_to(rival, _rival_rev)
 	_tach_redraw()
 

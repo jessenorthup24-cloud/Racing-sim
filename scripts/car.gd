@@ -64,6 +64,11 @@ const NOS_TIME := 3.5
 const NOS_BOOST := 0.15   # more engine torque (traction control may take some of it in low gears)
 const NOS_PUSH := 0.04    # and a push of this share of g, so a car short of grip still feels it
 var nos_left := 0        # bottles ready
+# update 83 (Jesse: "You get 2 uses per race. Meaning it's self regenerating over time", drag once):
+# after a burn the bottle fills back up over NOS_REGEN seconds while uses are left
+const NOS_REGEN := 45.0
+var nos_spare := 0       # refills still to come this race
+var nos_charge := 0.0    # 0..1 while the bottle refills
 var nos_t := 0.0         # seconds of burn left
 var nos_hex := "3d7bff"  # flame colour
 var nos_fx: Node3D = null
@@ -349,6 +354,7 @@ func fire_nos() -> bool:
 		return false
 	nos_left -= 1
 	nos_t = NOS_TIME
+	nos_charge = 0.0
 	nos_fired.emit(self)
 	return true
 

@@ -674,7 +674,7 @@ func export_video() -> void:
 		where = ve.finish()
 	else:
 		ve.cancel()
-	print("VIDEO frames %d saved %s error %s" % [ve.frames, where, ve.error])
+	print("VIDEO frames %d saved %s error %s empty %d" % [ve.frames, where, ve.error, ve.blank])
 	_exporting = false
 	playing = false
 	_ex_layer.queue_free()
@@ -685,7 +685,8 @@ func export_video() -> void:
 		if _ex_cancel:
 			_flash_hint("Video stopped.")
 		elif where != "":
-			_flash_hint("Video saved to your gallery, in Movies, Apex GT (%d seconds)." % int(ve.frames / VideoExport.RATE))
+			var fixed := (" %d frames had to be redrawn." % ve.blank) if ve.blank > 0 else ""
+			_flash_hint("Video saved to your gallery, in Movies, Apex GT (%d seconds).%s" % [int(ve.frames / VideoExport.RATE), fixed])
 		else:
 			_flash_hint("The video didn't save (%s)." % ve.error.left(80))
 	ve.queue_free()

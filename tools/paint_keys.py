@@ -96,6 +96,31 @@ for c in cars:
     rgb=t[1]/area; hv=t[2]/area; hue=(np.arctan2(hv[1],hv[0])/(2*np.pi))%1.0
     out[c['id']]={'mat':key[0],'key':[round(float(x),4) for x in rgb],'hue':round(float(hue),4),'sat':key[1]=='h',
                   'v':round(float(t[3]/area),4),'share':round(float(area/allarea),3)}
+    # a white, grey or tinted body is usually painted in several shades (the pack bakes the
+    # panel shading into the atlas): take in the neighbouring lightness bands of the same tint
+    # that carry a fair part of the body too (Jesse, Dec 12: only the hood and roof took the
+    # colour on a white hatchback). Dark keys stay single-band: below them is trim and tyres.
+    if key[1]=='g' and t[3]/area>=0.2:
+        nm,_,b0=key
+        def tint(gg):
+            m=gg[1]/gg[0]; mx=m.max(); mn=m.min(); s_=(mx-mn)/max(mx,1e-6)
+            hh=colorsys.rgb_to_hsv(*m)[0]
+            return np.array([s_*np.cos(hh*2*np.pi), s_*np.sin(hh*2*np.pi)])
+        tc=tint(groups[key]); lo=hi=b0
+        for step in (1,-1):
+            b=b0; gap=0
+            while 1<=b+step<=8:
+                b+=step
+                gg=groups.get((nm,'g',b))
+                if gg is None or gg[0]<0.15*area or np.linalg.norm(tint(gg)-tc)>0.09 or gg[3]/gg[0]<0.2:
+                    if gg is None and gap==0 and groups.get((nm,'g',b+step)) is not None and groups[(nm,'g',b+step)][0]>=0.5*area:
+                        gap=1; continue
+                    break
+                if step>0: hi=b
+                else: lo=b
+        tot=sum(groups[(nm,'g',b)][0] for b in range(lo,hi+1) if (nm,'g',b) in groups)
+        out[c['id']].update({'v0':round(max(0.0,(lo-0.5)/8),4),'v1':round(min(1.0,(hi+0.5)/8),4),
+            'cx':round(float(tc[0]),4),'cy':round(float(tc[1]),4),'share':round(float(tot/allarea),3)})
 json.dump(out,open(f'{ROOT}/data/paint_keys.json','w'),separators=(',',':'))
 sh=[v['share'] for v in out.values()]
 print(len(out),'cars; share min/median',min(sh),sorted(sh)[len(sh)//2],'; coloured',sum(v['sat'] for v in out.values()))

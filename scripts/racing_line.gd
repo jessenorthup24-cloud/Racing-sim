@@ -73,8 +73,8 @@ func build(t, car, mode: String, night: bool) -> void:
 	mat.set_shader_parameter("aero", sp.tire_mu * AI.Perf.ARCADE_GRIP * 0.5 * 1.225 * sp.cl_a / sp.mass * 0.9)
 	mat.set_shader_parameter("only_braking", 1.0 if mode == "braking" else 0.0)
 	mat.set_shader_parameter("night", 1.0 if night else 0.0)
-	var n: int = t.n
-	var c0 := 0
+	var n: int = t.b1
+	var c0: int = t.b0
 	while c0 < n:
 		var c1 := mini(c0 + CHUNK, n)
 		var verts := PackedVector3Array()

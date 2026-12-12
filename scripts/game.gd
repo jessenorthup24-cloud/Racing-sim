@@ -21,6 +21,10 @@ signal money_changed(value: int)
 signal garage_changed
 
 const TRACK_IDS := ["riviera", "lakeside", "oldcity", "corniche", "marina", "neon"]
+## Point to point routes (update 83 on): one run from a start line to a finish, with checkpoints.
+const ROUTE_IDS := ["cape"]
+## Which class races each route in the career, as an extra event that a tier doesn't need.
+const ROUTE_CAREER := {"B": "cape"}
 const CLASS_PAY := {"D": 4000, "C": 9000, "B": 20000, "A": 45000, "S": 100000, "R": 230000}
 const STYLE_PER := 30000.0   # style points that pay one event prize (update 79)
 const SPLIT := [1.0, 0.72, 0.52, 0.4, 0.3, 0.22, 0.16, 0.12, 0.09, 0.07, 0.05, 0.04]
@@ -45,6 +49,7 @@ const CAREER_CONDS := {
 	"comeback": [["", "dry"], ["day", "wet"], ["dusk", "dry"], ["night", "wet"], ["day", "fog"], ["night", "wet"]],
 	"clean": [["", "wet"], ["day", "wet"], ["dusk", "wet"], ["night", "wet"], ["dusk", "wet"], ["night", "wet"]],
 	"endurance": [["", "dry"], ["dusk", "dry"], ["day", "wet"], ["night", "dry"], ["dusk", "fog"], ["night", "wet"]],
+	"p2p": [["", "dry"], ["", "dry"], ["", "dry"], ["", "dry"], ["", "dry"], ["", "dry"]],
 	"champ": [
 		[["", "dry"], ["", "dry"], ["", "wet"], ["dusk", "dry"]],
 		[["day", "dry"], ["dusk", "dry"], ["night", "wet"], ["day", "dry"]],
@@ -153,6 +158,8 @@ func live_id(id: String) -> String:
 
 func _ready() -> void:
 	_add_limiter()
+	Input.joy_connection_changed.connect(func(_d, _c): _refresh_pads.call_deferred())
+	_refresh_pads.call_deferred()
 	cars = JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json"))
 	for c in cars:
 		by_id[c.id] = c
@@ -169,6 +176,12 @@ func _ready() -> void:
 			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s%s.json" % [t, suffix]))
 			tracks[t + suffix] = {"id": t + suffix, "name": d.name, "city": d.city, "inspired": d.inspired, "theme": d.theme,
 				"length": d.length, "laps": d.laps, "reverse": d.get("reverse", false), "night": d.theme in ["marina", "neon"]}
+	for t in ROUTE_IDS:
+		for suffix in ["", "_r"]:
+			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s%s.json" % [t, suffix]))
+			tracks[t + suffix] = {"id": t + suffix, "name": d.name, "city": d.city, "inspired": d.inspired, "theme": d.theme,
+				"length": float(d.p2p.route), "laps": 1, "reverse": d.get("reverse", false), "night": false, "p2p": true,
+				"cps": (d.p2p.cps as Array).size()}
 	# the drag strip (build 33): not one of the circuits, so it stays out of every lap list
 	var dw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/dragway.json"))
 	tracks["dragway"] = {"id": "dragway", "name": dw.name, "city": dw.city, "inspired": dw.inspired, "theme": dw.theme,
@@ -673,24 +686,39 @@ func restore_backup(d: Dictionary) -> void:
 	money_changed.emit(int(save.money))
 
 
-## Controller or touch: the last device used decides whether focus rings and touch controls show.
+## Controller mode (Jesse, Dec 12): while a game controller is connected the on-screen controls
+## stay hidden and the focus rings show; they come back when it disconnects. Phones list some
+## built-in parts as controllers (fingerprint readers, pens, key panels), so those don't count.
 signal pad_mode_changed(on: bool)
 var pad_mode := false
+const NOT_PADS := ["uinput", "fpc", "fingerprint", "gpio", "pen", "stylus", "virtual", "touch", "keypad", "sec_", "qwerty", "headset", "sensor"]
+
+
+func real_pads() -> Array:
+	var out := []
+	for j in Input.get_connected_joypads():
+		var nm := Input.get_joy_name(j).to_lower()
+		var skip := false
+		for w in NOT_PADS:
+			if nm.contains(w):
+				skip = true
+				break
+		if not skip:
+			out.append(j)
+	return out
+
+
+func _refresh_pads() -> void:
+	var on := not real_pads().is_empty()
+	if on != pad_mode:
+		_set_pad_mode(on)
 
 
 func _input(event: InputEvent) -> void:
-	var pad := false
-	var touch := false
-	if event is InputEventJoypadButton and event.pressed:
-		pad = true
-	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.5:
-		pad = true
-	elif event is InputEventScreenTouch or (event is InputEventMouseButton and event.pressed):
-		touch = true
-	if pad and not pad_mode:
-		_set_pad_mode(true)
-	elif touch and pad_mode:
-		_set_pad_mode(false)
+	# a controller that sends input is connected, even if its connection was missed
+	if not pad_mode and ((event is InputEventJoypadButton and event.pressed) or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5)):
+		if real_pads().has(event.device):
+			_set_pad_mode(true)
 
 
 func _set_pad_mode(on: bool) -> void:
@@ -1655,6 +1683,11 @@ func _build_events() -> void:
 		_events.append({"id": id + "_comeback", "cls": id, "type": "overtake", "name": "%s Comeback" % tn, "tracks": [t[4]], "laps": laps, "field": 10, "reward": int(pay * 1.2), "goal": 3})
 		_events.append({"id": id + "_clean", "cls": id, "type": "clean", "name": "%s Clean Race" % tn, "tracks": [t[3] + "_r"], "laps": laps, "field": 8, "reward": int(pay * 1.1), "goal": 5})
 		_events.append({"id": id + "_endurance", "cls": id, "type": "race", "name": "%s Endurance" % tn, "tracks": [t[1] + "_r"], "laps": 5 if id in ["D", "C"] else 6, "field": 10, "reward": int(pay * 2.4), "tyres": true})
+		if ROUTE_CAREER.has(id):
+			# a point to point run (update 83): extra, so the tier is complete without it
+			var rid: String = ROUTE_CAREER[id]
+			_events.append({"id": id + "_p2p", "cls": id, "type": "race", "name": "%s %s" % [tn, tracks[rid].name], "tracks": [rid], "laps": 1, "field": 10,
+				"reward": int(pay * 1.4), "extra": true})
 		# each event's (or round's) time of day and weather
 		for e in _events:
 			if e.cls != id:
@@ -1672,6 +1705,8 @@ func _build_events() -> void:
 func event_desc(e: Dictionary) -> String:
 	match e.type:
 		"race":
+			if tracks.get(str(e.tracks[0]), {}).get("p2p", false):
+				return "Point to point, %.1f km against %d drivers, start to finish through %d checkpoints." % [tracks[e.tracks[0]].length / 1000.0, e.field, tracks[e.tracks[0]].cps]
 			if e.get("tyres", false):
 				return "%d laps against %d drivers. Tyres wear out: choose when to pit for new ones." % [e.laps, e.field]
 			return "%d laps against %d drivers. Win for the full purse." % [e.laps, e.field]
@@ -1797,6 +1832,15 @@ func with_rival(field: Array, c: String) -> Array:
 	return field
 
 
+func is_route(layout: String) -> bool:
+	return bool(tracks.get(layout, {}).get("p2p", false))
+
+
+## How many circuit laps a route is worth, for its pay (a lap of a circuit is about 3.4 km).
+func route_laps(layout: String) -> int:
+	return clampi(roundi(float(tracks[layout].length) / 2600.0), 1, 5)
+
+
 ## A quick race on a track variant ("riviera_r@night-wet"; a plain layout id is its own time, dry).
 func start_quick(vid: String, laps: int, n_opp: int, diff_i: int) -> void:
 	return_page = "quick"
@@ -1806,8 +1850,12 @@ func start_quick(vid: String, laps: int, n_opp: int, diff_i: int) -> void:
 	var diff: Dictionary = DIFFS[diff_i]
 	var field := opponents(car, n_opp, diff.skill, Time.get_ticks_msec())
 	var v := Variants.parse(vid)
+	var pay_laps := laps
+	if is_route(v.layout):
+		laps = 1   # a route is one run; it pays like a race of the same distance
+		pay_laps = route_laps(v.layout)
 	pending = {"mode": "quick" if n_opp > 0 else "practice", "event": "", "track": v.layout, "laps": laps, "car": car, "field": field,
-		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.7 * (0.55 + 0.15 * laps)), "cls": cls(car).id, "goal": 0, "round": 0,
+		"grid": "mid", "reward": int(CLASS_PAY[cls(car).id] * 0.7 * (0.55 + 0.15 * pay_laps)), "cls": cls(car).id, "goal": 0, "round": 0,
 		"diff": diff_i, "weather": v.weather, "time": v.time}
 	_set_variant()
 	_go_race()
@@ -1971,7 +2019,7 @@ func _champ_place(table: Array) -> int:
 func career_tier_done(c: String) -> bool:
 	var any := false
 	for e in _events:
-		if e.cls != c:
+		if e.cls != c or e.get("extra", false):
 			continue
 		any = true
 		if not bool(save.career.get(e.id, {}).get("done", false)):

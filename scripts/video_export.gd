@@ -99,6 +99,7 @@ func setup(src: Texture2D, screen: Vector2) -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = Shader.new()
 	_mat.shader.code = CONV
+	_src = src
 	_mat.set_shader_parameter("src", src)
 	# the middle 16:9 of the screen
 	var aspect := screen.x / maxf(screen.y, 1.0)
@@ -186,9 +187,75 @@ func open() -> bool:
 	return true
 
 
-## The YUV bytes of the frame the converter drew last.
+## The YUV bytes of the frame the converter drew last. A frame that came back empty (the
+## converter skipped a draw: all zeros, which a video player shows as flat green, Jesse's
+## Dec 12 export) is replaced by the last good one, and the converter is woken up again.
+var blank := 0                 # frames that came back empty
+var _last := PackedByteArray()
+var _src: Texture2D
+var _run := 0                  # empty frames in a row
+var _copy: ImageTexture        # set once the converter can't read the screen directly
+
+
 func grab() -> PackedByteArray:
-	return conv.get_texture().get_image().get_data()
+	if _copy == null and OS.get_environment("APEX_VIDEOCOPY") != "":   # test the fallback
+		_run = 3
+		_wake()
+	if _copy:
+		_feed_copy()
+	var img := conv.get_texture().get_image()
+	var d := img.get_data() if img else PackedByteArray()
+	if d.size() != W * H * 3 / 2 or _looks_blank(d):
+		blank += 1
+		_run += 1
+		_wake()
+		if not _last.is_empty():
+			return _last
+		if d.size() != W * H * 3 / 2:
+			d.resize(W * H * 3 / 2)
+		return d
+	_run = 0
+	_last = d
+	return d
+
+
+## Real video has Y (brightness) bytes of 16 and up everywhere; an empty frame is all zeros.
+static func _looks_blank(d: PackedByteArray) -> bool:
+	var zeros := 0
+	for k in 64:
+		var i := (k * 104729 + 331) % (W * H)
+		if d[i] == 0:
+			zeros += 1
+	return zeros >= 60
+
+
+## Hand the converter the screen again and have it draw. After three empty frames in a row
+## it gets a copy of the screen picture each frame instead of reading the screen itself.
+func _wake() -> void:
+	var vp := get_viewport()
+	if _run >= 3 and _copy == null and vp:
+		var shot := vp.get_texture().get_image()
+		if shot and not shot.is_empty():
+			_copy = ImageTexture.create_from_image(shot)
+			_src = _copy
+			print("VIDEO converter now copies the screen")
+	elif vp and _copy == null:
+		_src = vp.get_texture()
+	if _mat and _src:
+		_mat.set_shader_parameter("src", _src)
+	conv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	for r in conv.get_children():
+		(r as CanvasItem).queue_redraw()
+
+
+func _feed_copy() -> void:
+	var shot := get_viewport().get_texture().get_image()
+	if shot == null or shot.is_empty():
+		return
+	if Vector2i(shot.get_size()) == Vector2i(_copy.get_size()):
+		_copy.update(shot)
+	else:
+		_copy.set_image(shot)
 
 
 ## Hand one frame to the encoder. Returns false on a failure (error says what).
@@ -213,6 +280,11 @@ func push(yuv: PackedByteArray) -> bool:
 	buf.clear()
 	buf.put(yuv)
 	if _fail("put"):
+		return false
+	# the whole frame has to have gone in; a short copy plays back as a flat green picture
+	var got := int(buf.position())
+	if got != yuv.size():
+		error = "frame copy %d of %d bytes" % [got, yuv.size()]
 		return false
 	_codec.queueInputBuffer(idx, 0, yuv.size(), frames * 1000000 / RATE, 0)
 	if _fail("queue"):
@@ -313,7 +385,10 @@ func _drain(to_end: bool) -> void:
 			continue
 		# the encoder's set-up data (SPS and PPS, NAL type 7 after the start code) is already in
 		# the format the muxer got, and must not be written as a frame
-		var nal := int(ob.get(int(ob.position()) + 4)) & 0x1F
+		var p0 := int(ob.position())
+		var nal := int(ob.get(p0 + 4)) & 0x1F
+		if int(ob.position()) != p0:   # the peek must not move where the frame starts
+			ob.position(p0)
 		if not (size < 256 and nal == 7) and _muxing:
 			_muxer.writeSampleData(_track, ob, _info)
 			_fail("write")

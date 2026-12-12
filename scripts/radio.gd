@@ -19,15 +19,17 @@ const LINES := {
 	"varga_behind": ["Varga's right behind you. Don't give an inch."],
 	"varga_ahead": ["Varga's just ahead. Put the pressure on."],
 	"rival_lock": ["They've locked up! Go, go!", "Big lockup ahead. That's your chance."],
-	"hit_light": ["You alright? Car looks fine from here."],
-	"hit_heavy": ["Ouch. That one'll cost us. Keep it off the walls."],
+	"hit_light": ["Bit of a tap there. Shake it off, you're fine.", "Easy! That's my paintwork you're leaning on.", "Felt that one from the garage. Still in one piece, crack on."],
+	"hit_heavy": ["Ouch! That one's coming out of the repair budget.", "That was a big one. Keep it off the walls, yeah?", "Careful! I'll be up all night fixing that."],
 	"half": ["Halfway. Keep it consistent."],
+	"checkpoint": ["Checkpoint. Keep it flowing.", "Through the checkpoint. Good rhythm."],
+	"last_stretch": ["Last checkpoint. Bring it home.", "Final stretch. Everything you've got."],
 	"final_lap": ["Last lap. Bring it home.", "Final lap. Everything you've got."],
 	"best_lap": ["That's your best lap. More of that.", "Quickest lap yet. Lovely."],
 	"tyres": ["Tyres are going off. Be gentle in the slow corners."],
-	"win": ["Yes! That's the win! Brilliant driving!"],
-	"podium": ["Podium! Well driven."],
-	"finish": ["That's the flag. We'll find more next time.", "Chequered flag. Good effort out there."],
+	"win": ["Get in! That's the win! Absolutely brilliant!", "Yes! First place! They never saw you coming!", "Winner! I told them you had it in you!", "That's how it's done! Take a bow, superstar!", "Champagne's on me tonight! What a drive!"],
+	"podium": ["Podium! Get up there and soak it in!", "Top three! Next time, we take the top step.", "On the podium! Lovely stuff, we're getting close."],
+	"finish": ["That's the flag. Head up, we'll find more speed next time.", "Chequered flag. Back to the garage, I've got ideas.", "Done and dusted. We'll come back stronger."],
 }
 ## more important calls can come sooner after the last one
 const URGENT := ["rival_lock", "hit_heavy", "final_lap", "win", "podium", "finish", "start"]
@@ -104,6 +106,8 @@ func event(kind: String, data = null) -> void:
 			elif not _half_said and laps >= 4 and (done + 1) * 2 >= laps:
 				_half_said = true
 				_say("half")
+		"checkpoint":
+			_say("last_stretch" if int(data.k) + 1 >= int(data.of) else "checkpoint")
 		"hit":
 			var s: float = data
 			if s > 0.35:

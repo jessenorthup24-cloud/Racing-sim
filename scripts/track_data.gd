@@ -22,6 +22,17 @@ var curbs: Array = []
 var tunnels: Array = []
 var water = null
 var bounds := Rect2()
+## Point to point routes (update 83): the data is still a closed loop, but only the road from
+## b0 (negative, the run-up behind the start line) to b1 (the end of the run-off) is built. The
+## rest is a hidden leg that is never drawn or reached.
+var p2p := false
+var b0 := 0
+var b1 := 0
+var finish_i := 0
+var finish_s := 0.0
+var cps: Array = []      # checkpoint samples
+var marks: Array = []    # route landmarks for the builder
+var _live := PackedByteArray()
 # spatial hash of samples for nearest queries
 var _cell := 24.0
 var _grid := {}
@@ -54,6 +65,23 @@ func _load(track_id: String) -> void:
 	curbs = d.curbs
 	tunnels = d.tunnels
 	water = d.water
+	b0 = 0
+	b1 = n
+	if d.has("p2p"):
+		var pp: Dictionary = d.p2p
+		p2p = true
+		b0 = -int(pp.pre)
+		b1 = int(pp.end) + 1
+		finish_i = int(pp.finish)
+		finish_s = finish_i * step
+		cps = []
+		for c in pp.cps:
+			cps.append(int(c))
+		marks = d.get("marks", [])
+	_live.resize(n)
+	_live.fill(0 if p2p else 1)
+	for k in range(b0, b1):
+		_live[(k % n + n) % n] = 1
 	var b: Array = d.bounds
 	bounds = Rect2(b[0], b[1], b[2] - b[0], b[3] - b[1])
 	fwd.resize(n)
@@ -95,6 +123,8 @@ func _load(track_id: String) -> void:
 func _build_grid() -> void:
 	_grid.clear()
 	for i in n:
+		if _live[i] == 0:
+			continue
 		var k := _key(pts[i])
 		if not _grid.has(k):
 			_grid[k] = PackedInt32Array()
@@ -133,6 +163,8 @@ func nearest_scan(p: Vector3) -> int:
 	var best := 0
 	var bd := INF
 	for i in n:
+		if _live[i] == 0:
+			continue
 		var d := pts[i].distance_squared_to(p)
 		if d < bd:
 			bd = d
@@ -157,6 +189,20 @@ func track_index(p: Vector3, hint: int, window: int = 25) -> int:
 func progress(p: Vector3, i: int) -> float:
 	var along := (p - pts[i]).dot(fwd[i])
 	return fposmod(i * step + along, length)
+
+
+## True for samples of road that exist (always, on a circuit).
+func live(i: int) -> bool:
+	return _live[idx(i)] == 1
+
+
+## Signed distance along a route from the start line (negative on the run-up), or the lap
+## distance on a circuit.
+func route_s(i: int) -> float:
+	i = idx(i)
+	if p2p and i >= n + b0:
+		return (i - n) * step
+	return i * step
 
 
 func lateral(p: Vector3, i: int) -> float:

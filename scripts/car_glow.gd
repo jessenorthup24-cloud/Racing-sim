@@ -1,7 +1,7 @@
 extends RefCounted
 ## Neon underglow and the nitrous flame colours (build 82, Jesse's asks). Both are free looks set
-## on the Paint page. The underglow is one flat quad under the car with an additive soft-edged
-## glow, so it costs one draw and no light; the flames live in nos_fx.gd.
+## on the Paint page. The underglow is a decal that throws a soft pool of coloured light on the
+## road under the car, with no real light; the flames live in nos_fx.gd.
 
 const GLOW := [["", "Off"], ["00e5ff", "Cyan"], ["2f6bff", "Electric blue"], ["8a3dff", "Purple"], ["ff2bd6", "Pink"],
 	["ff2338", "Red"], ["ff7a00", "Orange"], ["ffe600", "Yellow"], ["2bff6a", "Green"], ["ffffff", "White"]]
@@ -9,8 +9,9 @@ const FLAME := [["3d7bff", "Blue"], ["9b4dff", "Purple"], ["ff3dc8", "Pink"], ["
 	["3dff7a", "Green"], ["2de2ff", "Cyan"], ["f2f4ff", "White"]]
 const FLAME_DEFAULT := "3d7bff"
 const NODE := "Underglow"
+const CAR_LAYER := 4   # render layer 3: a glowing car's meshes, kept out of its own glow
 
-static var _shader: Shader = null
+static var _tex := {}   # colour hex -> its pool texture
 
 
 static func valid_glow(hx: String) -> bool:
@@ -34,51 +35,64 @@ static func colour_name(list: Array, hx: String) -> String:
 	return ""
 
 
-static func _glow_shader() -> Shader:
-	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
-uniform vec4 col : source_color = vec4(0.0, 0.9, 1.0, 1.0);
-uniform float power = 1.0;
-void fragment() {
-	// a soft rounded rectangle: full under the car, fading out past its edges
-	vec2 p = abs(UV - 0.5) * 2.0;
-	vec2 q = max(p - vec2(0.55, 0.74), 0.0) / vec2(0.45, 0.26);
-	float a = 1.0 - smoothstep(0.0, 1.0, length(q));
-	a *= a;
-	ALBEDO = col.rgb * a * power;
-}
-"""
-	return _shader
+## The pool of light on the road: bright under the middle of the car, fading softly out past
+## its edges. The colour is baked in: the mobile renderer doesn't tint a decal's light by its modulate.
+static func _pool_texture(hx: String) -> Texture2D:
+	if not _tex.has(hx):
+		var col := Color(hx)
+		var n := 64
+		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+		for y in n:
+			for x in n:
+				var u := absf((x + 0.5) / n * 2.0 - 1.0)
+				var v := absf((y + 0.5) / n * 2.0 - 1.0)
+				# a rounded rectangle core with a long soft falloff, no hard rim
+				var d := Vector2(maxf(u - 0.35, 0.0) / 0.65, maxf(v - 0.5, 0.0) / 0.5).length()
+				var a := clampf(1.0 - d, 0.0, 1.0)
+				a = a * a * (3.0 - 2.0 * a)
+				a *= a
+				img.set_pixel(x, y, Color(col.r * a, col.g * a, col.b * a, 1.0))
+		img.generate_mipmaps()
+		_tex[hx] = ImageTexture.create_from_image(img)
+	return _tex[hx]
 
 
 ## Put the underglow under a car model (or take it off with hx ""). `dims` is the car's spec.dims.
+## Fix (Jesse, Dec 12): it was a flat sheet fixed to the body, so it dipped through the road when
+## the car pitched and rolled and showed as a hard shape. Now it's a decal that projects the light
+## onto whatever is under the car (road, curbs, the showroom floor) as a soft pool. Still no real
+## light, so it costs next to nothing.
 static func apply(model: Node3D, dims: Dictionary, hx: String) -> void:
 	if model == null:
 		return
 	var old := model.get_node_or_null(NODE)
+	if old != null and not (old is Decal):
+		old.free()
+		old = null
 	if hx == "" or not valid_glow(hx):
 		if old:
 			old.queue_free()
 		return
-	var mi: MeshInstance3D = old
-	if mi == null:
-		mi = MeshInstance3D.new()
-		mi.name = NODE
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var pm := PlaneMesh.new()
+	var dc: Decal = old
+	if dc == null:
+		dc = Decal.new()
+		dc.name = NODE
 		var w: float = float(dims.get("width", 1.9))
 		var l: float = float(dims.get("length", 4.4))
-		pm.size = Vector2(w * 1.28, l * 1.06)
-		mi.mesh = pm
-		var m := ShaderMaterial.new()
-		m.shader = _glow_shader()
-		mi.material_override = m
-		# centred under the body (front and rear are measured from the axle line, front positive)
-		mi.position = Vector3(0.0, 0.05, -(float(dims.get("front", 2.2)) + float(dims.get("rear", -2.2))) * 0.5)
-		model.add_child(mi)
-	var mat: ShaderMaterial = mi.material_override
-	mat.set_shader_parameter("col", Color(hx))
-	mat.set_shader_parameter("power", 0.95 if hx != "ffffff" else 0.6)
+		# reaches from a little above the road to well below it, so it lands on the road over
+		# crests and dips and when the body leans; fades out before it climbs onto the bodywork
+		dc.size = Vector3(w * 2.1, 1.1, l * 1.45)
+		dc.position = Vector3(0.0, 0.05, -(float(dims.get("front", 2.2)) + float(dims.get("rear", -2.2))) * 0.5)
+		dc.upper_fade = 0.9
+		dc.lower_fade = 0.5
+		dc.cull_mask = 1 | 2   # the road (and the showroom floor), not the cars' own paint layer
+		dc.distance_fade_enabled = true
+		dc.distance_fade_begin = 70.0
+		dc.distance_fade_length = 25.0
+		model.add_child(dc)
+	# the car itself moves to its own render layer so the light lands on the road, not the paint
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var g := mi as MeshInstance3D
+		g.layers = (g.layers & ~1) | CAR_LAYER
+	dc.texture_emission = _pool_texture(hx)
+	dc.emission_energy = 0.75 if hx != "ffffff" else 0.45

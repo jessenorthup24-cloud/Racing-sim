@@ -1,4 +1,6 @@
-import re, subprocess, soundfile as sf, numpy as np
+import re, sys, subprocess, soundfile as sf, numpy as np
+# usage: python3 tools/render_dee.py [line ids...]  (no ids: every line)
+only = set(sys.argv[1:])
 from kokoro_onnx import Kokoro
 src = open('/home/claude/racing-sim/scripts/radio.gd').read()
 block = src[src.index('const LINES := {'):src.index('}\n', src.index('const LINES := {'))]
@@ -7,6 +9,8 @@ out = '/home/claude/racing-sim/assets/voice/dee/'
 n = 0
 for m in re.finditer(r'"(\w+)": \[(.*?)\],?\n', block):
     lid = m.group(1)
+    if only and lid not in only:
+        continue
     lines = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(2))
     for i, text in enumerate(lines):
         s, sr = k.create(text, voice="bf_emma", speed=1.08, lang="en-gb")

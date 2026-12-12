@@ -447,7 +447,7 @@ func _fixtures() -> void:
 		sp.spot_angle_attenuation = 1.4
 		sp.light_energy = 3.2
 		sp.light_specular = 0.8
-		sp.light_cull_mask = 1
+		sp.light_cull_mask = 1 | 4   # the stage and the car (a car with underglow sits on layer 3)
 		sp.light_color = Color(1.0, 0.95, 0.88) if i % 2 == 0 else Color(0.9, 0.95, 1.0)
 		head.add_child(sp)
 
@@ -2335,8 +2335,13 @@ func _page_quick() -> void:
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
 	v.add_child(grid)
-	for tid in GameS.TRACK_IDS:
+	var route_grid := GridContainer.new()
+	route_grid.columns = 2
+	route_grid.add_theme_constant_override("h_separation", 10)
+	route_grid.add_theme_constant_override("v_separation", 10)
+	for tid in GameS.TRACK_IDS + GameS.ROUTE_IDS:
 		var t: Dictionary = game.tracks[tid]
+		var is_route: bool = tid in GameS.ROUTE_IDS
 		var sel: bool = tid == q_track
 		var b := Button.new()
 		b.custom_minimum_size = Vector2(285, 76)
@@ -2346,7 +2351,7 @@ func _page_quick() -> void:
 		bv.position = Vector2(16, 10)
 		bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bv.add_child(UI.label(t.name, 20, UI.TEXT, UI.display(700)))
-		var sub := UI.label("%s, %.1f km  ·  %d of 18 open" % [t.city, t.length / 1000.0, game.variants_open(tid)], 13, UI.MUTED)
+		var sub := UI.label("%s, %.1f km%s  ·  %d of 18 open" % [t.city, t.length / 1000.0, " start to finish" if is_route else "", game.variants_open(tid)], 13, UI.MUTED)
 		bv.add_child(sub)
 		b.add_child(bv)
 		var id: String = tid
@@ -2356,18 +2361,27 @@ func _page_quick() -> void:
 				q_track = id
 				q_var = id
 			_go("quick"))
-		grid.add_child(b)
+		(route_grid if is_route else grid).add_child(b)
+	# point to point routes (update 83): one run from a start line to a finish, with checkpoints
+	v.add_child(UI.caps("Point to point", 14))
+	v.add_child(route_grid)
 	var t: Dictionary = game.tracks[q_track]
-	var insp := UI.label("Layout based on the " + t.inspired + ".", 13, UI.MUTED)
+	var on_route: bool = game.is_route(q_track)
+	var insp := UI.label(("An original route: " + t.inspired + ", %d checkpoints." % int(t.get("cps", 0))) if on_route else ("Layout based on the " + t.inspired + "."), 13, UI.MUTED)
 	v.add_child(insp)
 	_variant_picker(v)
 	var lap_hint := UI.label("", 13, UI.MUTED)
 	var set_hint := func():
-		var pay := int(GameS.CLASS_PAY[game.cls(game.current()).id] * 0.7 * (0.55 + 0.15 * q_laps) * GameS.DIFFS[q_diff].pay)
-		lap_hint.text = "Win pays $%s%s" % [GameS.fmt_money(pay), ". Five laps: tyres wear, so plan a pit stop." if q_laps >= 5 and q_opp > 0 else "."]
-	v.add_child(_choice_row("Laps", ["1", "2", "3", "4", "5"], q_laps - 1, func(i):
-		q_laps = i + 1
-		set_hint.call()))
+		var pl: int = game.route_laps(q_track) if on_route else q_laps
+		var pay := int(GameS.CLASS_PAY[game.cls(game.current()).id] * 0.7 * (0.55 + 0.15 * pl) * GameS.DIFFS[q_diff].pay)
+		if q_opp == 0 and on_route:
+			lap_hint.text = "A hot run: alone, start to finish, for a time."
+		else:
+			lap_hint.text = "Win pays $%s%s" % [GameS.fmt_money(pay), ". Five laps: tyres wear, so plan a pit stop." if q_laps >= 5 and q_opp > 0 and not on_route else "."]
+	if not on_route:
+		v.add_child(_choice_row("Laps", ["1", "2", "3", "4", "5"], q_laps - 1, func(i):
+			q_laps = i + 1
+			set_hint.call()))
 	v.add_child(_choice_row("Opponents", ["0", "3", "5", "7", "9", "11"], [0, 3, 5, 7, 9, 11].find(q_opp), func(i):
 		q_opp = [0, 3, 5, 7, 9, 11][i]
 		set_hint.call()))
@@ -2415,7 +2429,7 @@ func _variant_picker(v: VBoxContainer) -> void:
 			times.append(tm)
 	for tm in times:
 		var own: bool = tm == Variants.NATIVE.get(q_track, "day")
-		v.add_child(UI.label(Variants.TIME_NAMES[tm] + ("  (the circuit's own)" if own else ""), 13, UI.MUTED, UI.body(600)))
+		v.add_child(UI.label(Variants.TIME_NAMES[tm] + (("  (the route's own)" if game.is_route(q_track) else "  (the circuit's own)") if own else ""), 13, UI.MUTED, UI.body(600)))
 		var g := GridContainer.new()
 		g.columns = 3
 		g.add_theme_constant_override("h_separation", 8)
@@ -2452,7 +2466,7 @@ func _variant_picker(v: VBoxContainer) -> void:
 				buttons[vid] = b
 				g.add_child(b)
 	refresh.call()
-	v.add_child(UI.label("Finish on the podium with opponents on track to open the next conditions on this circuit.", 12, UI.MUTED))
+	v.add_child(UI.label("Finish on the podium with opponents on track to open the next conditions on this " + ("route." if game.is_route(q_track) else "circuit."), 12, UI.MUTED))
 
 
 ## Where the podium that opens a variant has to come: "in the dry", "the normal way", "at Day".

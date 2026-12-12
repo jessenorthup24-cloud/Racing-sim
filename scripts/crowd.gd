@@ -166,15 +166,29 @@ static func populate(b) -> int:
 	var total := 0
 	for side in [-1.0, 1.0]:
 		var verge: PackedFloat32Array = b._room(side, 5.0)
-		var s := rng.randf_range(0.0, gap)
-		while s < track.length:
+		var s: float = rng.randf_range(0.0, gap) + track.b0 * track.step
+		while s < track.b1 * track.step:
 			var i: int = track.at_dist(s)
-			var here := s
+			var here: float = s
 			s += gap * rng.randf_range(0.6, 1.4)
 			if b._in_tunnel(i):
 				continue
 			var busy := _busy(here, ph)
-			if here < 160.0 or here > track.length - 120.0:
+			if track.p2p:
+				# a route (update 83): crowds at the start, the finish and the checkpoints, and
+				# thinner along the open road between them
+				busy *= 0.55
+				if (here > -160.0 and here < 160.0) or absf(here - track.finish_s) < 140.0:
+					busy = 1.0
+				elif here > track.finish_s + 140.0:
+					busy = 0.0
+				else:
+					for cp in track.cps:
+						if absf(here - int(cp) * track.step) < 60.0:
+							busy = maxf(busy, 0.8)
+				if hot[i]:
+					busy = maxf(busy, 0.7)
+			elif here < 160.0 or here > track.length - 120.0:
 				busy = 1.0
 			elif hot[i]:
 				busy = maxf(busy, 0.9)

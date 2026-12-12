@@ -1,0 +1,282 @@
+"""Builds data/tracks/<route>.json for the point to point routes (update 83 onwards).
+
+A route is laid out like a turtle drawing: straights and arcs of a given radius, start line at
+distance 0. Before the line there is a 300 m run-up (the grid stands on it); after the finish a
+300 m run-off. The game's lap code expects a closed loop, so a hidden leg joins the end of the
+run-off back to the start of the run-up. The hidden leg is never built, drawn on the map or
+reachable (barriers close the road at both ends), and the "p2p" block in the data says where
+the built road, the checkpoints and the finish are.
+
+Each route also has a reverse (<id>_r): the same road driven from the finish to the start.
+
+  python3 tools/gen_routes.py [route ...]
+"""
+import json, math, os, sys
+import numpy as np
+from scipy.spatial import cKDTree
+from scipy.ndimage import gaussian_filter, gaussian_filter1d
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import min_curv
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = ROOT + '/data/tracks'
+STEP = 2.0
+PRE = 300.0     # run-up before the start line
+RUN = 300.0     # run-off after the finish line
+
+# ------------------------------------------------------------------ the routes
+# segs: ('S', metres) straight, ('L'|'R', radius, degrees) arc. Distances in the notes below are
+# from the start line. elev: (metres from start line, height). water: (from, to, side) with side
+# +1 = sea on the right. tunnels: (from, to). marks: landmarks for the builder.
+ROUTES = {
+    'cape': dict(
+        name='Cape Light Run', city='Cape Coast', inspired='a harbour to lighthouse coast road', theme='cape', width=11.5,
+        segs=[
+            ('S', 620),                                                                          # Harbour Front, 0-620
+            ('L', 45, 72), ('S', 70), ('R', 38, 84), ('S', 80), ('R', 70, 28), ('R', 30, 58),   # Fisherman's Steps
+            ('S', 120), ('L', 120, 30), ('S', 100),                                              # ... to 1350
+            ('S', 90), ('L', 260, 34), ('S', 300),                                               # Cliff Gallery tunnel, to 1890
+            ('S', 140), ('R', 520, 8), ('S', 80),                                                # Cove Bridge, checkpoint 1, to 2190
+            ('R', 170, 48), ('S', 80), ('L', 150, 62), ('S', 70), ('R', 210, 44), ('S', 200),   # Corniche Sweepers
+            ('L', 300, 30), ('S', 180),                                                          # ... to 3340
+            ('L', 85, 66), ('S', 200),                                                           # Olive Grove, checkpoint 2, to 3640
+            ('R', 120, 34), ('S', 220), ('L', 17, 168), ('S', 200), ('R', 75, 56), ('S', 200),  # Lighthouse Rise
+            ('L', 220, 26), ('S', 120), ('R', 260, 22),                                          # ... to 4770
+        ],                                                                                       # Cape Finish: straight to 5150
+        finish=5150.0,
+        cps=[1990.0, 3440.0],
+        elev=[(-300, 2), (0, 2), (650, 3), (1350, 7), (1900, 12), (2200, 13), (2700, 19), (3300, 24), (3600, 27),
+              (3950, 35), (4250, 41), (4650, 47), (5000, 46), (5450, 46)],
+        water=[(-300, 640, -1), (1900, 3330, 1), (4700, 5450, 1)],
+        tunnels=[(1440, 1880)],
+        marks=[dict(type='lighthouse', s=5290, side=-1, off=34), dict(type='yachts', s0=-250, s1=600, side=-1),
+               dict(type='bridge', s0=2040, s1=2160), dict(type='olives', s0=3440, s1=3900)],
+    ),
+}
+
+
+# ------------------------------------------------------------------ geometry
+def turtle(segs, start=(0.0, 0.0), heading=0.0, ds=0.25):
+    """Polyline (east, north) for a list of segments, sampled every ds metres."""
+    x, y = start
+    h = heading
+    pts = [(x, y)]
+    for sg in segs:
+        if sg[0] == 'S':
+            n = max(1, int(sg[1] / ds))
+            for _ in range(n):
+                x += math.cos(h) * sg[1] / n
+                y += math.sin(h) * sg[1] / n
+                pts.append((x, y))
+        else:
+            r, deg = sg[1], sg[2]
+            turn = math.radians(deg) * (1 if sg[0] == 'L' else -1)
+            arc = r * abs(turn)
+            n = max(2, int(arc / ds))
+            for _ in range(n):
+                h += turn / n
+                x += math.cos(h) * arc / n
+                y += math.sin(h) * arc / n
+                pts.append((x, y))
+    return np.array(pts), h
+
+
+def arclen(P):
+    return np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+
+
+def resample_open(P, step):
+    s = arclen(P)
+    N = int(round(s[-1] / step))
+    ts = np.linspace(0, s[-1], N + 1)
+    return np.stack([np.interp(ts, s, P[:, 0]), np.interp(ts, s, P[:, 1])], 1)
+
+
+def mirror_segs(segs):
+    out = []
+    for sg in reversed(segs):
+        if sg[0] == 'S':
+            out.append(sg)
+        else:
+            out.append(('R' if sg[0] == 'L' else 'L', sg[1], sg[2]))
+    return out
+
+
+def build(rid, R, reverse=False):
+    segs = R['segs']
+    total = sum(sg[1] if sg[0] == 'S' else sg[1] * math.radians(sg[2]) for sg in segs)
+    finish = R['finish']
+    end = finish + RUN            # metres of road after the start line
+    elev = R['elev']
+    water = R['water']
+    tunnels = R['tunnels']
+    cps = list(R['cps'])
+    marks = [dict(m) for m in R['marks']]
+    if reverse:
+        # driven from the finish back to the start: the old run-off becomes the run-up
+        def rs(s):
+            return finish - s
+        elev = [(rs(s), h) for s, h in reversed(elev)]
+        water = [(rs(b), rs(a), -side) for a, b, side in water]
+        tunnels = [(rs(b), rs(a)) for a, b in tunnels]
+        cps = sorted(rs(c) for c in cps)
+        for m in marks:
+            if 's' in m:
+                m['s'] = rs(m['s'])
+            if 's0' in m:
+                m['s0'], m['s1'] = rs(m['s1']), rs(m['s0'])
+            if 'side' in m:
+                m['side'] = -m['side']
+    # the drawn road, always laid out forwards: run-up, the route, straight run-off to the end
+    tail = end - total
+    body = [('S', PRE)] + segs + ([('S', tail)] if tail > 1 else [])
+    P, _ = turtle(body)
+    P = P[arclen(P) <= PRE + end + 0.01]
+    if reverse:
+        P = P[::-1].copy()      # RUN == PRE, so the start line still sits PRE metres in
+    line_at = PRE
+    C = resample_open(P, STEP)
+    s0 = int(round(line_at / STEP))
+    # take the edges off the arcs so corners ease in and out (a spiral, roughly)
+    Cs = C.copy()
+    Cs[1:-1] = gaussian_filter1d(C, 4.0, axis=0, mode='nearest')[1:-1]
+    C = resample_open(Cs, STEP)
+    built = len(C)
+    # hidden leg back to the start of the run-up: a Hermite curve
+    a, b = C[-1], C[0]
+    ta = C[-1] - C[-2]; ta /= np.linalg.norm(ta)
+    tb = C[1] - C[0]; tb /= np.linalg.norm(tb)
+    dist = np.linalg.norm(b - a)
+    m = max(dist, 400.0) * 1.2
+    t = np.linspace(0, 1, 2000)[:, None]
+    H = (2 * t**3 - 3 * t**2 + 1) * a + (t**3 - 2 * t**2 + t) * m * ta + (-2 * t**3 + 3 * t**2) * b + (t**3 - t**2) * m * tb
+    Hs = resample_open(H, STEP)[1:-1]
+    hidden = len(Hs)
+    F = np.vstack([C, Hs])
+    N = len(F)
+    # index 0 = the start line
+    F = np.roll(F, -s0, 0)
+    pre = s0                       # built samples before the line (at the end of the array)
+    end_i = built - 1 - s0         # last built sample after the line
+    tang = np.roll(F, -1, 0) - np.roll(F, 1, 0); tang /= np.linalg.norm(tang, axis=1)[:, None]
+    ang = np.arctan2(tang[:, 1], tang[:, 0])
+    dang = np.angle(np.exp(1j * (np.roll(ang, -1) - np.roll(ang, 1))))
+    curv = -dang / (2 * STEP)
+    live = np.zeros(N, bool)
+    live[:end_i + 1] = True
+    live[N - pre:] = True
+    # s along the route for every sample (negative on the run-up); hidden samples get NaN
+    sr = np.full(N, np.nan)
+    sr[:end_i + 1] = np.arange(end_i + 1) * STEP
+    sr[N - pre:] = (np.arange(pre) - pre) * STEP
+    # height
+    ek = np.array(elev, float)
+    y = np.zeros(N)
+    y[live] = np.interp(sr[live], ek[:, 0], ek[:, 1])
+    # hidden leg: straight blend from the end height to the run-up height
+    hid = np.where(~live)[0]
+    if len(hid):
+        y[hid] = np.linspace(y[end_i], y[N - pre], len(hid))
+    yl = np.concatenate([y[N - pre:], y[:end_i + 1]])
+    yl = gaussian_filter1d(yl, 12.0, mode='nearest')
+    y[N - pre:] = yl[:pre]
+    y[:end_i + 1] = yl[pre:]
+    half = np.full(N, R['width'] / 2)
+    for i in range(N - int(140 / STEP), N):
+        half[i] += 1.2               # a little wider where the grid stands
+    for i in range(0, int(30 / STEP)):
+        half[i] += 1.2
+    half = gaussian_filter1d(half, 6.0, mode='wrap')
+    off = min_curv.solve(np.stack([F[:, 0], -F[:, 1]], 1), half)
+    # kerbs at tight bends, on built road only
+    curbs = []
+    thr = 1 / 110.0
+    mask = (np.abs(curv) > thr) & live
+    seen = np.zeros(N, bool)
+    for i in range(N):
+        if mask[i] and not mask[i - 1] and not seen[i]:
+            j = i
+            while mask[j % N] and j - i < N:
+                seen[j % N] = True
+                j += 1
+            if (j - i) * STEP < 8:
+                continue
+            side = 1 if curv[(i + j) // 2 % N] > 0 else -1
+            a0, b0 = i - 4, j + 4
+            curbs.append([a0 % N, b0 - a0, side])
+            ex = int(28 / STEP)
+            curbs.append([(j - ex // 2) % N, ex + int(12 / STEP), -side])
+    def s2i(s):
+        return int(round(s / STEP)) % N
+    tun = [[s2i(a), int(round((b - a) / STEP))] for a, b in tunnels]
+    pts = np.stack([F[:, 0], y, -F[:, 1]], 1)
+    # overlap check on the built road
+    L = np.where(live)[0]
+    tree = cKDTree(pts[L][:, [0, 2]])
+    pairs = tree.query_pairs(R['width'] + 2 * 8.0 + 6.0, output_type='ndarray')
+    bad = 0
+    for p, q in pairs:
+        i, j = L[p], L[q]
+        g = abs(int(sr[i] - sr[j])) / STEP
+        if g > 60 and abs(y[i] - y[j]) < 9.0:
+            bad += 1
+    rmin = 1 / max(np.abs(curv[live]).max(), 1e-6)
+    # ground: from built road only
+    RES = 8.0
+    M = 340.0
+    P2 = pts[L]
+    gx0, gz0 = P2[:, 0].min() - M, P2[:, 2].min() - M
+    GW = int((P2[:, 0].max() + M - gx0) / RES) + 1
+    GH = int((P2[:, 2].max() + M - gz0) / RES) + 1
+    XX, ZZ = np.meshgrid(gx0 + np.arange(GW) * RES, gz0 + np.arange(GH) * RES)
+    Q = np.stack([XX.ravel(), ZZ.ravel()], 1)
+    gt = cKDTree(P2[:, [0, 2]])
+    dist_g, nidx = gt.query(Q)
+    hnear = P2[nidx, 1]
+    K = min(240, len(P2))
+    dk, ik = gt.query(Q, k=K, distance_upper_bound=260.0)
+    ok = np.isfinite(dk)
+    ik = np.where(ok, ik, 0)
+    wall = half[L][ik] + 9.0
+    env = np.where(ok, P2[ik, 1] - 0.35 + np.maximum(0.0, dk - wall) * 0.45, np.inf).min(axis=1)
+    Hm = gaussian_filter(hnear.reshape(GH, GW), 3.0).ravel()
+    blend = np.clip((dist_g - 20) / 60, 0, 1)
+    Hg = hnear * (1 - blend) + Hm * blend - 0.35
+    Hg = np.minimum(Hg, env)
+    wat = np.zeros(len(Q), bool)
+    if water:
+        sn = sr[L][nidx]
+        rgt = np.stack([tang[L][nidx, 1], -tang[L][nidx, 0]], 1)          # right of travel, (east, north)
+        rel = np.stack([Q[:, 0] - P2[nidx, 0], -(Q[:, 1] - P2[nidx, 2])], 1)
+        lat = (rel * rgt).sum(1)
+        for a0, b0, side in water:
+            wat |= (sn >= a0) & (sn <= b0) & (lat * side > 0) & (dist_g > 26)
+        # keep water out of pockets on the land side of other road
+        wat = gaussian_filter(wat.reshape(GH, GW).astype(float), 4.0).ravel() > 0.5
+    depth = np.clip((dist_g - 26) / 18, 0, 1) * 4.2
+    Hg = np.where(wat, np.minimum(Hg, -depth), Hg)
+    ground = dict(x0=round(float(gx0), 2), z0=round(float(gz0), 2), res=RES, w=GW, h=GH, data=[round(float(v), 2) for v in Hg])
+    p2p = dict(pre=pre, end=end_i, finish=s2i(finish), cps=[s2i(c) for c in cps], route=round(finish, 1))
+    for mk in marks:
+        for k in ('s', 's0', 's1'):
+            if k in mk:
+                mk[k + '_i'] = s2i(mk[k])
+    nm = R['name'] + (' Reverse' if reverse else '')
+    data = dict(id=rid, name=nm, city=R['city'], inspired=R['inspired'], theme=R['theme'], laps=1, step=STEP,
+                length=round(N * STEP, 1), count=N,
+                pts=[round(float(v), 2) for v in pts.flatten()], half=[round(float(v), 2) for v in half],
+                line=[round(float(v), 2) for v in off], curv=[round(float(v), 5) for v in curv],
+                curbs=curbs, tunnels=tun, water=('sea' if water else None), ground=ground, reverse=reverse,
+                bounds=[float(P2[:, 0].min()), float(P2[:, 2].min()), float(P2[:, 0].max()), float(P2[:, 2].max())],
+                p2p=p2p, marks=marks)
+    json.dump(data, open(f'{OUT}/{rid}.json', 'w'), separators=(',', ':'))
+    print(f'{rid}: route {finish:.0f} m (segments {total:.0f} m), built {len(L) * STEP:.0f} m, hidden {hidden * STEP:.0f} m, '
+          f'min radius {rmin:.1f} m, overlaps {bad}, climb {ek[:, 1].max() - ek[:, 1].min():.0f} m, '
+          f'ground {GW}x{GH}, size {np.ptp(P2[:, 0]):.0f} x {np.ptp(P2[:, 2]):.0f} m')
+
+
+if __name__ == '__main__':
+    want = sys.argv[1:] or list(ROUTES)
+    for rid in want:
+        build(rid, ROUTES[rid])
+        build(rid + '_r', ROUTES[rid], reverse=True)

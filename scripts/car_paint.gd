@@ -74,6 +74,9 @@ uniform bool has_rough = false;
 uniform bool key_sat = true;   // coloured body: match the hue family; else a lightness band of greys
 uniform float key_hue = 0.0;
 uniform float key_v = 0.5;
+uniform float v0 = -1.0;      // a band of shades (v0..v1) of one tint (key_c), for white, grey and tinted bodies
+uniform float v1 = 1.0;
+uniform vec2 key_c = vec2(0.0);
 uniform vec3 paint_hsv = vec3(0.0, 0.0, 0.5);
 uniform float base_metal = 0.15;
 uniform float p_rough = 0.42;
@@ -100,6 +103,10 @@ void fragment(){
 	if (key_sat) {
 		float hd = abs(fract(h.x - key_hue + 0.5) - 0.5);
 		m = (1.0 - smoothstep(0.035, 0.07, hd)) * smoothstep(0.16, 0.28, h.y) * smoothstep(0.04, 0.1, h.z);
+	} else if (v0 >= 0.0) {
+		vec2 ch = h.y * vec2(cos(6.2831853 * h.x), sin(6.2831853 * h.x));
+		float out_v = max(v0 - h.z, h.z - v1);
+		m = (1.0 - smoothstep(0.07, 0.12, length(ch - key_c))) * (1.0 - smoothstep(0.0, 0.04, out_v));
 	} else {
 		m = (1.0 - smoothstep(0.1, 0.18, h.y)) * (1.0 - smoothstep(0.09, 0.15, abs(h.z - key_v)));
 	}
@@ -180,6 +187,9 @@ static func _repaint(n: Node, k: Dictionary, hex: String, fin: String) -> void:
 			m.set_shader_parameter("key_sat", bool(k.get("sat", true)))
 			m.set_shader_parameter("key_hue", float(k.get("hue", key_c.h)))
 			m.set_shader_parameter("key_v", float(k.get("v", key_c.v)))
+			m.set_shader_parameter("v0", float(k.get("v0", -1.0)))
+			m.set_shader_parameter("v1", float(k.get("v1", 1.0)))
+			m.set_shader_parameter("key_c", Vector2(float(k.get("cx", 0.0)), float(k.get("cy", 0.0))))
 			var pc := Color(hex) if hex != "" else key_c
 			m.set_shader_parameter("paint_hsv", Vector3(pc.h, pc.s, pc.v))
 			m.set_shader_parameter("base_metal", 0.15 if sm.metallic_texture == null else sm.metallic)

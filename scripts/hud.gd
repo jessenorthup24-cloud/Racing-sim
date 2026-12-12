@@ -8,6 +8,7 @@ const GameS = preload("res://scripts/game.gd")
 
 signal pause_pressed
 signal camera_pressed
+signal mirror_pressed
 signal reset_pressed
 signal rewind_pressed
 signal pit_pressed
@@ -15,9 +16,11 @@ signal pit_pressed
 var race
 var car
 var root: Control
+var mirror_b: Control   # rear view mirror on and off (update 83)
 var pos_l: Label
 var pos_of: Label
 var lap_l: Label
+var lap_cap: Label
 var time_l: Label
 var best_l: Label
 var delta_l: Label
@@ -159,7 +162,8 @@ func _build_top() -> void:
 	sep.custom_minimum_size = Vector2(1, 44)
 	h.add_child(sep)
 	var lv := UI.vbox(0)
-	lv.add_child(UI.caps("Lap", 11))
+	lap_cap = UI.caps("Lap", 11)
+	lv.add_child(lap_cap)
 	lap_l = UI.label("1/3", 32, UI.TEXT, UI.display(600))
 	lv.add_child(lap_l)
 	h.add_child(lv)
@@ -242,6 +246,8 @@ func _build_top() -> void:
 	rewind_b.custom_minimum_size = Vector2(76, 50)
 	rewind_b.visible = false
 	bar.add_child(rewind_b)
+	mirror_b = _icon_button("mirror", func(): mirror_pressed.emit())
+	bar.add_child(mirror_b)
 	bar.add_child(_icon_button("cam", func(): camera_pressed.emit()))
 	bar.add_child(_icon_button("pause", func(): pause_pressed.emit()))
 
@@ -266,6 +272,12 @@ func _draw_icon(b: Control, kind: String) -> void:
 		"pause":
 			b.draw_rect(Rect2(c + Vector2(-7, -9), Vector2(5, 18)), col)
 			b.draw_rect(Rect2(c + Vector2(2, -9), Vector2(5, 18)), col)
+		"mirror":
+			var on: bool = b.get_meta("on", false)
+			var mc := UI.ACCENT if on else col
+			b.draw_rect(Rect2(c + Vector2(-14, -7), Vector2(28, 12)), Color(mc, 0.25 if on else 0.0))
+			b.draw_rect(Rect2(c + Vector2(-14, -7), Vector2(28, 12)), mc, false, 2.0)
+			b.draw_line(c + Vector2(0, 5), c + Vector2(0, 10), mc, 2.0)
 		"cam":
 			b.draw_rect(Rect2(c + Vector2(-11, -6), Vector2(16, 13)), col, false, 2.0)
 			b.draw_colored_polygon(PackedVector2Array([c + Vector2(6, -2), c + Vector2(12, -6), c + Vector2(12, 7), c + Vector2(6, 3)]), col)
@@ -422,7 +434,8 @@ func visible_all(on: bool) -> void:
 ## Hidden while a controller drives; back as soon as the screen is touched.
 func set_touch_visible(on: bool) -> void:
 	for n in pads:
-		pads[n].visible = on
+		# the nitrous button stays: it shows the bottle filling (fired from the pad with D-pad up)
+		pads[n].visible = on or n == "nos"
 	if tilt_meter:
 		tilt_meter.visible = on
 
@@ -460,16 +473,22 @@ static func draw_pad(c: Control, name: String, pressed: bool) -> void:
 			c.draw_string(UI.body(600), Vector2(0, c.size.y - 22), "in the green", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 14, Color(sc, 0.7))
 		"nos":
 			# nitrous: the bottles ready as a pip, and the burn left as a bar while it runs
-			var st: Array = c.get_meta("nos", [1, 0.0])
+			# update 83: while the bottle refills, a bar fills along the bottom; "used" once both are gone
+			var st: Array = c.get_meta("nos", [1, 0.0, -1.0])
 			var ready: bool = int(st[0]) > 0
 			var burn: float = float(st[1])
+			var charge: float = float(st[2]) if st.size() > 2 else -1.0
 			var nc := Color(0.45, 0.7, 1.0)
 			if burn > 0.0:
 				c.draw_style_box(UI.sb(Color(nc, 0.22), nc, 22, 2), r)
 				c.draw_rect(Rect2(Vector2(14, c.size.y - 14), Vector2((c.size.x - 28) * burn, 5)), nc)
+			elif not ready and charge >= 0.0:
+				c.draw_rect(Rect2(Vector2(14, c.size.y - 14), Vector2(c.size.x - 28, 5)), Color(1, 1, 1, 0.12))
+				c.draw_rect(Rect2(Vector2(14, c.size.y - 14), Vector2((c.size.x - 28) * charge, 5)), Color(nc, 0.7))
 			var tc := Color(nc, 1.0) if (ready or burn > 0.0) else Color(1, 1, 1, 0.3)
+			var sub := "NITROUS" if ready or burn > 0.0 else ("filling" if charge >= 0.0 else "used")
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 4), "N2O", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, tc)
-			c.draw_string(UI.body(600), Vector2(0, c.size.y - 22), "NITROUS" if ready or burn > 0.0 else "next lap", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 13, Color(tc, 0.8))
+			c.draw_string(UI.body(600), Vector2(0, c.size.y - 22), sub, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 13, Color(tc, 0.8))
 		"up":
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
 		"down":
@@ -575,7 +594,8 @@ const TAG_FAR := 46.0
 
 ## Each rival within reach gets a tag over the roof: emblem and name, fading in as you close in.
 func _draw_tags() -> void:
-	if drag or race.phase in ["replay", "intro"] or race.results_ui != null or not root.visible:
+	# drag races show the rival's tag too (Jesse, Dec 12)
+	if race.phase in ["replay", "intro"] or race.results_ui != null or not root.visible:
 		return
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
@@ -598,20 +618,21 @@ func _draw_tags() -> void:
 		var sp := cam.unproject_position(p)
 		if not c.has_meta("emblem"):
 			c.set_meta("emblem", Emblems.for_name(str(c.driver_name), mine))
-		var k := clampf(30.0 / d, 0.75, 1.05)
-		var es := 40.0 * k
-		var fs := int(round(17.0 * k))
+		# compact and see-through (Jesse, Dec 12: they took up a lot of the screen)
+		var k := clampf(30.0 / d, 0.75, 1.0)
+		var es := 26.0 * k
+		var fs := int(round(13.0 * k))
 		var nm := str(c.driver_name)
 		var tw := font.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var w := es + 8.0 + tw + 14.0
-		var h := es + 4.0
+		var w := es + 5.0 + tw + 9.0
+		var h := es + 2.0
 		var r := Rect2(sp.x - w * 0.5, sp.y - h, w, h)
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.04, 0.045, 0.06, 0.62 * a)
+		sb.bg_color = Color(0.04, 0.045, 0.06, 0.36 * a)
 		sb.set_corner_radius_all(int(h * 0.5))
 		tags.draw_style_box(sb, r)
-		tags.draw_texture_rect(Emblems.tex(str(c.get_meta("emblem"))), Rect2(r.position + Vector2(2, 2), Vector2(es, es)), false, Color(1, 1, 1, a))
-		tags.draw_string(font, Vector2(r.position.x + es + 8.0, r.position.y + h * 0.5 + fs * 0.36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, a))
+		tags.draw_texture_rect(Emblems.tex(str(c.get_meta("emblem"))), Rect2(r.position + Vector2(1, 1), Vector2(es, es)), false, Color(1, 1, 1, 0.8 * a))
+		tags.draw_string(font, Vector2(r.position.x + es + 5.0, r.position.y + h * 0.5 + fs * 0.36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * a))
 
 
 ## Flash the position number green or red when a place is won or lost.
@@ -1014,7 +1035,7 @@ func _process(delta: float) -> void:
 		dial.queue_redraw()
 	if pads.has("nos") and car:
 		# redraw the nitrous button only when what it shows changes
-		var ns := [mini(car.nos_left, 1), snappedf(car.nos_t / car.NOS_TIME, 0.02)]
+		var ns := [mini(car.nos_left, 1), snappedf(car.nos_t / car.NOS_TIME, 0.02), snappedf(car.nos_charge, 0.02) if car.nos_spare > 0 else -1.0]
 		if ns != pads.nos.get_meta("nos", []):
 			pads.nos.set_meta("nos", ns)
 			pads.nos.queue_redraw()
@@ -1057,7 +1078,14 @@ func _process(delta: float) -> void:
 			goal_l.add_theme_color_override("font_color", gs[1])
 		goal_l.visible = gs[0] != ""
 	pos_l.get_parent().get_parent().visible = info.count > 1
-	lap_l.text = ("%d/%d" % [mini(info.lap, info.laps), info.laps]) if info.laps < 99 else str(info.lap)
+	if float(info.get("route", 0.0)) > 0.0:
+		# point to point: distance left instead of a lap count
+		if lap_cap.text != "To go":
+			lap_cap.text = "To go"
+		var tg: float = info.to_go
+		lap_l.text = ("%.1f km" % (tg / 1000.0)) if tg >= 1000.0 else ("%d m" % int(tg))
+	else:
+		lap_l.text = ("%d/%d" % [mini(info.lap, info.laps), info.laps]) if info.laps < 99 else str(info.lap)
 	time_l.text = GameS.fmt_time(info.lap_time) if info.lap_time > 0.0 else "0:00.000"
 	best_l.text = ("Ghost " + GameS.fmt_time(info.ghost)) if info.best <= 0.0 and info.get("ghost", 0.0) > 0.0 else ("Best " + GameS.fmt_time(info.best))
 	if info.delta_valid:
@@ -1115,14 +1143,30 @@ func _draw_map() -> void:
 		var s := 150.0 / maxf(b.size.x, b.size.y)
 		var off := Vector2(85, 85) - b.get_center() * s
 		_map_xf = Transform2D(0.0, Vector2(s, s), 0.0, off)
-		for i in range(0, t.n, 4):
-			_map_pts.append(_map_xf * Vector2(t.pts[i].x, t.pts[i].z))
-		_map_pts.append(_map_pts[0])
+		if t.p2p:
+			# a route (update 83): the built road only, start to finish, open at both ends
+			for k in range(0, t.finish_i + 1, 4):
+				_map_pts.append(_map_xf * Vector2(t.pts[k].x, t.pts[k].z))
+			_map_pts.append(_map_xf * Vector2(t.pts[t.finish_i].x, t.pts[t.finish_i].z))
+		else:
+			for i in range(0, t.n, 4):
+				_map_pts.append(_map_xf * Vector2(t.pts[i].x, t.pts[i].z))
+			_map_pts.append(_map_pts[0])
 	map.draw_circle(Vector2(85, 85), 88, Color(0.04, 0.045, 0.06, 0.55))
 	map.draw_polyline(_map_pts, Color(1, 1, 1, 0.16), 7.0, true)
 	map.draw_polyline(_map_pts, Color(1, 1, 1, 0.75), 2.5, true)
 	var sp: Vector3 = t.pts[0]
 	map.draw_circle(_map_xf * Vector2(sp.x, sp.z), 3.5, UI.GOOD)
+	if t.p2p:
+		# the road behind you lit up, the checkpoints, and the finish
+		var done := int(clampf(float(race.state[car].s) if int(race.state[car].lap) >= 1 else 0.0, 0.0, t.finish_s) / (t.step * 4.0)) + 1
+		if done > 1:
+			map.draw_polyline(_map_pts.slice(0, mini(done, _map_pts.size())), UI.ACCENT, 3.0, true)
+		for cp in t.cps:
+			map.draw_circle(_map_xf * Vector2(t.pts[int(cp)].x, t.pts[int(cp)].z), 3.0, Color(0.35, 0.8, 1.0))
+		var fp: Vector3 = t.pts[t.finish_i]
+		map.draw_circle(_map_xf * Vector2(fp.x, fp.z), 5.0, Color(0.1, 0.1, 0.1))
+		map.draw_circle(_map_xf * Vector2(fp.x, fp.z), 3.5, UI.GOLD)
 	for c in race.cars:
 		if c == car or not c.is_inside_tree():
 			continue

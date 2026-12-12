@@ -93,8 +93,9 @@ var rewind            # rolls the race back a few seconds (not in time trials)
 var _phase_before := "racing"
 var _pad_look := false
 var tyres_on := false
-# nitrous (build 82): one bottle at the green and a fresh one each lap, in races, test drives and
-# drag runs; not in hot laps, practice or drift events, whose targets were set without it
+# nitrous (build 82): in races, test drives and drag runs; not in hot laps, practice or drift
+# events, whose targets were set without it. Update 83: two uses a race, the bottle refilling by
+# itself over 45 s after the first (Jesse); one use in a drag race
 var nitrous := false
 var _t_launch := OS.get_environment("APEX_LAUNCH")   # test hooks, read once
 var _t_nos := OS.get_environment("APEX_NOSTEST")
@@ -102,6 +103,7 @@ var drift_mode = null   # drift events: the scoring, clock and readout
 var _force_smoke := OS.get_environment("APEX_FORCESMOKE") != ""   # test hook: the player always smokes
 var skill = null        # style points chain in races: drift, overtakes, racing line (update 74)
 var drag_mode = null    # drag runs: the strip, the shifts and the timing (build 33)
+var mirror     # rear view mirror (update 83)
 var replay     # tyre wear and pit stops (endurance events, 5+ lap races)
 var _spin_test := float(OS.get_environment("APEX_SPIN_AT")) if OS.get_environment("APEX_SPIN_AT") != "" else -1.0
 var _rw_test := float(OS.get_environment("APEX_REWIND_AT")) if OS.get_environment("APEX_REWIND_AT") != "" else -1.0
@@ -409,6 +411,8 @@ func _build() -> void:
 	var q: int = game.setting("quality")
 	var t0 := Time.get_ticks_msec()
 	track = TrackData.load_track(cfg.track)
+	if track.p2p:
+		cfg.laps = 1   # a point to point route is one run from the start to the finish
 	var t1 := Time.get_ticks_msec()
 	builder = Builder.new()
 	add_child(builder)
@@ -485,6 +489,15 @@ func _build() -> void:
 		hud.music_toast(game.music.title())
 	hud.pause_pressed.connect(_pause)
 	hud.camera_pressed.connect(_cycle_cam)
+	if cfg.mode != "drag":
+		mirror = preload("res://scripts/mirror.gd").new()
+		mirror.name = "Mirror"
+		add_child(mirror)
+		mirror.setup(self, hud.root)
+		hud.mirror_pressed.connect(toggle_mirror)
+		hud.mirror_b.set_meta("on", mirror.on)
+	else:
+		hud.mirror_b.visible = false
 	hud.reset_pressed.connect(_reset_player)
 	if ((int(game.save.stats.races) < 2 and not autopilot) or OS.get_environment("APEX_HINTS") != "") and cfg.mode != "drag":
 		hud.show_hints()
@@ -823,8 +836,14 @@ func _prepare_mode() -> void:
 		ai.skill = 1.0
 		ai.build_profile()
 		var ideal := 0.0
-		for i in track.n:
-			ideal += track.step / maxf(ai.profile[i], 1.0)
+		if track.p2p:
+			# a hot run is start line to finish from a standing start (update 83)
+			for i in track.finish_i:
+				var launch: float = sqrt(2.0 * 7.0 * maxf(float(i) * track.step, 1.0) + 4.0)
+				ideal += track.step / maxf(minf(ai.profile[i], launch), 1.0)
+		else:
+			for i in track.n:
+				ideal += track.step / maxf(ai.profile[i], 1.0)
 		tt_targets = [ideal * TT_BRONZE, ideal * TT_SILVER, ideal * TT_GOLD]
 		if autopilot:
 			print("TT ideal %.2f targets %s" % [ideal, tt_targets])
@@ -973,7 +992,8 @@ func _physics_process(delta: float) -> void:
 	# player input
 	if drag_mode:
 		if phase == "lights":
-			drag_mode.pre_step(delta, hud.gas or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) or _pad_gas())
+			var dg: float = 1.0 if hud.gas or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) else _pad_gas_amount()
+			drag_mode.pre_step(delta, dg)
 	elif player:
 		if (phase == "finished" and player_finished) or autopilot:
 			if not ais.has(player):
@@ -994,12 +1014,16 @@ func _physics_process(delta: float) -> void:
 			_pit_update(c, st, delta)
 		st.progress = (st.lap - 1) * track.length + s if st.lap >= 1 else s - track.length
 	_pack_pressure(delta)
+	if nitrous and phase == "racing":
+		_nos_refill(delta)
 	# rivals think 60 times a second, half of them each physics step (the player's own autopilot
 	# every step); their cars still run the full physics
 	_ai_tick += 1
 	var k := 0
 	for c in ais:
-		if c == player:
+		if track.p2p and state[c].finished:
+			ais[c].park(delta, finish_order.find(c))
+		elif c == player:
 			ais[c].update(delta, cars, on)
 		elif (k + _ai_tick) % 2 == 0:
 			ais[c].update(delta * 2.0, cars, on)
@@ -1147,10 +1171,15 @@ func _pack_pressure(delta: float) -> void:
 
 
 func _pad_gas() -> bool:
+	return _pad_gas_amount() > 0.3
+
+
+## The right trigger as a 0..1 throttle (the drag strip's revs before the green).
+func _pad_gas_amount() -> float:
+	var g := 0.0
 	for j in Input.get_connected_joypads():
-		if Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT) > 0.3:
-			return true
-	return false
+		g = maxf(g, clampf((Input.get_joy_axis(j, JOY_AXIS_TRIGGER_RIGHT) - 0.04) / 0.9, 0.0, 1.0))
+	return g
 
 
 func _player_input(delta: float) -> void:
@@ -1229,13 +1258,17 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_LEFT_SHOULDER:
 				if player and not player.auto_gears:
 					player.shift_down()
-			JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK:
+			JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_DPAD_UP:
 				player_nos()
+			JOY_BUTTON_DPAD_DOWN:
+				toggle_mirror()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_C:
 				_cycle_cam()
+			KEY_M:
+				toggle_mirror()
 			KEY_ESCAPE, KEY_P:
 				_pause()
 			KEY_R:
@@ -1294,6 +1327,8 @@ func _go() -> void:
 		c.in_brake = 0.0
 		state[c].lap_start = 0.0
 		c.nos_left = 1 if nitrous else 0
+		c.nos_spare = (0 if drag_mode else 1) if nitrous else 0
+		c.nos_charge = 0.0
 	if drag_mode:
 		drag_mode.start(launch_kind)
 
@@ -1306,6 +1341,17 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 	if s > L * 0.45 and s < L * 0.55:
 		st.half = true
 	var crossed: bool = prev > L - 60.0 and s < 60.0 and c.speed > 0.0
+	if track.p2p and st.lap >= 1:
+		# a route (update 83): the checkpoints, then the finish line instead of the start line
+		crossed = prev < track.finish_s and s >= track.finish_s and s < track.finish_s + 120.0
+		st.half = true
+		var cp: int = st.get("cp", 0)
+		if cp < track.cps.size():
+			var cs: float = int(track.cps[cp]) * track.step
+			if prev < cs and s >= cs and s < cs + 120.0:
+				st.cp = cp + 1
+				if c == player:
+					_checkpoint(st, cp, cs)
 	# trace for live delta (player only)
 	if c == player and st.lap >= 1:
 		var b := int(s / 10.0)
@@ -1365,11 +1411,6 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 				hud.show_message("Lap %d" % (st.lap + 1), GameS.fmt_time(lt) + ("  ·  Best" if is_best else ""), 1.8)
 				get_node("/root/Sfx").ui("racing", "lap_complete", -8.0)
 	st.lap += 1
-	if nitrous and st.lap >= 2 and st.lap <= cfg.laps and c.nos_left < 1:
-		# a fresh bottle for each lap after the first
-		c.nos_left = 1
-		if c == player:
-			get_node("/root/Sfx").ui("racing", "nitro_ready", -10.0)
 	if autopilot:
 		print("LAP %s lap->%d time %.2f lt %.2f wear %.2f" % [st.name, st.lap, race_time, lt, c.tyre_wear])
 	if st.lap > cfg.laps:
@@ -1382,6 +1423,52 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 	elif tyres_on:
 		if st.pit == "req" or (c != player and _ai_wants_pit(c, st)) or (c == player and autopilot and _ai_wants_pit(c, st)):
 			_pit_enter(c, st)
+
+
+## The nitrous bottle fills back up after a burn while the car has a use left (update 83).
+func _nos_refill(delta: float) -> void:
+	for c in cars:
+		if c.nos_left > 0 or c.nos_t > 0.0 or c.nos_spare <= 0 or state[c].finished:
+			continue
+		c.nos_charge += delta / c.NOS_REGEN
+		if c.nos_charge >= 1.0:
+			c.nos_charge = 0.0
+			c.nos_left = 1
+			c.nos_spare -= 1
+			if c == player:
+				get_node("/root/Sfx").ui("racing", "nitro_ready", -10.0)
+
+
+## Metres left to the finish of a route.
+func _to_go(st: Dictionary) -> float:
+	if st.finished:
+		return 0.0
+	if int(st.lap) < 1:
+		return track.finish_s
+	return clampf(track.finish_s - float(st.s), 0.0, track.finish_s)
+
+
+func _to_go_text(st: Dictionary) -> String:
+	var m := _to_go(st)
+	return ("%.1f km to go" % (m / 1000.0)) if m >= 1000.0 else ("%d m to go" % int(m))
+
+
+## The player crosses a checkpoint of a route: the split, and how it compares with the ghost or
+## the best run so far.
+func _checkpoint(st: Dictionary, k: int, cs: float) -> void:
+	var t: float = race_time - float(st.lap_start)
+	var sub := GameS.fmt_time(t)
+	var bt: PackedFloat32Array = st.get("best_trace", PackedFloat32Array())
+	var b := int(cs / 10.0)
+	var col := UI.TEXT
+	if b < bt.size() and bt[b] > 0.0:
+		var d: float = t - bt[b]
+		sub += "  ·  %s%.2f" % ["+" if d >= 0.0 else "−", absf(d)]
+		col = UI.BAD if d > 0.0 else UI.GOOD
+	hud.show_message("Checkpoint %d" % (k + 1), sub, 2.0, col)
+	get_node("/root/Sfx").ui("racing", "lap_complete", -8.0)
+	if radio:
+		radio.event("checkpoint", {"k": k, "of": track.cps.size()})
 
 
 func _medal(t: float) -> int:
@@ -1510,7 +1597,7 @@ func player_info() -> Dictionary:
 			behind = (float(st.progress) - float(state[_order[pi + 1]].progress)) / pace
 	return {"ghost": ghost.play_time if ghost and key_is_lap_ghost() else 0.0, "pos": st.get("pos", 1), "count": cars.size(), "lap": maxi(1, st.get("lap", 1)), "laps": cfg.laps,
 		"lap_time": lap_time if not player_finished else st.get("last", 0.0), "best": st.get("best", 0.0), "delta": delta, "delta_valid": dv,
-		"ahead": ahead, "behind": behind}
+		"ahead": ahead, "behind": behind, "to_go": _to_go(st) if track.p2p else -1.0, "route": track.finish_s if track.p2p else 0.0}
 
 
 func key_is_lap_ghost() -> bool:
@@ -1571,6 +1658,8 @@ func _mode_line() -> String:
 			return "Beat " + cfg.field[0].name
 		"champ":
 			return "Round %d of %d" % [cfg.round + 1, game.event(cfg.event).tracks.size()]
+	if track.p2p:
+		return "Point to point  ·  %.1f km" % (track.finish_s / 1000.0)
 	return "%d laps%s" % [cfg.laps, "  ·  Tyres wear, pit with the Pit button" if tyres_on else ""]
 
 
@@ -1909,7 +1998,7 @@ func _classification() -> Array:
 		var t: float = st.finish
 		if not st.finished:
 			# project the finish from current pace
-			var total: float = cfg.laps * track.length
+			var total: float = track.finish_s if track.p2p else cfg.laps * track.length
 			var done := maxf(st.progress, 1.0)
 			var pace := done / maxf(race_time, 1.0)
 			t = race_time + maxf(total - done, 0.0) / maxf(pace, 5.0)
@@ -1981,6 +2070,14 @@ func _show_results() -> void:
 		get_tree().quit()
 		return
 	var out: Dictionary = game.finish_race(res) if not cfg.mode in ["practice", "test"] else {"earned": 0, "notes": [], "success": false, "champ": {}, "repair": game.repair_cost(cfg.car)}
+	if OS.get_environment("APEX_LONGWIN") != "":    # test hook: a winnings list as long as Jesse's
+		var ls: Array = out.get("lines", [])
+		for g in ["Fastest lap", "4 places gained", "First completion", "Style points", "Driver level 10", "Goal: Podium habit", "Goal: Road trip", "Goal: Purple sector", "Goal: Seasoned", "Goal: Night owl"]:
+			ls.append([g, 2000])
+		out["lines"] = ls
+		out["level_up"] = true
+		out["level"] = 10
+		out["xp"] = 500
 	if OS.get_environment("APEX_TIERSHOT") != "":   # test hook: show the tier banner
 		out["tier_done"] = {"title": "Club tier complete", "sub": "Amateur (class C) events are next.", "story": GameS.STORY.D.close}
 	if OS.get_environment("APEX_TITLESHOT") != "" and cfg.mode == "champ":   # test hook: end the season now
@@ -2231,8 +2328,25 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 	bh.add_child(UI.button("Continue", _to_menu, cfg.mode != "champ" or out.champ.has("final"), 200))
 	v.add_child(bh)
 	UI.fade_in(bg, 0.3)
-	_rise.call_deferred(p)
+	_fit_rise.call_deferred(p, bg)
 	return bg
+
+
+## Keep the whole results panel, buttons included, on screen: centred, and shrunk to fit when a
+## lot is going on (a level up, a class finished, a long winnings list) on a short screen.
+func _fit_rise(p: Control, bg: Control) -> void:
+	if not is_instance_valid(p):
+		return
+	var need := p.get_combined_minimum_size()
+	var room := bg.size if bg.size.y > 10.0 else get_viewport().get_visible_rect().size
+	var k := minf(1.0, minf((room.y - 16.0) / maxf(need.y, 1.0), (room.x - 16.0) / maxf(need.x, 1.0)))
+	p.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	p.size = need
+	p.position = (room - need) * 0.5
+	p.pivot_offset = need * 0.5
+	p.scale = Vector2.ONE * k * 0.97
+	var tw := p.create_tween()
+	tw.tween_property(p, "scale", Vector2.ONE * k, 0.4).set_trans(Tween.TRANS_BACK).set_ease(UI.EASE)
 
 
 ## End of a championship (update 52): a trophy in gold, silver or bronze, the title line,
@@ -2382,7 +2496,21 @@ func _winnings_box(out: Dictionary) -> Control:
 	v.add_child(UI.caps("Winnings", 12))
 	var rows := []
 	var lb := UI.vbox(4)
-	v.add_child(lb)
+	# a long list (prize, bonuses, level, goals) scrolls in a window of 6 lines and follows the
+	# count, so the buttons below always stay on screen (Jesse, Dec 12: 12 lines ran them off)
+	var wsc: ScrollContainer = null
+	if lines.size() > 6:
+		wsc = ScrollContainer.new()
+		wsc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		wsc.custom_minimum_size = Vector2(0, 6 * 26)
+		var lm := MarginContainer.new()
+		lm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lm.add_theme_constant_override("margin_right", 12)   # room for the scroll bar
+		lm.add_child(lb)
+		wsc.add_child(lm)
+		v.add_child(wsc)
+	else:
+		v.add_child(lb)
 	for l in lines:
 		var h := UI.hbox(10)
 		var n := UI.label(str(l[0]), 15, UI.MUTED, UI.body(600))
@@ -2452,6 +2580,8 @@ func _winnings_box(out: Dictionary) -> Control:
 		var amt: int = r[2]
 		tw.tween_callback(func():
 			sfx.ui("racing", "cash_tick", -10.0, 1.0)
+			if wsc:
+				wsc.ensure_control_visible(h)
 			UI.fade_in(h, 0.15))
 		var from := float(run.sum)
 		tw.tween_method(func(x: float):
@@ -2761,6 +2891,15 @@ func _ui_test() -> void:
 
 
 # ------------------------------------------------------------------ pause & camera
+## The rear view mirror on or off (the mirror button, D-pad down, M).
+func toggle_mirror() -> void:
+	if mirror == null:
+		return
+	mirror.toggle()
+	hud.mirror_b.set_meta("on", mirror.on)
+	hud.mirror_b.queue_redraw()
+
+
 func _cycle_cam() -> void:
 	cam.mode = (cam.mode + 1) % 4
 	cam.snap()
@@ -2868,7 +3007,10 @@ func _pause_line() -> String:
 	var bits: Array = []
 	if cars.size() > 1 and not cfg.mode in ["tt", "practice", "test"]:
 		bits.append("P%d of %d" % [int(st.get("pos", 1)), cars.size()])
-	bits.append("Lap %d of %d" % [clampi(int(st.get("lap", 1)), 1, int(cfg.laps)), int(cfg.laps)])
+	if track.p2p:
+		bits.append(_to_go_text(st))
+	else:
+		bits.append("Lap %d of %d" % [clampi(int(st.get("lap", 1)), 1, int(cfg.laps)), int(cfg.laps)])
 	if float(st.get("best", 0.0)) > 0.0:
 		bits.append("Best " + GameS.fmt_time(st.best))
 	return t + "\n" + "  ·  ".join(bits)
