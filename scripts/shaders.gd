@@ -22,6 +22,8 @@ static func bind_noise(m: ShaderMaterial, code: String) -> void:
 		m.set_shader_parameter("fx_noise", noise_tex())
 	if code.contains("fx_grain"):
 		m.set_shader_parameter("fx_grain", noise_tex())
+	if code.contains("fx_speck"):
+		m.set_shader_parameter("fx_speck", noise_tex())
 
 const ROAD := """
 shader_type spatial;
@@ -31,6 +33,9 @@ uniform vec3 line_col : source_color = vec3(0.9, 0.9, 0.88);
 uniform float wet = 0.0;
 uniform vec3 sheen_col : source_color = vec3(0.0);
 uniform sampler2D fx_grain : filter_nearest, repeat_enable;
+// the same noise read with anisotropic filtering (update 73, Jesse: the road blurred out past the
+// first few metres): the aggregate and the tyre-worn streaks keep their detail into the distance
+uniform sampler2D fx_speck : filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // value noise read from the shared baked texture (build 16): one lookup instead of four sin()
@@ -59,6 +64,14 @@ void fragment() {
 		pit = smoothstep(0.9, 0.98, g2);
 	}
 	c *= 1.0 + near * (chip * 0.32 - pit * 0.3 + (noise(gp * 0.5) - 0.5) * 0.18);
+	// mid and far detail (update 73): coarse aggregate in two sizes, and streaks along the road
+	// where tyres have polished it; filtered, so they hold their contrast without shimmering
+	float s1 = texture(fx_speck, wpos.xz * 0.0244).g;            // about 8 cm specks
+	float s3 = texture(fx_speck, wpos.xz * 0.0105 + 0.61).b;     // about 18 cm grit
+	float s2 = texture(fx_speck, wpos.xz * 0.0068 + 0.37).b;     // about 30 cm blotches
+	float wear = texture(fx_speck, vec2(u * w * 0.06, UV.y * 0.0035)).r;   // long streaks
+	float far_d = (s1 - 0.5) * 0.26 * (1.0 - near * 0.5) + (s3 - 0.5) * 0.3 + (s2 - 0.5) * 0.12 + (wear - 0.5) * 0.16;
+	c *= 1.0 + far_d;
 	// patches of repaired tarmac
 	float patch = smoothstep(0.72, 0.74, noise(wpos.xz * 0.06 + 3.1));
 	c = mix(c, c * 0.78, patch * 0.6);
@@ -79,7 +92,7 @@ void fragment() {
 	c = mix(c, c * 0.7, puddle);
 	ALBEDO = c;
 	// the sheen: the stone chips catch the light, the rubbered line has a dull polish
-	float dry_r = 0.8 - 0.1 * n1 - 0.22 * line - 0.35 * chip * near;
+	float dry_r = 0.8 - 0.1 * n1 - 0.22 * line - 0.35 * chip * near - far_d * 0.4;
 	ROUGHNESS = mix(dry_r, mix(0.2 + 0.1 * n1, 0.05, puddle), wet);
 	SPECULAR = mix(0.5 + 0.2 * line, 0.7, wet);
 	// tiny bumps from the chips so headlights and lamps glint off the surface

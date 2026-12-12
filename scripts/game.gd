@@ -710,6 +710,11 @@ func apply_settings() -> void:
 	var vp := get_viewport()
 	if vp:
 		vp.scaling_3d_scale = render_scale()
+		# below full size, FSR scales the 3D image up with an edge-aware sharpen instead of a plain
+		# stretch (update 73, Jesse: the road looked blurred), so detail holds when the frame watch
+		# drops the resolution
+		vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
+		vp.fsr_sharpness = 0.2
 		vp.msaa_3d = [Viewport.MSAA_DISABLED, Viewport.MSAA_2X, Viewport.MSAA_2X][quality()]
 	var q2: int = quality()
 	# High drew a 4096 shadow map (update 51: 2048, with tighter cascades in track_builder): the
