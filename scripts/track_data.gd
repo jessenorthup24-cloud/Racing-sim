@@ -26,6 +26,7 @@ var bounds := Rect2()
 ## b0 (negative, the run-up behind the start line) to b1 (the end of the run-off) is built. The
 ## rest is a hidden leg that is never drawn or reached.
 var p2p := false
+var reversed := false        # a route driven backwards (its _r file)
 var b0 := 0
 var b1 := 0
 var finish_i := 0
@@ -78,6 +79,7 @@ func _load(track_id: String) -> void:
 		for c in pp.cps:
 			cps.append(int(c))
 		marks = d.get("marks", [])
+		reversed = bool(d.get("reverse", false))
 	_live.resize(n)
 	_live.fill(0 if p2p else 1)
 	for k in range(b0, b1):

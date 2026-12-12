@@ -208,7 +208,8 @@ func _ready() -> void:
 			var pb: Basis = player.global_transform.basis
 			photo._free.cam.global_position = player.global_position + (pb.z.rotated(Vector3.UP, ya)) * 6.5 + Vector3.UP * 1.6
 			photo._free.aim(player.global_position + Vector3.UP * 0.6)
-			photo._cycle_blur()
+			if OS.get_environment("APEX_PHOTONOBLUR") == "":
+				photo._cycle_blur()
 			await get_tree().create_timer(0.3, true, false, true).timeout
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("/tmp/pause_photo_ui0.png")

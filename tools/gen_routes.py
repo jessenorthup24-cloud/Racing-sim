@@ -123,6 +123,30 @@ ROUTES = {
         marks=[dict(type='bridge', s0=1830, s1=1945), dict(type='yachts', s0=650, s1=1750, side=-1, size=0.4),
                dict(type='pines', s0=2950, s1=4300), dict(type='lodge', s=5130, side=1)],
     ),
+    # update 89: the palm seafront, the marina chicane, the lagoon causeway, then the dunes to the beach fort
+    'dunes': dict(
+        name='Dune Coast Dash', city='Corniche Coast', inspired='a seafront and dune road to a beach fort', theme='dunes', width=12.5,
+        segs=[
+            ('S', 900), ('L', 400, 40), ('S', 221),                                              # Palm Boulevard, to 1400
+            ('R', 40, 70), ('L', 40, 70), ('S', 150), ('R', 200, 30), ('S', 147),               # Marina Chicane, to 1900
+            ('S', 100),                                                                          # Lagoon, checkpoint 1
+            ('L', 800, 25), ('S', 300), ('R', 900, 20), ('S', 237),                              # The Causeway, to 3200
+            ('S', 120), ('R', 25, 90), ('S', 41),                                                # Dune Gate, checkpoint 2, to 3400
+            ('L', 80, 60), ('R', 80, 60), ('S', 150), ('L', 70, 70), ('R', 90, 50), ('S', 120),
+            ('L', 60, 80), ('S', 200), ('R', 150, 40), ('R', 100, 40), ('R', 50, 50), ('R', 30, 50),
+            ('S', 120), ('L', 120, 60), ('S', 200), ('R', 200, 30), ('S', 219),                  # Dune Road, to 5300
+            ('L', 300, 25),                                                                      # Fort Finish: straight to 6000
+        ],
+        finish=6000.0,
+        cps=[2000.0, 3400.0],
+        elev=[(-300, 3), (0, 3), (1400, 3), (1900, 4), (2000, 3), (2100, 2.5), (3100, 2.5), (3250, 4), (3400, 6),
+              (3700, 12), (3950, 16), (4100, 22), (4250, 17), (4600, 20), (5000, 23), (5300, 18), (5600, 8), (6000, 5), (6300, 5)],
+        deck=[(2020, 3180, -3.0)],
+        water=[(-300, 1400, -1), (2000, 3200, 0), (5350, 6300, 1)],
+        tunnels=[],
+        marks=[dict(type='yachts', s0=1450, s1=1850, side=-1, size=0.6), dict(type='bridge', s0=2020, s1=3180),
+               dict(type='dunes', s0=3300, s1=5400), dict(type='fort', s=6120, side=-1)],
+    ),
     # update 84: downhill from the hilltop citadel through the walled old town to the sea wall
     'citadel': dict(
         name='Citadel Descent', city='Castel Alto', inspired='a fortress town road down to the harbour', theme='citadel', width=11.0,

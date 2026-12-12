@@ -127,6 +127,18 @@ const THEMES := {
 		"band1": Color(0.1, 0.35, 0.2), "band2": Color(0.96, 0.96, 0.96), "rows": 1, "lamp": false, "neon": 0.0, "park": 0.6,
 		"setback": 5.0, "lot": Vector2(9, 14), "town": Vector2(-300, 620), "town_out": 1.0, "stone": Color(0.66, 0.64, 0.6),
 	},
+	# Dune Coast Dash (update 89): a warm evening on the coast, palm seafront, the lagoon, then sand dunes
+	"dunes": {
+		"sun": Vector2(6, 290), "sun_col": Color(1.0, 0.6, 0.42), "sun_e": 0.95, "night": false, "dusk": true,
+		"sky_top": Color(0.14, 0.16, 0.42), "sky_hor": Color(0.98, 0.58, 0.4), "sky_bot": Color(0.32, 0.24, 0.24), "stars": 0.08, "glow": Color(0.36, 0.14, 0.06),
+		"amb": 0.76, "fog": Color(0.82, 0.55, 0.45), "fog_d": 0.0010, "exposure": 1.08,
+		"ground_a": Color(0.86, 0.72, 0.5), "ground_b": Color(0.78, 0.64, 0.43), "urban": 0.2,
+		"bld": [Color(0.96, 0.94, 0.88), Color(0.92, 0.86, 0.74), Color(0.86, 0.8, 0.7), Color(0.74, 0.8, 0.84)],
+		"bld_h": Vector2(10, 30), "style": Vector2(0.2, 0.7), "tower": 0.12, "tower_h": Vector2(50, 90), "roofs": false,
+		"trees": ["PalmTree_1", "PalmTree_3", "PalmTree_4"], "tree_gap": 13.0, "tree_s": 2.9,
+		"band1": Color(0.85, 0.5, 0.12), "band2": Color(0.96, 0.96, 0.96), "rows": 1, "lamp": true, "neon": 0.0, "park": 0.2,
+		"town": Vector2(-300, 1950), "town_out": 1.0, "sea_open": true, "stone": Color(0.82, 0.7, 0.52), "skyline": true,
+	},
 	# the drag strip (build 33): open desert at the edge of town, a city skyline far off
 	"dragway": {
 		"sun": Vector2(9, 250), "sun_col": Color(1.0, 0.7, 0.48), "sun_e": 1.1, "night": false, "dusk": true,
@@ -1315,6 +1327,8 @@ func _buildings() -> void:
 					continue
 				if theme.has("town") and track.p2p:
 					var rs: float = track.route_s(i)
+					if track.reversed:
+						rs = track.finish_s - rs   # the town sits at the same place on the map either way
 					var tw: Vector2 = theme.town
 					if (rs < tw.x or rs > tw.y) and rng.randf() < float(theme.get("town_out", 0.85)):
 						continue
@@ -1325,6 +1339,9 @@ func _buildings() -> void:
 				var pos: Vector3 = track.pts[i] + rdir * setback
 				var along: Vector3 = track.fwd[i] * (w * 0.5)
 				if not _clear(pos, depth * 0.5 - 1.0) or not _clear(pos + along, 0.5) or not _clear(pos - along, 0.5) or is_water(pos):
+					continue
+				# a seafront: keep the sea side open (no thin strip of buildings between road and water)
+				if theme.get("sea_open", false) and is_water(track.pts[i] + rdir * 48.0):
 					continue
 				var tall = rng.randf() < theme.tower and row > 0
 				var hgt := rng.randf_range(theme.tower_h.x, theme.tower_h.y) if tall else rng.randf_range(hr.x, hr.y)
@@ -1722,6 +1739,83 @@ func _route_mark(m: Dictionary) -> void:
 					var pb := Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i])
 					_queue("pier", box_mesh(), Transform3D(_sb(pb, Vector3((track.half[i] + 1.5) * 2.0, hgt, 3.0)), Vector3(p.x, low - 0.4, p.z)), Color(), false, stone)
 				k += 12
+		"dunes":
+			# sand hills either side of the dune road, a few dry bushes, set back so they never block the road
+			var a: int = int(m.s0_i)
+			var cnt: int = track.idx(int(m.s1_i) - a)
+			var sand := StandardMaterial3D.new()
+			sand.albedo_color = Color(0.88, 0.74, 0.52)
+			sand.roughness = 1.0
+			var sph := SphereMesh.new()
+			sph.radial_segments = 16
+			sph.rings = 8
+			var made := 0
+			for k in 260:
+				if made >= 90:
+					break
+				var i: int = track.idx(a + rng.randi() % maxi(cnt, 1))
+				var sd := 1.0 if rng.randf() < 0.5 else -1.0
+				var w: float = track.wall_r[i] if sd > 0 else track.wall_l[i]
+				var rad := rng.randf_range(14, 34)
+				var p: Vector3 = track.pts[i] + track.right[i] * sd * (w + 6.0 + rad + rng.randf_range(0, 60))
+				if not _clear(p, rad * 0.9) or is_water(p):
+					continue
+				var hgt := rng.randf_range(5, 13)
+				var yb := Basis(Vector3.UP, rng.randf() * TAU)
+				_queue("dune", sph, Transform3D(_sb(yb, Vector3(rad * 2.0, hgt * 2.0, rad * 1.4)), Vector3(p.x, ground_h(p) - hgt * 0.25, p.z)), Color(), true, sand)
+				made += 1
+			for k in 120:
+				var i: int = track.idx(a + rng.randi() % maxi(cnt, 1))
+				var sd := 1.0 if rng.randf() < 0.5 else -1.0
+				var w: float = track.wall_r[i] if sd > 0 else track.wall_l[i]
+				var p: Vector3 = track.pts[i] + track.right[i] * sd * (w + rng.randf_range(3, 40))
+				if not _clear(p, 1.5) or is_water(p):
+					continue
+				p.y = ground_h(p)
+				place("Bush_%d" % (1 + k % 2), p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.2, 2.0))
+		"fort":
+			# the old beach fort past the finish: square sandstone walls, a corner tower at each corner,
+			# battlements along the top and a gate arch facing the road, lamps lit for the evening
+			var i: int = track.idx(int(m.s_i))
+			var side: float = float(m.side)
+			var r: Vector3 = track.right[i]
+			var f: Vector3 = track.fwd[i]
+			var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+			var c: Vector3 = track.pts[i] + r * side * (w + 40.0)
+			c.y = ground_h(c)
+			var fb := Basis(r, Vector3.UP, -f)
+			var stone := _stone_mat()
+			var half := 28.0
+			var wall_h := 11.0
+			for k in 4:
+				var ax: Vector3 = f if k < 2 else r
+				var off: Vector3 = (r if k < 2 else f) * (half if k % 2 == 0 else -half)
+				var sz := Vector3(1, 1, 1)
+				sz = Vector3(2.6, wall_h, half * 2.0) if k < 2 else Vector3(half * 2.0, wall_h, 2.6)
+				if k == 1 and side > 0 or k == 0 and side < 0:
+					# the side facing the road gets the gate: two wall halves and an arch
+					var g := 6.0
+					var seg := half - g * 0.5
+					for sgn in [-1.0, 1.0]:
+						_queue("stone", box_mesh(), Transform3D(_sb(fb, Vector3(2.6, wall_h, seg)), c + off + ax * sgn * (g * 0.5 + seg * 0.5) + Vector3(0, wall_h * 0.5, 0)), Color(), true, stone)
+					_queue("stone", box_mesh(), Transform3D(_sb(fb, Vector3(3.0, 3.0, g + 1.0)), c + off + Vector3(0, wall_h - 1.5, 0)), Color(), true, stone)
+				else:
+					_queue("stone", box_mesh(), Transform3D(_sb(fb, sz), c + off + Vector3(0, wall_h * 0.5, 0)), Color(), true, stone)
+				# battlements
+				var nb := 9
+				for j in nb:
+					var t := -half + (j + 0.5) * (half * 2.0 / nb)
+					_queue("stone", box_mesh(), Transform3D(_sb(fb, Vector3(2.8, 1.6, 2.4) if k < 2 else Vector3(2.4, 1.6, 2.8)), c + off + ax * t + Vector3(0, wall_h + 0.8, 0)), Color(), false, stone)
+			for sx in [-1.0, 1.0]:
+				for sz2 in [-1.0, 1.0]:
+					var tp: Vector3 = c + r * sx * half + f * sz2 * half
+					_queue("stone", box_mesh(), Transform3D(_sb(fb, Vector3(8.0, 16.0, 8.0)), tp + Vector3(0, 8.0, 0)), Color(), true, stone)
+					_queue("stone", box_mesh(), Transform3D(_sb(fb, Vector3(9.4, 1.4, 9.4)), tp + Vector3(0, 16.7, 0)), Color(), false, stone)
+					_box(tp + Vector3(0, 18.2, 0), Vector3(0.6, 0.6, 0.6), f, _emissive(Color(1.0, 0.72, 0.4), 3.0), false)
+					light_points.append(tp + Vector3(0, 18.2, 0))
+			# the flag over the keep
+			_queue("stone", box_mesh(), Transform3D(_sb(fb, Vector3(0.3, 12.0, 0.3)), c + Vector3(0, 6.0, 0)), Color(), false, stone)
+			_box(c + Vector3(0, 11.2, 0) + f * 1.4, Vector3(0.1, 1.6, 2.6), f, _emissive(Color(0.85, 0.15, 0.1), 0.3), false)
 		"pines":
 			# a pine wood on both sides of the switchbacks, with a few boulders
 			var a: int = int(m.s0_i)
