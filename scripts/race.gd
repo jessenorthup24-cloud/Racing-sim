@@ -23,6 +23,7 @@ const Toon = preload("res://scripts/toon.gd")
 const DriftMode = preload("res://scripts/drift_mode.gd")
 const DragMode = preload("res://scripts/drag_mode.gd")
 const CarGlow = preload("res://scripts/car_glow.gd")
+const Haptics = preload("res://scripts/haptics.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
@@ -54,6 +55,7 @@ var player_finished := false
 var radio                  # Dee on the radio (update 62)
 var rivals                 # grudges, the nemesis and rivals who learn your braking (update 104)
 var crowd_fx               # the crowd reacts (update 63)
+var haptics = Haptics.new()   # phone vibration: hits, crashes, kerbs, slides (update 110)
 var _audible: Array = []   # rivals whose sound is on (update 64)
 var track_life             # helicopter and night fireworks (update 65)
 var finish_t := 0.0
@@ -493,6 +495,7 @@ func _build() -> void:
 		trails = StyleFx.Trails.new()
 		add_child(trails)
 	hud.setup(self, player)
+	haptics.setup(game, self)
 	if not cfg.mode in ["drift", "drag"]:
 		crowd_fx = preload("res://scripts/crowd_fx.gd").new()
 		add_child(crowd_fx)
@@ -1617,8 +1620,7 @@ func _on_player_impact(_c, strength: float, _pos: Vector3, _other) -> void:
 		radio.event("hit", strength)
 	if crowd_fx:
 		crowd_fx.event("hit", strength)
-	if game.setting("haptics"):
-		Input.vibrate_handheld(int(30 + strength * 120))
+	haptics.hit(strength, _other)
 
 
 func player_info() -> Dictionary:
@@ -1958,6 +1960,7 @@ func _process(delta: float) -> void:
 	if phase == "loading":
 		return
 	_shots(delta)
+	haptics.tick(delta, phase == "racing" and player != null and cam != null and cam.target == player and not state.get(player, {}).get("finished", false))
 	if _ui_test_on and phase == "racing":
 		_ui_test()
 	if rline and player:
@@ -2945,6 +2948,26 @@ func _ui_test() -> void:
 				ev.pressed = false
 				hud._input(ev)
 				print("UI pad ", pad, " pressed=", on)
+		if hud.pads.has("wheel"):
+			# the steering wheel (update 110): thumb on the right of the rim, turned a quarter
+			# clockwise, steers right; let go and it straightens (checked at the next step)
+			var wr: Rect2 = hud.pads.wheel.get_global_rect()
+			var wc := wr.get_center()
+			var rad := wr.size.x * 0.4
+			var wt := InputEventScreenTouch.new()
+			wt.index = 4
+			wt.position = wc + Vector2(rad, 0)
+			wt.pressed = true
+			hud._input(wt)
+			for k in 9:
+				var wd := InputEventScreenDrag.new()
+				wd.index = 4
+				var a := (k + 1) * PI * 0.5 / 9.0
+				wd.position = wc + Vector2(cos(a), sin(a)) * rad
+				hud._input(wd)
+			print("UI wheel turned deg=", snappedf(rad_to_deg(hud.wheel_ang), 1.0), " steer=", snappedf(hud.steer_input(), 0.01), " pressed=", hud.pads.wheel.get_meta("pressed", false))
+			wt.pressed = false
+			hud._input(wt)
 		var vs := get_viewport().get_visible_rect().size
 		var down := InputEventScreenTouch.new()
 		down.index = 5
@@ -2962,6 +2985,8 @@ func _ui_test() -> void:
 	elif _ui_step == 2 and t > 5.0:
 		_ui_step = 3
 		print("UI look after release hold=", cam.look_hold, " yaw=", snappedf(cam.look_yaw, 0.01))
+		if hud.pads.has("wheel"):
+			print("UI wheel after release deg=", snappedf(rad_to_deg(hud.wheel_ang), 1.0))
 		_reset_player()
 		print("UI reset done")
 	elif _ui_step == 3 and t > 6.0:

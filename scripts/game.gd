@@ -243,7 +243,7 @@ func default_save() -> Dictionary:
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "sfx": 0.9, "engine": 0.9, "music": 0.6,
-			"haptics": true, "difficulty": 1, "damage": true, "tilt_invert": false,
+			"haptics": true, "haptics_level": 2, "wheel_sens": 1.0, "difficulty": 1, "damage": true, "tilt_invert": false,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
 			"show_fps": false, "touch_layout": {}, "songs_off": [], "radio": true,
 		},
@@ -601,7 +601,7 @@ func _sanitize() -> void:
 	var lay := {}
 	for n in st.touch_layout:
 		var e = st.touch_layout[n]
-		if e is Dictionary and str(n) in ["left", "right", "gas", "brake", "hand", "up", "down", "nos"]:
+		if e is Dictionary and str(n) in ["left", "right", "gas", "brake", "hand", "up", "down", "nos", "wheel"]:
 			lay[str(n)] = {"x": clampf(float(e.get("x", 0.5)), 0.0, 1.0), "y": clampf(float(e.get("y", 0.5)), 0.0, 1.0), "s": clampf(float(e.get("s", 1.0)), 0.5, 1.8)}
 	st.touch_layout = lay
 	# songs switched off (build 47): known song ids only, and never all of them
@@ -618,7 +618,9 @@ func _sanitize() -> void:
 	st.songs_off = off
 	if typeof(st.get("line")) != TYPE_STRING:
 		st.line = line_mode_from(st.get("line"))
-	st.controls = st.controls if st.controls in ["buttons", "tilt"] else "buttons"
+	st.controls = st.controls if st.controls in ["buttons", "tilt", "wheel"] else "buttons"
+	st.haptics_level = clampi(st.haptics_level, 1, 3)
+	st.wheel_sens = clampf(st.wheel_sens, 0.5, 2.0)
 	st.units = st.units if st.units in ["mph", "kmh"] else "mph"
 	st.line = st.line if st.line in ["off", "braking", "full"] else "full"
 	st.camera = clampi(st.camera, 0, 3)

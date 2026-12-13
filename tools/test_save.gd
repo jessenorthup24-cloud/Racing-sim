@@ -161,6 +161,27 @@ func _run() -> void:
 	check("old save: stats merged", int(g.save.stats.wins) == 3 and g.save.stats.has("races"))
 	check("old save: settings sane", int(g.setting("quality")) <= 2 and not g.save.settings.has("fps") and g.setting("line") == "full" and g.setting("controls") == "buttons" and g.setting("abs") == true and int(g.setting("camera")) == 2)
 	check("old save: new fields present", g.save.has("xp") and g.save.goals_claimed is Array)
+	check("old save: wheel and vibration defaults", int(g.setting("haptics_level")) == 2 and absf(float(g.setting("wheel_sens")) - 1.0) < 1e-6)
+	g.free()
+	# 6a. the steering wheel and vibration strength (update 110) keep, and bad values are fixed
+	_wipe()
+	g = _game()
+	g.set_setting("controls", "wheel")
+	g.set_setting("wheel_sens", 1.4)
+	g.set_setting("haptics_level", 3)
+	g.save.settings.touch_layout = {"wheel": {"x": 0.12, "y": 0.8, "s": 1.2}}
+	g.save_game()
+	g.free()
+	g = _game()
+	check("wheel: steering mode kept", g.setting("controls") == "wheel" and absf(float(g.setting("wheel_sens")) - 1.4) < 1e-6)
+	check("wheel: vibration strength kept", int(g.setting("haptics_level")) == 3)
+	check("wheel: moved wheel kept", (g.setting("touch_layout") as Dictionary).has("wheel"))
+	g.save.settings.haptics_level = 9
+	g.save.settings.wheel_sens = 7.0
+	g.save_game()
+	g.free()
+	g = _game()
+	check("wheel: bad values clamped", int(g.setting("haptics_level")) == 3 and absf(float(g.setting("wheel_sens")) - 2.0) < 1e-6)
 	g.free()
 	# 6b. lap records and ghosts from before the street circuits were reshaped (build 10) go, once
 	_wipe()

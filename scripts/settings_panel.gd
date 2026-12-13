@@ -24,12 +24,20 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 			sl.set_value_no_signal(float(game.setting("steer_sens")))
 			var cb: CheckButton = tilt_rows[1].get_child(tilt_rows[1].get_child_count() - 1)
 			cb.set_pressed_no_signal(bool(game.setting("tilt_invert")))))
-	v.add_child(choice_row("Steering", ["Buttons", "Tilt"], 1 if game.setting("controls") == "tilt" else 0, func(i):
-		game.set_setting("controls", "tilt" if i == 1 else "buttons")
+	# the steering wheel (update 110): a wheel on the screen you turn with your thumb
+	var wheel_rows := [slider_row("Wheel sensitivity", 0.5, 2.0, game.setting("wheel_sens"), func(x): game.set_setting("wheel_sens", x))]
+	var modes := ["buttons", "tilt", "wheel"]
+	v.add_child(choice_row("Steering", ["Buttons", "Tilt", "Wheel"], maxi(0, modes.find(game.setting("controls"))), func(i):
+		game.set_setting("controls", modes[i])
 		for r in tilt_rows:
-			r.visible = i == 1))
+			r.visible = i == 1
+		for r in wheel_rows:
+			r.visible = i == 2))
 	for r in tilt_rows:
 		r.visible = game.setting("controls") == "tilt"
+		v.add_child(r)
+	for r in wheel_rows:
+		r.visible = game.setting("controls") == "wheel"
 		v.add_child(r)
 	v.add_child(choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
 	v.add_child(choice_row("Camera", ["Chase", "Close", "Hood", "Bumper", "Cockpit"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
@@ -74,7 +82,13 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(toggle_row(game, "Dee on the radio", "radio", "Short calls from Dee during a race: gaps, places, the last lap" + (", from the next race" if in_race else "")))
 	if not in_race:
 		v.add_child(songs_row(game))
-	v.add_child(toggle_row(game, "Vibration", "haptics", ""))
+	# vibration (update 110): off, or how strong the hits, kerbs and slides feel
+	var hv: int = int(game.setting("haptics_level")) if game.setting("haptics") else 0
+	v.add_child(choice_row("Vibration", ["Off", "Light", "Medium", "Strong"], hv, func(i):
+		game.set_setting("haptics", i > 0)
+		if i > 0:
+			game.set_setting("haptics_level", i)
+			Input.vibrate_handheld(60, [0.0, 0.4, 0.7, 1.0][i])))
 
 
 ## Favourite songs (build 47): tap a song to switch it on or off. The soundtrack only plays the

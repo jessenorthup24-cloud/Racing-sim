@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Race HUD: position, lap, timing, speed and gear, minimap, start lights, messages, and the
-## multi-touch driving controls (steer buttons or tilt, throttle and brake pedals).
+## multi-touch driving controls (steer buttons, tilt or the steering wheel, throttle and brake pedals).
 
 const UI = preload("res://scripts/ui.gd")
 const Emblems := preload("res://scripts/emblems.gd")
@@ -77,6 +77,13 @@ var timing: Control        # lap time, best and delta
 var hints: Control   # how long the motion sensor has given nothing
 var sens := 1.0
 var manual := false
+# the steering wheel (update 110, Jesse): turn it with a thumb, it springs back when let go
+var wheel_mode := false
+var wheel_sens := 1.0
+var wheel_ang := 0.0       # radians, + clockwise (steers right)
+var wheel_touch := -1      # the finger turning it
+var _wheel_prev := 0.0     # that finger's last angle round the wheel's centre
+const WHEEL_LOCK := 120.0  # degrees of turn for full lock at sensitivity 1
 
 
 func setup(r, c) -> void:
@@ -84,9 +91,9 @@ func setup(r, c) -> void:
 	car = c
 	add_to_group("hud")
 	var game := get_node("/root/Game")
-	tilt = game.setting("controls") == "tilt"
-	tilt_invert = bool(game.setting("tilt_invert"))
-	sens = game.setting("steer_sens")
+	if OS.get_environment("APEX_CONTROLS") in ["buttons", "tilt", "wheel"]:
+		game.save.settings.controls = OS.get_environment("APEX_CONTROLS")   # test hook
+	_read_steer_settings(game)
 	manual = not game.setting("auto_gears")
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -117,9 +124,7 @@ func setup(r, c) -> void:
 ## After the pause menu's settings: steering mode, tilt, gears and the touch pads as now set.
 func reload_settings() -> void:
 	var game := get_node("/root/Game")
-	tilt = game.setting("controls") == "tilt"
-	tilt_invert = bool(game.setting("tilt_invert"))
-	sens = game.setting("steer_sens")
+	_read_steer_settings(game)
 	manual = not game.setting("auto_gears")
 	if fps_l:
 		fps_l.visible = bool(game.setting("show_fps"))
@@ -127,10 +132,20 @@ func reload_settings() -> void:
 		pads[n].queue_free()
 	pads.clear()
 	touches.clear()
+	wheel_touch = -1
+	wheel_ang = 0.0
 	if tilt_meter:
 		tilt_meter.queue_free()
 		tilt_meter = null
 	_build_pads()
+
+
+func _read_steer_settings(game) -> void:
+	tilt = game.setting("controls") == "tilt"
+	wheel_mode = game.setting("controls") == "wheel"
+	tilt_invert = bool(game.setting("tilt_invert"))
+	sens = game.setting("steer_sens")
+	wheel_sens = float(game.setting("wheel_sens"))
 
 
 func _corner_panel() -> PanelContainer:
@@ -358,15 +373,20 @@ const PAD_DEFAULTS := {
 	"drag": [Rect2(-254, -250, 230, 226), true],
 	# nitrous (build 82): above the steering arrows, a tap opens the bottle
 	"nos": [Rect2(24, -336, 150, 104), false],
+	# the steering wheel (update 110): bottom left, where the arrows sit; nitrous moves beside it
+	"wheel": [Rect2(20, -290, 270, 270), false],
 }
 
-const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down", "shift": "Shift", "nos": "Nitrous"}
+const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down", "shift": "Shift", "nos": "Nitrous", "wheel": "Steering wheel"}
 
 
-## Which buttons show: the steering arrows unless tilt steers, the shift buttons with manual gears.
+## Which buttons show: the steering arrows or the wheel (none with tilt), the shift buttons with
+## manual gears.
 static func pads_in_use(game) -> Array:
 	var out := []
-	if game.setting("controls") != "tilt":
+	if game.setting("controls") == "wheel":
+		out.append("wheel")
+	elif game.setting("controls") != "tilt":
 		out += ["left", "right"]
 	out += ["brake", "gas", "hand"]
 	if not game.setting("auto_gears"):
@@ -389,6 +409,9 @@ static func pad_rects(game, vs: Vector2, names: Array, use_layout := true) -> Di
 		if lh and n in ["left", "right"]:
 			# mirrored, the arrows keep their order: left arrow on the left of the pair
 			d.position.x = 186 if n == "left" else 24
+		if n == "nos" and "wheel" in names:
+			# with the wheel, nitrous sits low beside it, in reach of the same thumb
+			d.position = Vector2(304, -128)
 		var rr := Rect2(d.position * k, d.size * k)
 		if lh:
 			right = not right
@@ -451,6 +474,9 @@ func set_touch_visible(on: bool) -> void:
 static func draw_pad(c: Control, name: String, pressed: bool) -> void:
 	if name == "gas" and c.get_meta("as_shift", false):
 		name = "shift"
+	if name == "wheel":
+		draw_wheel(c, float(c.get_meta("ang", 0.0)), pressed)
+		return
 	var r := Rect2(Vector2.ZERO, c.size)
 	var bg := Color(1, 1, 1, 0.16) if pressed else Color(0.04, 0.045, 0.06, 0.38)
 	var border := UI.ACCENT if pressed and name in ["gas"] else (Color(1, 1, 1, 0.5) if pressed else Color(1, 1, 1, 0.22))
@@ -509,6 +535,41 @@ static func draw_pad(c: Control, name: String, pressed: bool) -> void:
 			c.draw_arc(cc, 30.0, deg_to_rad(-50), deg_to_rad(50), 12, col, 3.0, true)
 			c.draw_string(UI.display(700), cc + Vector2(-30, 9), "P", HORIZONTAL_ALIGNMENT_CENTER, 60, 26, col)
 			c.draw_string(UI.display(700), Vector2(0, c.size.y - 12), "HANDBRAKE", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 14, col)
+
+
+## The on-screen steering wheel (update 110): a round rim with a grip on each side, three spokes,
+## a hub and a stripe at twelve o'clock, all turned by `ang`. Behind it a faint track shows how far
+## it is from straight ahead.
+static func draw_wheel(c: Control, ang: float, pressed: bool) -> void:
+	var m := c.size * 0.5
+	var r := minf(c.size.x, c.size.y) * 0.5 - 4.0
+	var col := Color(1, 1, 1, 0.92 if pressed else 0.74)
+	var dark := Color(0.04, 0.045, 0.06, 0.42 if pressed else 0.34)
+	c.draw_circle(m, r, dark)
+	c.draw_arc(m, r, 0.0, TAU, 72, Color(1, 1, 1, 0.5 if pressed else 0.2), 2.0, true)
+	# how far it's turned: an accent arc from twelve o'clock along the outer edge
+	if absf(ang) > 0.02:
+		var top := -PI * 0.5
+		c.draw_arc(m, r - 3.0, top, top + ang, 32, Color(UI.ACCENT, 0.85), 4.0, true)
+	c.draw_set_transform(m, ang, Vector2.ONE)
+	var rr := r - 20.0
+	var rim_w := clampf(r * 0.13, 12.0, 20.0)
+	c.draw_arc(Vector2.ZERO, rr, 0.0, TAU, 72, col, rim_w, true)
+	# thicker grips at quarter to three, where the thumbs go
+	for side in [0.0, PI]:
+		c.draw_arc(Vector2.ZERO, rr, side - 0.42, side + 0.42, 16, Color(col, minf(col.a + 0.08, 1.0)), rim_w + 6.0, true)
+	# the stripe at twelve o'clock shows which way is straight ahead
+	c.draw_arc(Vector2.ZERO, rr, -PI * 0.5 - 0.11, -PI * 0.5 + 0.11, 8, UI.ACCENT, rim_w + 2.0, true)
+	# three spokes and a hub
+	var hub := rr * 0.3
+	var sw := clampf(r * 0.1, 9.0, 16.0)
+	for a in [0.0, PI, PI * 0.5]:
+		var d := Vector2(cos(a), sin(a))
+		c.draw_line(d * hub * 0.8, d * (rr - rim_w * 0.4), col, sw, true)
+	c.draw_circle(Vector2.ZERO, hub, Color(0.07, 0.075, 0.09, 0.95))
+	c.draw_arc(Vector2.ZERO, hub, 0.0, TAU, 40, col, 3.0, true)
+	c.draw_circle(Vector2.ZERO, hub * 0.32, Color(UI.ACCENT, 0.9))
+	c.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_tilt() -> void:
@@ -682,7 +743,12 @@ func show_hints() -> void:
 	hints.custom_minimum_size = Vector2(500, 0)
 	var v := UI.vbox(6)
 	v.add_child(UI.caps("How to drive", 12, UI.ACCENT))
-	var lines := ["Tilt the phone like a wheel to steer" if tilt else "Hold ◀ ▶ to steer: a tap is a small correction",
+	var steer_hint := "Hold ◀ ▶ to steer: a tap is a small correction"
+	if tilt:
+		steer_hint = "Tilt the phone like a wheel to steer"
+	elif wheel_mode:
+		steer_hint = "Turn the wheel with your thumb to steer: it straightens when you let go"
+	var lines := [steer_hint,
 		"Right pedal: throttle  ·  left pedal: brake" + ("  ·  + and − change gear" if manual else ""),
 		"Swipe the middle of the screen to look around the car",
 		"Camera button changes the view  ·  the line on the road turns red where you should brake"]
@@ -883,6 +949,14 @@ func _input(event: InputEvent) -> void:
 			if mirror_b and mirror_b.is_visible_in_tree() and mirror_b.get_global_rect().grow(10).has_point(event.position):
 				touches[event.index] = "back"
 				look_back.emit(true)
+			elif p == "wheel":
+				# the newest thumb on the wheel turns it, from wherever the wheel is now
+				for k in touches.keys():
+					if touches[k] == "wheel":
+						touches.erase(k)
+				touches[event.index] = "wheel"
+				wheel_touch = event.index
+				_wheel_prev = _wheel_angle_at(event.position)
 			elif p != "":
 				touches[event.index] = p
 				_on_pad_down(p)
@@ -894,10 +968,14 @@ func _input(event: InputEvent) -> void:
 				if touches[event.index] == "back":
 					look_back.emit(false)
 				touches.erase(event.index)
+			if event.index == wheel_touch:
+				wheel_touch = -1
 				_set_look_hold()
 		_refresh_pads()
 	elif event is InputEventScreenDrag:
-		if touches.get(event.index, "") == "look":
+		if touches.get(event.index, "") == "wheel":
+			_turn_wheel(event.position)
+		elif touches.get(event.index, "") == "look":
 			var vs := get_viewport().get_visible_rect().size
 			# drag across the whole screen for a full turn round the car
 			race.cam.look(-event.relative.x / vs.x * TAU * 1.15, event.relative.y / vs.y * 1.6)
@@ -929,10 +1007,44 @@ func _set_look_hold() -> void:
 func _pad_at(pos: Vector2) -> String:
 	for name in pads:
 		var c: Control = pads[name]
+		if name == "wheel":
+			# round: a little past the rim counts, the square's corners don't
+			var gr := c.get_global_rect()
+			if pos.distance_to(gr.get_center()) <= minf(gr.size.x, gr.size.y) * 0.5 + 18.0:
+				return name
+			continue
 		var r := c.get_global_rect().grow(14)
 		if r.has_point(pos):
 			return name
 	return ""
+
+
+## The angle of a point round the wheel's centre, in radians.
+func _wheel_angle_at(pos: Vector2) -> float:
+	if not pads.has("wheel"):
+		return 0.0
+	var v: Vector2 = pos - pads.wheel.get_global_rect().get_center()
+	return v.angle()
+
+
+## The thumb moved on the wheel: turn it by the change in the thumb's angle round the centre, like
+## a real wheel. Close to the hub the angle jumps about, so there it only follows along.
+func _turn_wheel(pos: Vector2) -> void:
+	if not pads.has("wheel"):
+		return
+	var gr: Rect2 = pads.wheel.get_global_rect()
+	var a := _wheel_angle_at(pos)
+	if pos.distance_to(gr.get_center()) > minf(gr.size.x, gr.size.y) * 0.13:
+		var lock := deg_to_rad(WHEEL_LOCK) / clampf(wheel_sens, 0.5, 2.0)
+		wheel_ang = clampf(wheel_ang + wrapf(a - _wheel_prev, -PI, PI), -lock, lock)
+		_wheel_redraw()
+	_wheel_prev = a
+
+
+func _wheel_redraw() -> void:
+	if pads.has("wheel") and absf(float(pads.wheel.get_meta("ang", 0.0)) - wheel_ang) > 0.002:
+		pads.wheel.set_meta("ang", wheel_ang)
+		pads.wheel.queue_redraw()
 
 
 func _on_pad_down(p: String) -> void:
@@ -948,9 +1060,8 @@ func _on_pad_down(p: String) -> void:
 		car.shift_up()
 	elif p == "down":
 		car.shift_down()
-	var game := get_node("/root/Game")
-	if game.setting("haptics"):
-		Input.vibrate_handheld(12)
+	if race and race.haptics:
+		race.haptics.tap()
 
 
 func _refresh_pads() -> void:
@@ -995,6 +1106,14 @@ func steer_input() -> float:
 		x = signf(x) * pow(minf(absf(x), 1.0), 1.25)
 		tilt_value = clampf(x, -1.0, 1.0)
 		return tilt_value
+	if wheel_mode:
+		var lock := deg_to_rad(WHEEL_LOCK) / clampf(wheel_sens, 0.5, 2.0)
+		var w := clampf(wheel_ang / lock, -1.0, 1.0)
+		if absf(w) < 0.03:
+			return 0.0
+		w = signf(w) * (absf(w) - 0.03) / 0.97
+		# a little softer round the centre for small corrections, full lock at the same turn
+		return signf(w) * pow(absf(w), 1.15)
 	# buttons build up like a keyboard wheel: a tap is a small correction, a hold is full lock;
 	# letting go or switching sides returns quickly
 	var want := (1.0 if steer_r else 0.0) - (1.0 if steer_l else 0.0)
@@ -1085,6 +1204,14 @@ func _process(delta: float) -> void:
 			pads.gas.queue_redraw()
 	if tilt_meter:
 		tilt_meter.queue_redraw()
+	if wheel_mode and OS.get_environment("APEX_WHEELSHOT") != "" and pads.has("wheel"):
+		wheel_ang = deg_to_rad(float(OS.get_environment("APEX_WHEELSHOT")))   # test hook: screenshots
+		pads.wheel.set_meta("pressed", true)
+		_wheel_redraw()
+	elif wheel_mode and wheel_touch < 0 and wheel_ang != 0.0:
+		# let go: the wheel springs back to straight ahead, full lock to centre in about a quarter second
+		wheel_ang = move_toward(wheel_ang, 0.0, delta * 9.0)
+		_wheel_redraw()
 	if _tick > 0.0:
 		return
 	_tick = 0.05
