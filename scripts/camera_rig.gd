@@ -2,6 +2,7 @@ extends Camera3D
 ## Chase, close chase, hood, bumper and cockpit cameras with speed-sensitive field of view and shake.
 
 const Cockpit = preload("res://scripts/cockpit.gd")
+const HelmetCam = preload("res://scripts/helmet_cam.gd")
 
 var target: Node3D
 var mode := 0
@@ -11,6 +12,9 @@ const ORDER := [0, 1, 4, 2, 3]
 ## The cockpit view: built on first use for the player's car, shown only while it is the view.
 var cockpit: Node3D = null
 var _sway := Vector3.ZERO
+## The helmet cam's overlay over the cockpit view (update 110): built with the cockpit, shown with it
+var helmet: CanvasLayer = null
+var _focus_attr: CameraAttributesPractical = null
 
 
 static func next_mode(m: int) -> int:
@@ -330,6 +334,11 @@ func _process(delta: float) -> void:
 	var live := in_cockpit()
 	if cockpit != null and is_instance_valid(cockpit):
 		cockpit.set_live(live)
+	if helmet != null:
+		helmet.visible = live
+	# the helmet cam's soft focus: the cabin close to the eyes drifts out of focus, the road beyond
+	# the glass stays sharp (a near depth-of-field blur, drawn at half size by the renderer)
+	attributes = _focus_attr if live and _focus_attr != null else null
 	if not live:
 		if near < 0.05:
 			near = 0.08
@@ -347,6 +356,21 @@ func _process(delta: float) -> void:
 	var sc := get_tree().current_scene
 	cockpit.rain = 1.0 if sc != null and sc.get("wet") == true else 0.0
 	cockpit.tick(delta, get_tree().get_nodes_in_group("cars"))
+	if helmet == null:
+		helmet = HelmetCam.new()
+		add_child(helmet)
+		# Low graphics keeps the helmet's edge and skips the blur
+		var gm = get_node_or_null("/root/Game")
+		var q := int(gm.setting("quality")) if gm and gm.has_method("setting") else 1
+		if q > 0 and OS.get_environment("APEX_NOBLUR") == "":
+			var a := CameraAttributesPractical.new()
+			a.dof_blur_near_enabled = true
+			a.dof_blur_near_distance = 1.3
+			a.dof_blur_near_transition = 1.1
+			a.dof_blur_amount = 0.06 if q == 1 else 0.08
+			_focus_attr = a
+			attributes = a
+	helmet.place(self, bool(car.night), Vector2(-_sway.x * 0.6, _sway.y * 0.6))
 
 
 ## Off the front corner of the focus car, low, drifting across its nose as the shot runs: the
