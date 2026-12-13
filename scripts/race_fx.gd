@@ -176,7 +176,7 @@ static func add_car_fx(c, night: bool, wet: bool, quality: int) -> void:
 		c.set_meta("spray", w)
 
 
-static func update_car_fx(c) -> void:
+static func update_car_fx(c, cam: Node3D = null) -> void:
 	var sp: GPUParticles3D = c.get_meta("sparks") if c.has_meta("sparks") else null
 	if sp:
 		var on: bool = c.scrape_t > 0.0
@@ -190,10 +190,16 @@ static func update_car_fx(c) -> void:
 			sp.emitting = on
 	var w: GPUParticles3D = c.get_meta("spray") if c.has_meta("spray") else null
 	if w:
-		var want: bool = c.speed > 11.0 and c.grounded >= 2
+		# spray only near the camera (build 109): past 70 m it's a few grey pixels in the rain haze,
+		# and every emitter that runs costs the phone a little each frame
+		var near: bool = cam == null or c.global_position.distance_squared_to(cam.global_position) < 70.0 * 70.0
+		var want: bool = c.speed > 11.0 and c.grounded >= 2 and near
 		if w.emitting != want:
 			w.emitting = want
-		w.amount_ratio = clampf((c.speed - 8.0) / 40.0, 0.15, 1.0)
+		if want:
+			var r := snappedf(clampf((c.speed - 8.0) / 40.0, 0.15, 1.0), 0.05)
+			if r != w.amount_ratio:
+				w.amount_ratio = r
 
 
 ## Rain that follows the camera: streaks fall through a box around the view, leaning back with speed.

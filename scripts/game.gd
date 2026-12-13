@@ -823,9 +823,14 @@ func apply_settings() -> void:
 	# frame runs the same number of 120 Hz physics steps (4 at 30, 2 at 60) instead of now 3,
 	# now 5, which shows as a stutter even when the average is right
 	Engine.physics_jitter_fix = 0.5
-	# no more physics catch-up per frame than the frame rate needs (plus one), so a slow frame
-	# slows the game for a moment instead of piling more work on the next one
-	Engine.max_physics_steps_per_frame = clampi(ceili(float(Engine.physics_ticks_per_second) / maxf(1.0, float(Engine.max_fps))) + 1, 2, 6)
+	# no physics catch-up beyond what the frame rate needs (build 109). It used to allow one step
+	# more, so a slow frame could slow the game for a moment; on a phone that runs close to its
+	# budget (rain races most of all) the fifth step made the frame miss the screen refresh, the
+	# next frame then asked for five again, and the game stuck at 20 fps until a pause let it reset.
+	# Now a slow frame slows the game by a hair for that frame and the next one is on time again.
+	# APEX_MAXSTEPS=<n> allows n extra steps, for comparing in tests.
+	var extra := int(OS.get_environment("APEX_MAXSTEPS")) if OS.get_environment("APEX_MAXSTEPS") != "" else 0
+	Engine.max_physics_steps_per_frame = clampi(ceili(float(Engine.physics_ticks_per_second) / maxf(1.0, float(Engine.max_fps))) + extra, 2, 6)
 	var vp := get_viewport()
 	if vp:
 		vp.scaling_3d_scale = render_scale()

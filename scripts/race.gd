@@ -484,7 +484,7 @@ func _build() -> void:
 	cam.far = 2500.0
 	cam.near = 0.08
 	cam.intro = 3.2 if not autopilot else 0.01
-	if wet:
+	if wet and OS.get_environment("APEX_NORAIN") == "":
 		rain = RaceFx.make_rain(self, q)
 		RaceFx.make_rain_audio(self)
 	hud = Hud.new()
@@ -710,7 +710,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	if wet:
 		c.curb_grip = 0.72
 		c.slip_scale = WET_GRIP
-	RaceFx.add_car_fx(c, builder.night, wet, _q)
+	RaceFx.add_car_fx(c, builder.night, wet and OS.get_environment("APEX_NOSPRAY") == "", _q)
 	if Toon.on:
 		StyleFx.toon_sparks(c, c.get_meta("sparks"))
 		if _q == 0 and not is_player:
@@ -916,9 +916,21 @@ func _move_street_lights() -> void:
 			l.global_position = near[i][1]
 
 
+var _burn := float(OS.get_environment("APEX_BURN")) if OS.get_environment("APEX_BURN") != "" else 0.0
+var _hiccup := float(OS.get_environment("APEX_HICCUP")) if OS.get_environment("APEX_HICCUP") != "" else 0.0
+
+
 func _physics_process(delta: float) -> void:
 	if phase == "loading":
 		return
+	if _burn > 0.0 and phase == "racing":
+		# test hook (APEX_BURN=ms): stand in for a slower phone processor, per physics step
+		var t_end := Time.get_ticks_usec() + int(_burn * 1000.0)
+		while Time.get_ticks_usec() < t_end:
+			pass
+		if _hiccup > 0.0 and race_time > _hiccup:
+			_hiccup = 0.0
+			OS.delay_msec(200)   # one long frame, as a phone gets now and then
 	if phase == "replay":
 		return
 	if phase == "rewind":
@@ -1800,6 +1812,9 @@ var _fps_acc := 0.0
 var _fps_n := 0
 var _fps_t := 0.0
 var _fps_on := -1
+var _wall_last := 0
+var _wall := PackedFloat32Array()   # APEX_FPSLOG: wall time of every racing frame, ms
+var _gpuw := PackedFloat32Array()   # and the graphics time of each
 var _hitch_t := 0.0
 
 
@@ -1817,9 +1832,16 @@ func _fps_log(delta: float) -> void:
 		if _fps_on == 1:
 			RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	if _fps_on == 0 or phase != "racing":
+		_wall_last = 0
 		return
+	var now := Time.get_ticks_usec()
+	if _wall_last > 0:
+		_wall.append((now - _wall_last) / 1000.0)
+	_wall_last = now
 	_fps_t += delta
-	_fps_acc += RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	var g_ms := RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	_gpuw.append(g_ms)
+	_fps_acc += g_ms
 	_fps_n += 1
 	if _fps_t > 3.0:
 		print("FPSLOG proc ms %.2f phys ms %.2f  frames %d in %.1f s  fps %.1f  gpu ms %.1f  cpu ms %.1f  draws %d prims %d" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, _fps_n, _fps_t, _fps_n / _fps_t, _fps_acc / _fps_n,
@@ -1867,7 +1889,7 @@ func _dyn_res(delta: float) -> void:
 		RenderingServer.viewport_set_measure_render_time(rid, true)
 	_dyn_gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
 	# processor time this frame: scripts, the physics steps it ran, and preparing the drawing
-	var ticks := float(Engine.physics_ticks_per_second) * delta
+	var ticks := minf(float(Engine.physics_ticks_per_second) * delta, float(Engine.max_physics_steps_per_frame))
 	_dyn_cpu += (Performance.get_monitor(Performance.TIME_PROCESS) + Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * ticks) * 1000.0 \
 		+ RenderingServer.viewport_get_measured_render_time_cpu(rid)
 	_dyn_n += 1
@@ -1942,7 +1964,14 @@ func _dyn_res(delta: float) -> void:
 		_dyn_good = 0
 
 
+var _vsync_us := int(float(OS.get_environment("APEX_VSYNC")) * 1000.0) if OS.get_environment("APEX_VSYNC") != "" else 0
+
+
 func _process(delta: float) -> void:
+	if _vsync_us > 0:
+		# test hook (APEX_VSYNC=ms): hold each frame to the next refresh, as a phone's screen does
+		var now := Time.get_ticks_usec()
+		OS.delay_usec(_vsync_us - now % _vsync_us)
 	if phase == "racing" and race_time > 2.0 and OS.get_environment("APEX_DRAWPROBE") != "":
 		load("res://tools/probe_draw.gd").new().dump(self)
 		get_tree().quit()
@@ -1970,7 +1999,7 @@ func _process(delta: float) -> void:
 	elif ghost and player and phase in ["racing", "finished"] and not state[player].finished:
 		ghost.show_at(race_time - state[player].lap_start)
 	for c in cars:
-		RaceFx.update_car_fx(c)
+		RaceFx.update_car_fx(c, cam)
 	if rain:
 		RaceFx.update_rain(rain, cam, cam.target if cam else player)
 	if speed_lines and player:
@@ -2144,6 +2173,23 @@ func _show_results() -> void:
 			print("DRIFT score %d medal %d chains %d best_chain %d longest %.1f" % [drift_mode.total, res.medal, drift_mode.chains, drift_mode.best_chain, drift_mode.longest])
 	if OS.get_environment("APEX_TEST") != "":
 		print("PASSES %d" % passes)
+		if _wall.size() > 10:
+			# frame wall time per fifth of the race, to see anything that builds up as it goes
+			var nb := 10
+			var n5 := _wall.size() / nb
+			var parts := []
+			for k in nb:
+				var a := _wall.slice(k * n5, (k + 1) * n5)
+				var sum := 0.0
+				for x in a:
+					sum += x
+				a.sort()
+				parts.append("%.1f" % (sum / a.size()))
+			print("WALLMS ", "  ".join(parts))
+			var gs := 0.0
+			for x in _gpuw:
+				gs += x
+			print("GPUMS avg %.2f over %d frames" % [gs / maxi(1, _gpuw.size()), _gpuw.size()])
 		if rivals:
 			print("RIVALRES ", rivals.result())
 		for r in rows:
