@@ -36,6 +36,17 @@ static var listener_vel := Vector3.ZERO
 ## field on a phone speaker (audio mix, build 81). Radio eases it in and out.
 static var duck := 0.0
 var _shot_i := 0
+## Revving on the line and the getaway (update 112, Jesse: the revs on the line were weak, most of
+## all in drag races). The line revs now play the on-throttle loops (before, the line's throttle
+## never reached the sound, so the revs played the thin overrun loop), run louder on the grid and
+## for the first seconds after the green, bounce off the limiter with a crackle, and a launch with
+## real revs barks. Drag runs set a bigger lift (line_lift).
+var line_lift := 3.5          # dB on top while revving on the line
+var _launch_lift := 0.0       # dB that fades out over the first seconds after the green
+var _bang_t := 0.0            # limiter crackle: seconds to the next allowed pop
+var _was_pre := false
+var _lim_was := false
+static var _bus := -1
 const START := {"car": "car_start", "sports_car": "sports_car_start", "muscle_car": "muscle_car_start", "supercar": "supercar_start",
 	"rally_car": "rally_car_start", "race_car": "race_car_start", "truck": "truck_start", "van": "van_start"}
 
@@ -81,6 +92,10 @@ func setup(c, is_player: bool, volume_db: float) -> void:
 		d.volume_db = -80.0
 		d.play()
 		loops.append([d, e.decel])
+	if not positional:
+		var bus := engine_bus()
+		for l in loops:
+			l[0].bus = bus
 	gains.resize(loops.size())
 	tyre = _player()
 	tyre.stream = stream("tyres", "tyre_squeal_loop", true)
@@ -131,6 +146,33 @@ func _player() -> Node:
 	p.bus = "Master"
 	add_child(p)
 	return p
+
+
+## The player's own engine goes through a bus of its own (update 112) with a lift in the low mids
+## that a phone speaker can still play, and a compressor that keeps the rev loud and even. Made
+## once, the first time it's needed.
+static func engine_bus() -> String:
+	if _bus < 0 or _bus >= AudioServer.bus_count or AudioServer.get_bus_name(_bus) != "Engine":
+		_bus = AudioServer.get_bus_index("Engine")
+		if _bus < 0:
+			AudioServer.add_bus()
+			_bus = AudioServer.bus_count - 1
+			AudioServer.set_bus_name(_bus, "Engine")
+			AudioServer.set_bus_send(_bus, "Master")
+			var eq := AudioEffectEQ6.new()
+			# 32, 100, 320, 1000, 3200, 10000 Hz
+			eq.set_band_gain_db(1, 2.0)
+			eq.set_band_gain_db(2, 4.5)
+			eq.set_band_gain_db(3, 2.0)
+			AudioServer.add_bus_effect(_bus, eq)
+			var cmp := AudioEffectCompressor.new()
+			cmp.threshold = -18.0
+			cmp.ratio = 3.5
+			cmp.attack_us = 2000.0
+			cmp.release_ms = 120.0
+			cmp.gain = 2.0
+			AudioServer.add_bus_effect(_bus, cmp)
+	return "Engine"
 
 
 func set_active(on: bool) -> void:
@@ -192,6 +234,7 @@ func _process(delta: float) -> void:
 				var vl: float = listener_vel.dot(to) * 2.0
 				dop = clampf((343.0 - vl) / (343.0 - vs), 0.8, 1.25)
 		_dop = lerpf(_dop, dop, 1.0 - exp(-delta * 8.0))
+	lift += _line(delta)
 	if electric:
 		var sp: float = clampf(absf(car.speed) / 75.0, 0.0, 1.0)
 		var w := [clampf(1.0 - sp * 2.5, 0.0, 1.0), clampf(1.0 - absf(sp - 0.45) * 2.6, 0.0, 1.0), clampf((sp - 0.4) * 2.0, 0.0, 1.0)]
@@ -212,7 +255,11 @@ func _process(delta: float) -> void:
 			i += 1
 		var t := clampf((r - at[i]) / (at[i + 1] - at[i]), 0.0, 1.0)
 		var near_idle := clampf(1.0 - (r - at[0]) / (at[1] - at[0]), 0.0, 1.0)
-		var on := maxf(car.throttle_eff, near_idle)
+		var thr: float = car.throttle_eff
+		if car.prestart:
+			# on the line the throttle goes to the revs, not the wheels: engine_load carries it
+			thr = maxf(thr, car.engine_load)
+		var on := maxf(thr, near_idle)
 		if car.limiter > 0.0:
 			on *= 0.5
 		var want := PackedFloat32Array()
@@ -227,7 +274,7 @@ func _process(delta: float) -> void:
 			_setv(p, vol + lift + maxf(linear_to_db(gains[j]), -80.0))
 	# tyres
 	var sk: float = car.skid if car.grounded > 0 else 0.0
-	_setv(tyre, (vol - 4.0) + lift * 1.5 + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0))
+	_setv(tyre, (vol - 4.0) + (near_boost if positional else 0.0) * 1.5 + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0))
 	tyre.pitch_scale = (0.9 + sk * 0.2) * _dop
 	if wind:
 		var w := clampf((absf(car.speed) - 8.0) / 70.0, 0.0, 1.0)
@@ -257,6 +304,42 @@ func _process(delta: float) -> void:
 	if car.on_curb and absf(car.speed) > 8.0 and _curb_t <= 0.0:
 		_curb_t = 0.45
 		_shot("tyres", "rumble_strip", -8.0)
+
+
+## The line and the getaway: returns the extra dB for the engine this frame, and plays the
+## limiter crackle and the launch bark.
+func _line(delta: float) -> float:
+	var pre: bool = car.prestart
+	var x: float = car.rpm / maxf(float(car.spec.redline), 1.0)
+	if _bang_t > 0.0:
+		_bang_t -= delta
+	if pre:
+		# a hit on the limiter on the line: the revs bounce (the loops dip for a moment) and,
+		# on a car with some bark, a pop now and then
+		var lim: bool = x >= 0.94
+		if lim and not _lim_was:
+			car.limiter = maxf(car.limiter, 0.07)
+			if not electric and _bang_t <= 0.0 and (car.spec.race or engine in ["muscle_car", "sports_car", "supercar", "rally_car", "race_car"]) and randf() < 0.55:
+				_shot("driving", "backfire_0%d" % (1 + randi() % 3), -9.0)
+				_bang_t = 0.6
+		_lim_was = lim
+		if car.limiter > 0.0:
+			car.limiter -= delta
+	elif _was_pre:
+		# the green: a launch with real revs barks, and the engine stays up front for a few seconds
+		_launch_lift = line_lift + 1.5
+		if not electric and x > 0.4:
+			if car.spec.get("turbo", false) and engine != "truck":
+				_shot("driving", "anti_lag_01", -10.0)
+			elif engine in ["muscle_car", "sports_car", "supercar", "rally_car", "race_car"] or car.spec.race:
+				_shot("driving", "backfire_0%d" % (1 + randi() % 3), -7.0)
+	_was_pre = pre
+	if _launch_lift > 0.0:
+		_launch_lift = maxf(0.0, _launch_lift - delta * (line_lift + 1.5) / 3.0)
+	if pre:
+		# louder the harder it's revved, so the idle on the grid stays where it was
+		return line_lift * clampf((x - 0.12) * 2.5, 0.0, 1.0)
+	return _launch_lift
 
 
 func _on_shift(_c, g: int) -> void:

@@ -74,6 +74,7 @@ var nos_t := 0.0         # seconds of burn left
 var nos_hex := "3d7bff"  # flame colour
 var nos_fx: Node3D = null
 var _launch_rpm := 0.0
+var _zone := Vector2.ZERO   # launch_zone(), worked out once per spec
 var drift_assist := false
 var drift := 0.0
 var drift_beta := 0.0            # signed slide angle in radians (negative: tail out to the left)
@@ -224,6 +225,7 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	mass = spec.mass
 	mass_static = spec.mass
 	t_peak = Perf.torque_peak(spec)
+	_zone = Vector2.ZERO
 	misalign = spec.get("misalign", 0.0)
 	collision_layer = 2
 	collision_mask = 1 | 2
@@ -646,10 +648,11 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 
 
 ## The best revs for a start, as a share of the redline: x to y.
+## Each car has its own (update 112), worked out from its power, gearing and grip by Perf.
 func launch_zone() -> Vector2:
-	if spec.get("electric", false):
-		return Vector2(0.45, 0.65)
-	return Vector2(0.60, 0.78) if spec.get("race", false) else Vector2(0.55, 0.73)
+	if _zone == Vector2.ZERO:
+		_zone = Perf.launch_zone(spec)
+	return _zone
 
 
 ## Judge the revs as the lights go green and set up the getaway. Returns "perfect", "good",
@@ -677,16 +680,21 @@ func launch() -> String:
 			launch_grip = 0.6
 			launch_t = 1.1
 	else:
-		launch_mul = 1.15
+		# a perfect launch feeds in just enough to hook up: a car with far more pull in first than
+		# its tyres can hold gets its clutch slipped to match the grip (update 112), so on a big
+		# muscle car the green is about control, not more power
+		launch_mul = 1.15 * clampf(1.25 / maxf(Perf.launch_over(spec), 0.01), 0.6, 1.0)
 		launch_grip = 1.05
 		launch_push = 0.16
 		launch_t = 1.8
 	_launch_len = launch_t
 	launch_hold = 1.0 if kind == "perfect" else (0.9 if kind == "good" else 0.0)
-	_launch_rpm = rpm if launch_hold > 0.0 else 0.0
+	# an electric motor drives straight from rest; holding it at launch revs only costs torque
+	_launch_rpm = rpm if launch_hold > 0.0 and not spec.electric else 0.0
 	# the throttle you were holding on the line carries straight on, rather than easing in
 	# from nothing (which dropped the needle to idle for a moment at the green)
 	throttle_eff = maxf(throttle_eff, maxf(_rev_in, launch_hold))
+	limiter = 0.0   # the line's limiter bounce (sound) never cuts the getaway
 	prestart = false
 	return kind
 
@@ -837,9 +845,12 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 	if prestart and frozen_input:
 		# revving on the line: the needle climbs while the throttle is held and drops when it is
 		# let go, a little slower than in a free rev so it can be held in the green with taps
+		# update 112: a sharper rise, quickest on the light high-revving engines, so a stab of the
+		# throttle snaps the revs up the way a real free rev does
 		var tgt := idle + _rev_in * (red - idle)
 		var span := red - idle
-		rpm = move_toward(rpm, tgt, dt * span * (0.95 if tgt > rpm else 0.75))
+		var snap: float = {"race_car": 1.4, "supercar": 1.35, "sports_car": 1.3, "rally_car": 1.3, "truck": 0.9, "van": 0.95}.get(spec.get("sound", "car"), 1.15)
+		rpm = move_toward(rpm, tgt, dt * span * (snap if tgt > rpm else 0.8))
 		if rpm >= red * 0.995:
 			rpm = red * 0.95   # limiter
 		engine_load = _rev_in
@@ -1238,7 +1249,9 @@ func _process(delta: float) -> void:
 		_roll = lerpf(_roll, want_r, kk)
 		_pitch = lerpf(_pitch, want_p, kk)
 		var rb := Basis.from_euler(Vector3(_pitch, 0.0, _roll))
-		model.transform = Transform3D(rb, _body_pivot - rb * _body_pivot)
+		var lean := Transform3D(rb, _body_pivot - rb * _body_pivot)
+		shake_xf = _engine_shake(delta)
+		model.transform = lean * shake_xf
 	if scrape_t > 0.0:
 		scrape_t -= delta
 	if lamps:
@@ -1249,6 +1262,90 @@ func _process(delta: float) -> void:
 		lights_mat[0].emission_energy_multiplier = e
 	if _deform_cooldown > 0.0:
 		_deform_cooldown -= delta
+
+
+# ---------------------------------------------------------------- engine shake
+## The body shakes on its mounts with the engine (update 112, Jesse: cars sat dead still while
+## revving). Three parts, all strongest standing still and fading as the car gets going:
+## - idle shudder: a quick rock and bob that eases as the revs rise (a lumpy lope on muscle cars
+##   and trucks, a tight buzz on race cars),
+## - torque reaction: a longitudinal engine twists the body about its length as it revs (front
+##   engine, rear drive), a transverse one rocks it fore and aft, and a stab of the throttle
+##   kicks it over further and lets it settle back on the springs,
+## - a fine buzz near the redline.
+## Electric cars stay still. shake_xf is the shake alone; the cockpit camera takes out most of it.
+const SHAKE := {
+	# idle rock (deg), lope (0 smooth .. 1 lumpy), torque twist (deg), high rev buzz (deg), rock Hz
+	"muscle_car": [0.6, 1.0, 1.7, 0.14, 7.0], "truck": [0.55, 0.6, 1.35, 0.11, 5.5],
+	"van": [0.4, 0.3, 0.95, 0.09, 6.5], "car": [0.34, 0.25, 0.9, 0.09, 8.0],
+	"sports_car": [0.25, 0.2, 0.8, 0.1, 9.0], "supercar": [0.22, 0.25, 0.75, 0.11, 9.5],
+	"rally_car": [0.3, 0.35, 0.85, 0.11, 9.0], "race_car": [0.18, 0.15, 0.45, 0.13, 11.0]}
+var shake_xf := Transform3D.IDENTITY
+var shake_on := true
+var _sh_t := 0.0
+var _sh_tw := 0.0          # torque twist angle (rad) on its spring
+var _sh_tv := 0.0          # and its rate
+var _sh_prev_rpm := 900.0
+var _sh_seed := 0.0
+var _sh_jit := Vector2.ZERO
+
+
+func _engine_shake(delta: float) -> Transform3D:
+	if not shake_on or spec.get("electric", false) or delta <= 0.0:
+		_sh_tw = 0.0
+		_sh_tv = 0.0
+		return Transform3D.IDENTITY
+	if _sh_seed == 0.0:
+		_sh_seed = randf_range(1.0, 50.0)
+	var p: Array = SHAKE.get(spec.get("sound", "car"), SHAKE.car)
+	var a_rock: float = p[0]
+	var lope: float = p[1]
+	var a_tw: float = p[2]
+	var a_bz: float = p[3]
+	var hz0: float = p[4]
+	var red: float = maxf(float(spec.redline), 1.0)
+	var x := clampf(rpm / red, 0.0, 1.05)
+	var still := clampf(1.0 - speed_abs / 12.0, 0.0, 1.0)
+	var fade := 0.12 + 0.88 * still * (1.0 if grounded >= 2 else 0.3)
+	_sh_t += delta
+	var t := _sh_t + _sh_seed
+	# idle shudder: rock (roll) and a little bob, rougher at idle, the lope beating slowly
+	var idle_k := clampf(1.0 - (x - 0.08) * 2.0, 0.35, 1.0)
+	var hz := hz0 * (1.0 + 0.35 * x)
+	var beat := 1.0 - lope * 0.6 * (0.5 + 0.5 * sin(t * 2.3 + sin(t * 0.9) * 2.0))
+	var rock := deg_to_rad(a_rock) * idle_k * beat * (sin(t * TAU * hz) + 0.35 * sin(t * TAU * hz * 1.73 + 1.1))
+	var bob := 0.004 * (a_rock / 0.3) * idle_k * beat * sin(t * TAU * hz * 0.5 + 0.7)
+	# torque reaction on a spring: steady twist with the load, a kick as the revs climb
+	var rate := (rpm - _sh_prev_rpm) / (red * delta)
+	_sh_prev_rpm = rpm
+	var load := clampf(engine_load, 0.0, 1.0) if prestart or speed_abs < 3.0 else clampf(throttle_eff, 0.0, 1.0) * 0.5
+	var want := deg_to_rad(a_tw) * (0.8 * load * (0.5 + 0.5 * x) + 0.5 * clampf(rate * 0.8, -0.6, 1.0))
+	var k := 140.0
+	var c := 9.0
+	_sh_tv += (k * (want - _sh_tw) - c * _sh_tv) * delta
+	_sh_tw += _sh_tv * delta
+	_sh_tw = clampf(_sh_tw, -deg_to_rad(a_tw) * 1.4, deg_to_rad(a_tw) * 1.4)
+	# a fine buzz high in the revs (smoothed noise, so it trembles rather than strobes)
+	var bz := deg_to_rad(a_bz) * smoothstep(0.45, 0.95, x) * (0.5 + 0.5 * load)
+	var kj := 1.0 - exp(-delta * 40.0)
+	_sh_jit = _sh_jit.lerp(Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * bz, kj)
+	var soft := 1.0 if not spec.get("race", false) else 0.6
+	var roll := (rock + _sh_jit.x) * fade * soft
+	var pitch := _sh_jit.y * fade * soft
+	var y := bob * fade * soft
+	# longitudinal engines (rear and all-wheel drive) twist about the length of the car;
+	# transverse ones (front-wheel drive) rock fore and aft
+	if spec.get("drive", "RWD") == "FWD":
+		pitch += _sh_tw * 0.6 * fade * soft
+	else:
+		roll += _sh_tw * fade * soft
+	var b := Basis.from_euler(Vector3(pitch, 0.0, roll))
+	return Transform3D(b, _body_pivot - b * _body_pivot + Vector3(0.0, y, 0.0))
+
+
+## Most of the shake taken back out, for the cockpit camera (the seat soaks up the rest).
+func shake_undo(k: float) -> Transform3D:
+	return Transform3D.IDENTITY.interpolate_with(shake_xf.affine_inverse(), k)
 
 
 # ---------------------------------------------------------------- damage
@@ -1314,6 +1411,7 @@ func _apply_damage(world_pos: Vector3, sev: float, strength: float, imp: Vector3
 		# performance loss now
 		spec.power_kw = spec.power_kw * (1.0 - 0.08 * sev * (1.0 if front else 0.3))
 		t_peak = Perf.torque_peak(spec)
+		_zone = Vector2.ZERO
 		misalign = (0.05 * damage.susp) * (1.0 if lp.x > 0.0 else -1.0)
 	# the look follows the hit itself: scuffed paint for a touch, dents for a real knock
 	if strength > 0.03:

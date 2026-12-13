@@ -342,7 +342,8 @@ func _process(delta: float) -> void:
 	var head := Basis(Vector3.UP, look_yaw * 1.3) * Basis(Vector3.RIGHT, clampf(-look_pitch * 0.6, -0.5, 0.3))
 	var eye: Transform3D = cockpit.eye_xf()
 	var xf := Transform3D(eye.basis * head * Basis(Vector3.BACK, -float(car.lat_g) * 0.008), eye.origin + _sway)
-	global_transform = car.model.global_transform * xf
+	# the body shakes with the engine (update 112); the seat soaks up most of it
+	global_transform = car.model.global_transform * car.shake_undo(0.7) * xf
 	var sc := get_tree().current_scene
 	cockpit.rain = 1.0 if sc != null and sc.get("wet") == true else 0.0
 	cockpit.tick(delta, get_tree().get_nodes_in_group("cars"))

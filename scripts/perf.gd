@@ -143,6 +143,58 @@ static func build(base: Dictionary, upg: Dictionary = {}, tune: Dictionary = {},
 	return s
 
 
+## The best revs for a standing start, as a share of the redline: x to y (update 112, Jesse:
+## every car showed the same green). Worked out from the car itself: how hard first gear pulls
+## against the grip of the driven tyres (a car that overpowers its tyres launches lower, a weak one
+## higher), where the engine makes its power (high-revving engines want more revs), how flat the
+## torque is (a torquey engine pulls from low down, and its window is wider), a turbo's spool, and
+## the drivetrain (all-wheel drive can take more revs, front-wheel drive fewer). Electric cars pull
+## from rest, so theirs sits low. The window stays between 12% and 22% of the redline wide, and its
+## top stays clear of the limiter so too many revs is still a wheelspin.
+static func launch_zone(spec: Dictionary) -> Vector2:
+	var over := launch_over(spec)
+	var lo := log(maxf(over, 0.05))
+	var c := 0.0
+	var w := 0.0
+	if spec.get("electric", false):
+		c = 0.52 - 0.06 * clampf(lo, -0.5, 1.0)
+		w = 0.18
+	else:
+		var f: float = spec.get("torque_flat", 0.4)
+		c = 0.63 - 0.08 * clampf(lo, -0.6, 1.1) + 0.3 * (float(spec.get("peak_frac", 0.78)) - 0.78) - 0.12 * (f - 0.4)
+		if spec.get("turbo", false):
+			c += 0.05
+		c += {"AWD": 0.03, "FWD": -0.02}.get(spec.get("drive", "RWD"), 0.0)
+		if spec.get("race", false):
+			c += 0.02
+		w = 0.17 + 0.08 * (f - 0.4) - 0.025 * clampf(lo, 0.0, 1.1) - (0.015 if spec.get("race", false) else 0.0)
+	c = clampf(c, 0.42, 0.74)
+	w = clampf(w, 0.12, 0.22)
+	return Vector2(c - 0.45 * w, minf(c + 0.55 * w, 0.86))
+
+
+## First gear's pull at 60% of the redline over what the driven tyres can hold at rest (1 = just
+## at the limit of grip, 2 = twice what they can put down).
+static func launch_over(spec: Dictionary) -> float:
+	var ws: Dictionary = spec.get("wheels", {})
+	var drive: String = spec.get("drive", "RWD")
+	var r := 0.0
+	var n := 0
+	for key in ws:
+		var front: bool = String(key).begins_with("Wheel_F")
+		if drive == "AWD" or (drive == "FWD") == front:
+			r += float(ws[key][3])
+			n += 1
+	r = r / n if n > 0 else 0.33
+	var wf: float = spec.get("weight_front", 0.55)
+	var tr := minf(float(spec.get("cog_height", 0.5)) / maxf(float(spec.get("wheelbase", 2.6)), 1.0) * 0.8, 0.2)
+	var share: float = {"RWD": 1.0 - wf + tr, "FWD": wf - tr}.get(drive, 1.0)
+	var grip: float = float(spec.get("tire_mu", 1.0)) * float(spec.get("mass", 1300.0)) * G * share
+	var gears: Array = spec.get("gears", [3.0])
+	var pull := torque_peak(spec) * torque_shape(spec, 0.6) * float(gears[0]) * float(spec.get("final_drive", 3.5)) / maxf(r, 0.1)
+	return pull / maxf(grip, 1.0)
+
+
 ## Normalised torque shape (1.0 at the torque peak) at rpm fraction x of redline.
 static func torque_shape(spec: Dictionary, x: float) -> float:
 	if spec.get("electric", false):

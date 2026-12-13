@@ -23,6 +23,13 @@ class FakeCar:
 	var grounded := 4
 
 
+class LineCar:
+	var prestart := true
+	var rpm := 900.0
+	var engine_load := 0.0
+	var spec := {"redline": 7000.0, "electric": false}
+
+
 class FakeRace:
 	var player
 	var cars := []
@@ -99,6 +106,32 @@ func _init() -> void:
 	g.s.haptics_level = 1
 	h.hit(0.8, null)
 	check("light crash is softer", h.last.amp < 0.5)
+	# on the line (update 112): quiet at idle, a rumble while revving, a knock off the limiter
+	g.s.haptics_level = 2
+	var lc := LineCar.new()
+	r.player = lc
+	n = h.count
+	for k in 60:
+		h.line(1.0 / 60.0)
+	check("line idle: nothing", h.count == n)
+	lc.rpm = 4200.0
+	lc.engine_load = 1.0
+	n = h.count
+	for k in 60:
+		h.line(1.0 / 60.0)
+	var mid_n := h.count - n
+	check("line rev rumble (%d a second)" % mid_n, mid_n >= 4 and mid_n <= 12 and h.last.kind == "rev" and h.last.amp < 0.4)
+	lc.rpm = 6650.0
+	h.line(1.0 / 60.0)
+	check("limiter knock", h.last.kind == "limiter")
+	h.launch("perfect")
+	check("launch shove", h.last.kind == "launch" and h.last.ms >= 60)
+	lc.prestart = false
+	n = h.count
+	for k in 30:
+		h.line(1.0 / 60.0)
+	check("after the green: no line rumble", h.count == n)
+	r.player = me
 	g.s.haptics = false
 	n = h.count
 	h.hit(0.8, null)

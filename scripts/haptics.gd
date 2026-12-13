@@ -95,3 +95,41 @@ func tick(delta: float, on: bool) -> void:
 			_next = lerpf(0.12, 0.075, slide)
 		else:
 			_next = 0.03
+
+
+## On the line before the green (update 112): a soft engine rumble while the player revs, quicker
+## and a touch firmer as the revs climb, a firmer knock off the limiter, nothing at idle.
+var _line_next := 0.0
+var _line_lim := false
+
+
+func line(delta: float) -> void:
+	if race != null:
+		car = race.player
+	if car == null or level() <= 0 or not car.prestart or car.spec.get("electric", false):
+		_line_next = 0.0
+		_line_lim = false
+		return
+	var x: float = car.rpm / maxf(float(car.spec.redline), 1.0)
+	var lim := x >= 0.94
+	if lim and not _line_lim:
+		_buzz("limiter", 30, 0.5)
+		_line_next = 0.09
+	_line_lim = lim
+	_line_next -= delta
+	if _line_next > 0.0:
+		return
+	if x < 0.3 or car.engine_load < 0.2:
+		_line_next = 0.05
+		return
+	_buzz("rev", int(10 + 8 * x), 0.12 + 0.2 * x)
+	_line_next = lerpf(0.16, 0.07, clampf((x - 0.3) / 0.6, 0.0, 1.0))
+
+
+## The green, with real revs: one firm shove.
+func launch(kind: String) -> void:
+	if kind == "perfect" or kind == "good":
+		_buzz("launch", 70 if kind == "perfect" else 50, 0.75 if kind == "perfect" else 0.6)
+	elif kind == "spin":
+		_buzz("launch", 40, 0.45)
+

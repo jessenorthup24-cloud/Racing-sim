@@ -1358,6 +1358,7 @@ func _go() -> void:
 	var launch_kind := ""
 	if player and player.prestart:
 		launch_kind = player.launch()
+		haptics.launch(launch_kind)
 		if OS.get_environment("APEX_LAUNCH") != "":
 			print("LAUNCHKIND %s rpm %.2f hold %.2f lrpm %.0f" % [launch_kind, player.rpm / float(player.spec.redline), player.launch_hold, player._launch_rpm])
 		match launch_kind:
@@ -1990,6 +1991,8 @@ func _process(delta: float) -> void:
 		return
 	_shots(delta)
 	haptics.tick(delta, phase == "racing" and player != null and cam != null and cam.target == player and not state.get(player, {}).get("finished", false))
+	if phase == "lights":
+		haptics.line(delta)
 	if _ui_test_on and phase == "racing":
 		_ui_test()
 	if rline and player:

@@ -17,14 +17,29 @@ var target := 0.0
 var p0 := Vector3.ZERO
 var rev_ok := true
 var notes := []
+var zones_ok := true
+# a road car, a race car, a hatch, then (update 112) a big muscle car, a truck, an AWD turbo and an
+# electric car, each with its own launch zone
+const IDS := ["Car_067", "RaceCar_002", "Car_256", "Car_238", "Car_109", "Car_108", "Car_027"]
 
 
 func _init() -> void:
 	for c in JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json")):
 		by[c.id] = c
-	for id in ["Car_067", "RaceCar_002", "Car_256"]:
+	for id in IDS:
 		for kind in ["plain", "bog", "zone", "spin"]:
 			cases.append([id, kind])
+	# every car has its own green (update 112): the zones differ, sit well clear of the limiter
+	# and of idle, and are a usable width
+	var starts := {}
+	for id in by:
+		var z: Vector2 = Perf.launch_zone(Perf.build(by[id]))
+		starts[snappedf(z.x, 0.01)] = true
+		if z.x < 0.35 or z.y > 0.86 or z.y - z.x < 0.11 or z.y - z.x > 0.23:
+			zones_ok = false
+			print("ZONE out of range %s %s" % [id, z])
+	print("ZONES %d cars, %d different starts" % [by.size(), starts.size()])
+	zones_ok = zones_ok and starts.size() >= 15
 	var ground := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var b := BoxShape3D.new()
@@ -50,6 +65,8 @@ func _spawn() -> void:
 	t = 0.0
 	phase = "settle"
 	var z: Vector2 = car.launch_zone()
+	if cases[ci][1] == "zone":
+		print("ZONE %s %.2f-%.2f (%d-%d rpm)" % [cases[ci][0], z.x, z.y, int(z.x * car.spec.redline), int(z.y * car.spec.redline)])
 	target = {"plain": 0.0, "bog": 0.0, "zone": (z.x + z.y) * 0.5, "spin": 1.0}[cases[ci][1]]
 
 
@@ -99,10 +116,10 @@ func _tick() -> void:
 
 
 func _report() -> void:
-	var ok := rev_ok
-	for id in ["Car_067", "RaceCar_002", "Car_256"]:
+	var ok := rev_ok and zones_ok
+	for id in IDS:
 		var pl: float = res[id + ":plain"]
 		var zo: float = res[id + ":zone"]
 		ok = ok and zo > pl + 1.0 and res[id + ":bog"] < zo - 2.0 and res[id + ":spin"] < zo - 1.0
-	print("LAUNCH TESTS ", "OK" if ok else "FAIL", "  (needle ok ", rev_ok, ")")
+	print("LAUNCH TESTS ", "OK" if ok else "FAIL", "  (needle ok ", rev_ok, ", zones ok ", zones_ok, ")")
 	quit(0 if ok else 1)

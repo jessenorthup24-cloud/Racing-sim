@@ -77,6 +77,9 @@ func setup(r, player, opp, distance: float, rival_sharp: float, opp_name: String
 	_stage(rival, -LANE)
 	race.ais.erase(rival)
 	for c in [car, rival]:
+		# drag runs rev loudest of all on the line (update 112)
+		if c.has_meta("audio"):
+			c.get_meta("audio").line_lift = 6.0
 		c.auto_gears = false
 		c.drift_assist = false
 		c.allow_auto_reverse = false
