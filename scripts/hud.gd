@@ -1143,6 +1143,11 @@ func _process(delta: float) -> void:
 	if car.draft > 0.3:
 		a.append("SLIPSTREAM")
 	assist_l.text = "  ".join(a)
+	# in the cockpit these sit up under the lap timer instead of on top of the car's own gauges
+	var cockpit: bool = race.cam != null and race.cam.has_method("in_cockpit") and race.cam.in_cockpit()
+	var top_y := 118.0 - dial.position.y
+	dmg_l.position.y = top_y if cockpit else 16.0
+	assist_l.position.y = (top_y + (18.0 if dmg_l.text != "" else 0.0)) if cockpit else 34.0
 	assist_l.add_theme_color_override("font_color", UI.ACCENT if car.draft > 0.3 else UI.MUTED)
 	reset_b.visible = race.can_reset()
 	if race.tyres_on:

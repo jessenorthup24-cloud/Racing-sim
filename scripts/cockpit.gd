@@ -24,6 +24,16 @@ var screen: ShaderMaterial
 var leds: ShaderMaterial
 var glass: ShaderMaterial
 var mirror: ShaderMaterial
+## The rear view mirror's picture (update 107, Jesse: the mirror wasn't working right): a tiny
+## camera drawing only the other cars (render layer 15) over the drawn sky and road, every other
+## frame, so it costs a handful of draws instead of a second whole scene.
+const MIRROR_LAYER := 1 << 14
+var mirror_vp: SubViewport = null
+var mirror_cam: Camera3D = null
+var _mirror_had := true
+var _mirror_every := 3
+var _mirror_xf := Transform3D()
+var _mirror_n := 0
 var wheel: Node3D                  # turns with the steering
 var wheel_xf := Transform3D()      # its rest place
 var wheel_r := 0.18
@@ -93,8 +103,9 @@ static func _merged(m: Mesh) -> ArrayMesh:
 
 
 func eye_xf() -> Transform3D:
-	# a slight look down onto the road and the dash
-	return Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-6.0)), eye)
+	# a look down onto the road and the dash, so the wheel and gauges fill the bottom of the
+	# narrower (update 107) view as they do from a real seat
+	return Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-9.0)), eye)
 
 
 # --------------------------------------------------------------------- build
@@ -121,6 +132,8 @@ func _build() -> void:
 	var gm = Engine.get_main_loop().root.get_node_or_null("/root/Game")
 	if gm and gm.has_method("setting"):
 		_units_kmh = str(gm.setting("units")) == "kmh"
+		# the mirror's own little render: rarer on Low graphics, more often on High
+		_mirror_every = [6, 3, 2][clampi(int(gm.setting("quality")), 0, 2)]
 	var spec: Dictionary = car.spec
 	_redline = float(spec.get("redline", 7000)) / 1000.0
 	st = Look.style(spec, _paint_colour())
@@ -237,6 +250,11 @@ func _frame() -> void:
 	_rzb = float(d.roof[2])
 	_belt = float(d.belt)
 	_slope = float(d.glass[1]) if d.has("glass") else 0.6
+	# (update 107) in a very low car the eye sat level with the bonnet and saw only dash: sit up
+	# so the road shows over it, keeping a few cm under the headlining
+	var rise := 0.11 + 0.06 * clampf((eye.z - _cz) - 0.9, 0.0, 1.0)
+	if eye.y < _cy + rise:
+		eye.y = maxf(eye.y, minf(_cy + rise, _ry - 0.085))
 	_ds = clampf((_hw - 0.55) / 0.25, 0.0, 1.0) * 0.12 + 0.9
 	var race: bool = st.kind == "race"
 	var tilt := deg_to_rad(20.0 if not st.kind in ["truck"] else 32.0)
@@ -257,13 +275,14 @@ func _frame() -> void:
 	wheel_xf = Transform3D(Basis(Vector3.RIGHT, wy, _wz), W)
 	wheel_lock = deg_to_rad(110.0) if race else deg_to_rad(150.0)
 	# the cluster, seen through the top of the wheel (race cars: the display sits on the wheel)
-	var through := W + wy * (wheel_r * 0.66)
+	var through := W + wy * (wheel_r * (0.6 if not race else 0.66))
 	var dv := through - eye
 	CC = eye + dv * (1.32 if not race else 1.55)
 	CC.x = _xd
-	_cw = 0.3 * _ds
+	# sized as in the real thing: the dials fill the wheel's upper opening
+	_cw = 0.34 * _ds
 	if st.kind == "lux":
-		_cw = 0.34 * _ds
+		_cw = 0.36 * _ds
 	elif race:
 		_cw = 0.22
 	_zr = CC.z - 0.025
@@ -320,8 +339,9 @@ func _dash(g) -> void:
 	var k_trim := "plastic_lt"
 	match st.kind:
 		"lux":
-			k_dash = "leather2"
-			k_top = "leather"
+			# as in a real exotic: a dark top and hood (no glare), the hide's colour below
+			k_dash = "leather"
+			k_top = "alcantara"
 			k_trim = "carbon"
 		"sport":
 			k_dash = "plastic"
@@ -336,9 +356,10 @@ func _dash(g) -> void:
 			k_top = "plastic"
 			k_trim = "alu" if st.trim >= 2 else "plastic_lt"
 		"ev":
+			# a dark top (a pale one glares in the windscreen), the pale leather as the trim band
 			k_dash = "leather2"
-			k_top = "leather"
-			k_trim = "wood" if st.trim >= 2 else "piano"
+			k_top = "leather2"
+			k_trim = "wood" if st.trim >= 2 else "leather"
 		"race":
 			k_dash = "carbon"
 			k_top = "alcantara"
@@ -367,6 +388,19 @@ func _dash(g) -> void:
 	if st.kind in ["lux", "classic_lux", "sport", "ev"] or (st.kind == "race"):
 		var sy := _dt + 0.004
 		g.tube("stitch", PackedVector3Array([Vector3(x0 + 0.02, sy + 0.006, _zr + 0.003), Vector3(x1 - 0.02, sy + 0.006, _zr + 0.003)]), 0.0022, 4, false)
+	# the demister slot along the foot of the windscreen, and a speaker grille in the middle
+	var top_y := func(z: float) -> float:
+		for i in tp.size() - 1:
+			var p0: Vector2 = tp[i]
+			var p1: Vector2 = tp[i + 1]
+			if (z - p0.x) * (z - p1.x) <= 0.0:
+				return lerpf(p0.y, p1.y, (z - p0.x) / (p1.x - p0.x if absf(p1.x - p0.x) > 0.0001 else 1.0))
+		return _dt
+	var dz := _cz + 0.07
+	g.box("black", Transform3D(Basis(), Vector3(_cx, top_y.call(dz) + 0.001, dz)), Vector3((x1 - x0) * 0.78, 0.004, 0.018), 0.002)
+	if st.kind != "race":
+		var gz := _cz + 0.16
+		g.box("grille", Transform3D(Basis(), Vector3(_cx, top_y.call(gz) + 0.001, gz)), Vector3(0.14, 0.003, 0.06), 0.002, Vector2(1, 1))
 	# a trim band across the face at vent height, and a light strip under it
 	var band_y := wy + 0.035
 	var bz := _zr + 0.022
@@ -376,7 +410,11 @@ func _dash(g) -> void:
 	# leave the binnacle out of the band in front of the driver
 	var bx0 := _xd - _cw * 0.62
 	var bx1 := _xd + _cw * 0.62
-	for seg in [[lane_x0, bx0], [bx1, lane_x1]]:
+	if st.kind in ["classic", "classic_lux"]:
+		# classics: a full wood fascia over the dash face, following its slant, with the gauges
+		# set into it rather than a strip running past them
+		_fascia(g, k_trim, lane_x0, lane_x1, bx0, bx1, face_lo)
+	for seg in ([] if st.kind in ["classic", "classic_lux"] else [[lane_x0, bx0], [bx1, lane_x1]]):
 		var s0: float = seg[0]
 		var s1: float = seg[1]
 		if s1 - s0 < 0.05:
@@ -408,7 +446,7 @@ func _dash(g) -> void:
 		if st.kind in ["lux", "classic", "classic_lux", "ev"] or (st.kind == "sport" and st.trim >= 2):
 			_vent_round(g, xf, 0.042 if st.kind != "classic" else 0.036)
 		else:
-			_vent_slats(g, xf, Vector2(0.11, 0.05))
+			_vent_slats(g, xf, Vector2(0.15, 0.06))
 	_binnacle(g)
 	_centre(g)
 	# a badge plate on the passenger side
@@ -437,6 +475,31 @@ func _dash(g) -> void:
 		g.box("rubber" if st.kind in ["eco", "truck"] else "alu", pxf, Vector3(0.06 if float(p[0]) * _side < 0 else 0.075, 0.1, 0.012), 0.008)
 
 
+## The wood fascia of a classic's dash: a thin lacquered panel on the dash face from just above
+## the knees to under the top roll, cut round the binnacle, with a chrome bead along its top.
+func _fascia(g, k: String, x0: float, x1: float, bx0: float, bx1: float, face_lo: float) -> void:
+	var ylo := face_lo + 0.012
+	var yhi := _dt - 0.05
+	var zlo := _zr + 0.015 + 0.007
+	var zhi := _zr + 0.04 + 0.007
+	var zat := func(y: float) -> float: return lerpf(zlo, zhi, clampf((y - ylo) / maxf(yhi - ylo, 0.01), 0.0, 1.0))
+	var slab := func(xa: float, xb: float, ya: float, yb: float) -> void:
+		if xb - xa < 0.02 or yb - ya < 0.012:
+			return
+		var pf: Array = [Vector2(zat.call(ya), ya), Vector2(zat.call(yb), yb), Vector2(zat.call(yb) - 0.01, yb), Vector2(zat.call(ya) - 0.01, ya)]
+		g.sweep(k, _zy(pf), _across(xa, xb, 2), true, true, Vector2(3, 1), false)
+	slab.call(x0, bx0, ylo, yhi)
+	slab.call(bx1, x1, ylo, yhi)
+	var ch := _cw / (2.6 if st.kind == "race" else 2.15)   # (update 107) taller, so the two dials read big and round
+	slab.call(bx0, bx1, ylo, CC.y - ch * 0.5 - 0.03)
+	for seg in [[x0, bx0], [bx1, x1]]:
+		var a: float = seg[0]
+		var b: float = seg[1]
+		if b - a > 0.03:
+			g.tube("chrome", PackedVector3Array([Vector3(a, yhi + 0.002, zhi + 0.001), Vector3(b, yhi + 0.002, zhi + 0.001)]), 0.0035, 6, true)
+			g.tube("chrome", PackedVector3Array([Vector3(a, ylo - 0.002, zlo + 0.001), Vector3(b, ylo - 0.002, zlo + 0.001)]), 0.003, 6, true)
+
+
 func _vent_round(g, xf: Transform3D, r: float) -> void:
 	# a turned bezel, a deep throat, and the blades fanned like a jet's
 	var face := xf * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3.ZERO)
@@ -452,7 +515,7 @@ func _vent_round(g, xf: Transform3D, r: float) -> void:
 
 
 func _vent_slats(g, xf: Transform3D, size: Vector2) -> void:
-	g.box("plastic_lt", xf, Vector3(size.x + 0.012, size.y + 0.012, 0.01), 0.005)
+	g.box("alu" if st.trim >= 1 or st.kind == "sport" else "plastic_lt", xf, Vector3(size.x + 0.012, size.y + 0.012, 0.01), 0.005)
 	g.box("black", xf * Transform3D(Basis(), Vector3(0, 0, 0.004)), Vector3(size.x, size.y, 0.006), 0.0)
 	for i in 4:
 		var y := -size.y * 0.5 + size.y * (i + 0.5) / 4.0
@@ -462,7 +525,7 @@ func _vent_slats(g, xf: Transform3D, size: Vector2) -> void:
 func _binnacle(g) -> void:
 	var race: bool = st.kind == "race"
 	var cw := _cw
-	var ch := cw / 2.6
+	var ch := cw / (2.6 if race else 2.15)
 	var xf := _face(CC, eye)
 	# the gauges themselves: one quad drawn by the cluster shader
 	_panel(g, "cluster", xf, cw, ch)
@@ -470,7 +533,7 @@ func _binnacle(g) -> void:
 	var bez := "chrome" if st.kind in ["classic", "classic_lux"] else ("carbon" if st.get("carbon", false) else "piano")
 	g.box(bez, xf * Transform3D(Basis(), Vector3(0, 0, -0.006)), Vector3(cw + 0.014, ch + 0.014, 0.01), 0.006)
 	# the hood over them, swept from the dash's edge to just behind the gauges
-	var k := "leather" if st.kind in ["lux", "classic_lux", "ev"] else ("alcantara" if race or st.get("alcantara", false) else "plastic")
+	var k := "leather2" if st.kind in ["classic_lux", "ev"] else ("alcantara" if race or st.get("alcantara", false) else "plastic")
 	var rx := cw * 0.5 + 0.035
 	var ry := ch * 0.5 + 0.045
 	var arch := PackedVector2Array()
@@ -793,7 +856,7 @@ func _roof(g) -> void:
 		var p1: Vector3 = e[1]
 		var sd: float = e[2]
 		var pts := PackedVector3Array([p0 + Vector3(sd * 0.02, 0, 0), p1 + Vector3(sd * 0.03, 0, 0)])
-		var prof := Geo.rrect(0.04, 0.025, 0.018, 2)
+		var prof := Geo.rrect(0.026, 0.022, 0.016, 2)
 		var fr := Geo.frames(pts, Vector3.UP)
 		g.sweep(pk, prof, fr, true, true, Vector2(2, 2))
 		# a grab handle and a tweeter on the pillar's foot
@@ -812,28 +875,29 @@ func _roof(g) -> void:
 		lfr.append(Transform3D(Basis(Vector3.RIGHT, Vector3.UP, Vector3.BACK), Vector3(_cx, _ry, z)))
 	g.sweep(hk, lprof, lfr, false, false, Vector2(2, 2))
 	# the header rail across the top of the windscreen and roof rails down the sides
-	g.box(pk, Transform3D(Basis(), Vector3(_cx, _ry - 0.05, _rzf + 0.02)), Vector3(_hwr * 2.0, 0.05, 0.07), 0.02, Vector2(2, 2))
+	g.box(pk, Transform3D(Basis(), Vector3(_cx, _ry - 0.045, _rzf + 0.015)), Vector3(_hwr * 2.0, 0.03, 0.05), 0.012, Vector2(2, 2))
 	for sd: float in [-1.0, 1.0]:
-		g.box(pk, Transform3D(Basis(), Vector3(_cx + sd * (_hwr - 0.02), _ry - 0.07, (_rzf + _rzb) * 0.5)), Vector3(0.06, 0.06, _rzb - _rzf), 0.02, Vector2(2, 2))
+		g.box(pk, Transform3D(Basis(), Vector3(_cx + sd * (_hwr - 0.02), _ry - 0.07, (_rzf + _rzb) * 0.5)), Vector3(0.04, 0.035, _rzb - _rzf), 0.014, Vector2(2, 2))
 		# B-pillar behind the doors
 		var bz := minf(_rzb - 0.1, eye.z + 0.7)
 		var b0 := Vector3(_cx + sd * _hw, _belt - 0.02, bz)
 		var b1 := Vector3(_cx + sd * (_hwr - 0.01), _ry - 0.06, bz + 0.05)
-		g.tube(pk, PackedVector3Array([b0, b1]), 0.05, 8, false)
+		g.tube(pk, PackedVector3Array([b0, b1]), 0.04, 8, false)
 		# a frame of the side window: a thin top rail from the A-pillar back
 		# sun visors (not in race cars)
 		if st.kind != "race":
 			var vx: float = _cx + sd * (_hwr * 0.5)
-			var vxf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(4.0)), Vector3(vx, _ry - 0.052, _rzf + 0.1))
-			g.box(hk, vxf, Vector3(_hwr * 0.78, 0.022, 0.17), 0.01, Vector2(2, 2))
+			var vxf := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(4.0)), Vector3(vx, _ry - 0.066, _rzf + 0.1))
+			g.box(hk, vxf, Vector3(_hwr * 0.7, 0.014, 0.16), 0.007, Vector2(2, 2))
 			g.box("chrome", vxf * Transform3D(Basis(), Vector3(-sd * _hwr * 0.37, 0.0, 0.0)), Vector3(0.012, 0.03, 0.02))
 	# the roof console: map lights and, in race cars, the fire-system pull
-	var con := Transform3D(Basis(), Vector3(_cx, _ry - 0.06, _rzf + 0.17))
-	g.box("plastic" if st.kind != "lux" else "alcantara", con, Vector3(0.22, 0.03, 0.14), 0.012)
+	# (flush with the lining and in its colour, so it doesn't read as a slab over the mirror)
+	var con := Transform3D(Basis(), Vector3(_cx, _ry - 0.068, _rzf + 0.2))
+	g.box(pk, con, Vector3(0.16, 0.014, 0.1), 0.007)
 	for sx: float in [-1.0, 1.0]:
-		g.box("plastic_lt", con * Transform3D(Basis(), Vector3(sx * 0.06, -0.016, 0.0)), Vector3(0.05, 0.002, 0.03))
+		g.box("plastic_lt", con * Transform3D(Basis(), Vector3(sx * 0.045, -0.0075, 0.0)), Vector3(0.04, 0.002, 0.024), 0.001)
 	if st.kind == "race":
-		g.lathe("red", con * Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, -0.016, -0.04)), PackedVector2Array([Vector2(0.001, 0), Vector2(0.007, 0), Vector2(0.007, 0.018), Vector2(0.012, 0.024), Vector2(0.001, 0.027)]), 12)
+		g.lathe("red", con * Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0, -0.008, -0.03)), PackedVector2Array([Vector2(0.001, 0), Vector2(0.007, 0), Vector2(0.007, 0.018), Vector2(0.012, 0.024), Vector2(0.001, 0.027)]), 12)
 	# the rear view mirror on its stem
 	# half a metre ahead of the eyes, hung from the glass
 	var mz := minf(eye.z - 0.5, _rzf + 0.1)
@@ -844,6 +908,32 @@ func _roof(g) -> void:
 	g.box("black", mxf * Transform3D(Basis(), Vector3(0, 0, -0.012)), Vector3(0.23, 0.064, 0.02), 0.02)
 	_panel(g, "mirror", mxf * Transform3D(Basis(), Vector3(0, 0, -0.001)), 0.214, 0.05)
 	mirror.set_shader_parameter("aspect", 0.214 / 0.05)
+	_mirror_xf = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, deg_to_rad(-1.5)), Vector3(_cx, my + 0.01, mz))
+	mirror_vp = SubViewport.new()
+	mirror_vp.size = Vector2i(320, 76)
+	mirror_vp.transparent_bg = true
+	mirror_vp.msaa_3d = Viewport.MSAA_DISABLED
+	mirror_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	mirror_vp.positional_shadow_atlas_size = 0
+	mirror_vp.mesh_lod_threshold = 4.0
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(mirror_vp)
+	mirror_cam = Camera3D.new()
+	mirror_cam.fov = 11.0
+	mirror_cam.near = 0.5
+	mirror_cam.far = 140.0
+	mirror_cam.cull_mask = MIRROR_LAYER
+	# a plain light of its own: no glow, fog or sky to draw a second time for a strip of glass
+	var me := Environment.new()
+	me.background_mode = Environment.BG_CLEAR_COLOR
+	me.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	me.ambient_light_color = Color(0.75, 0.78, 0.85)
+	me.ambient_light_energy = 0.9
+	me.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	mirror_cam.environment = me
+	mirror_vp.add_child(mirror_cam)
+	mirror_cam.current = true
+	mirror.set_shader_parameter("view", mirror_vp.get_texture())
 
 
 func _cage(g) -> void:
@@ -1074,6 +1164,8 @@ func set_live(on: bool) -> void:
 		_crop()
 	else:
 		_uncrop()
+	if mirror_vp:
+		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE if on else SubViewport.UPDATE_DISABLED
 
 
 func is_live() -> bool:
@@ -1139,8 +1231,15 @@ func _cut(src: Mesh, xf: Transform3D, mi: MeshInstance3D) -> ArrayMesh:
 			var i0: int = idx[t] if has_idx else t
 			var i1: int = idx[t + 1] if has_idx else t + 1
 			var i2: int = idx[t + 2] if has_idx else t + 2
-			var c := xf * ((v[i0] + v[i1] + v[i2]) / 3.0)
-			if c.y > y0 and c.z > z0 and c.z < z1 and absf(c.x - _cx) < xr:
+			# (update 107) a triangle goes if any corner is in the cabin's top half, so long thin
+			# triangles of a low-poly body don't leave spikes standing in the screen; wider at the
+			# glass, so the corners of the body's own screen and pillars stay out of the side windows
+			var inside := false
+			for vi: int in [i0, i1, i2]:
+				var c := xf * v[vi]
+				if c.y > y0 + 0.02 and c.z > z0 and c.z < z1 and absf(c.x - _cx) < (xr if c.y < _belt + 0.05 else xr + 0.22):
+					inside = true
+			if inside:
 				any = true
 				continue
 			keep.append(i0)
@@ -1171,7 +1270,7 @@ func tick(delta: float, others: Array) -> void:
 	# the wheel turns with the front wheels
 	var lock := deg_to_rad(float(car.spec.get("steer_lock", 32.0)))
 	var turn := clampf(float(car.vis_steer) / maxf(lock, 0.01), -1.2, 1.2)
-	var ang := turn * wheel_lock
+	var ang := -turn * wheel_lock   # vis_steer > 0 turns right: clockwise as the driver sees it
 	wheel.transform = wheel_xf * Transform3D(Basis(Vector3.BACK, ang), Vector3.ZERO)
 	# gauges
 	var kmh := float(car.speed_abs) * 3.6
@@ -1222,28 +1321,31 @@ func tick(delta: float, others: Array) -> void:
 		arm.transform = Transform3D(Basis(Vector3.BACK, wa), Vector3.ZERO)
 	glass.set_shader_parameter("wipe_a", wa)
 	glass.set_shader_parameter("wipe_b", wa)
-	# the mirrors: the nearest cars behind, as shapes where they are
-	var slots := []
-	var me: Vector3 = car.global_position
-	var bwd: Vector3 = car.global_transform.basis.z
-	var right: Vector3 = car.global_transform.basis.x
+	# the mirror: the other cars join its layer once, and its camera draws every other frame
 	for o in others:
-		if o == car or not is_instance_valid(o):
+		if o == car or not is_instance_valid(o) or o.has_meta("cp_mirror"):
 			continue
-		var d: Vector3 = o.global_position - me
-		var back := d.dot(bwd)
-		if back < 2.0 or back > 70.0:
-			continue
-		slots.append([back, clampf(-d.dot(right) / (back * 0.45 + 2.0), -1.0, 1.0), absi(hash(str(o.car_id))) % 1000 / 1000.0])
-	slots.sort_custom(func(a, b): return a[0] < b[0])
-	var arr := []
-	for i in 4:
-		if i < slots.size():
-			var s: Array = slots[i]
-			arr.append(Vector4(s[1], clampf(2.2 / (float(s[0]) * 0.35 + 1.0), 0.04, 0.9), s[2], 1.0))
-		else:
-			arr.append(Vector4(0, 0, 0, 0))
-	mirror.set_shader_parameter("cars", arr)
+		o.set_meta("cp_mirror", true)
+		for gi in (o as Node).find_children("*", "GeometryInstance3D", true, false):
+			(gi as GeometryInstance3D).layers |= MIRROR_LAYER
+	if mirror_cam and is_inside_tree():
+		mirror_cam.global_transform = global_transform * _mirror_xf
+		_mirror_n += 1
+		# (fps) drawn every few frames (by the graphics setting), and only while a car is in sight behind; with none, one
+		# last clear frame and then nothing until one comes up
+		if _mirror_n % _mirror_every == 0:
+			var any := false
+			var back: Vector3 = car.global_transform.basis.z
+			for o in others:
+				if o == car or not is_instance_valid(o):
+					continue
+				var dv: Vector3 = (o as Node3D).global_position - gp
+				if dv.dot(back) > 1.0 and dv.length_squared() < 130.0 * 130.0:
+					any = true
+					break
+			if any or _mirror_had:
+				mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+			_mirror_had = any
 	mirror.set_shader_parameter("night", 1.0 if night else 0.0)
 	mirror.set_shader_parameter("speed", float(car.speed_abs))
 	if driver:

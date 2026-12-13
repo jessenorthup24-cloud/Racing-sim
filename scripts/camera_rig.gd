@@ -273,10 +273,13 @@ func _physics_process(delta: float) -> void:
 		var p := Vector3(0, sp[2], sp[3]) if sp.size() == 4 else Vector3(0, 0.55, -d.front - 0.1)
 		global_transform = xf * Transform3D(Basis(), p)
 	var tf := 60.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 14.0
-	if mode >= 2:
-		tf += 8.0 if mode != 4 else 4.0
+	if mode == 4:
+		# the cockpit: a natural eye's view, not a fisheye (Jesse, update 107: no super wide fov)
+		tf = 56.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 4.0
+	elif mode >= 2:
+		tf += 8.0
 	if car.nos_t > 0.0:
-		tf += 6.0   # nitrous: the view opens up a little while the bottle burns (build 82)
+		tf += 6.0 if mode != 4 else 2.5   # nitrous: the view opens up a little while the bottle burns (build 82)
 	if _side_view():
 		tf = 44.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 8.0
 		if not cut.is_empty():

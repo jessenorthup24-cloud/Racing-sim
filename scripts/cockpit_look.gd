@@ -431,6 +431,8 @@ void fragment() {
 		float sm = smax / (units > 0.5 ? 20.0 : 10.0);
 		vec4 s = dial(p, vec2(aspect * 0.71, 0.5), r, speed / smax, 2.0, sm, 2.0, units > 0.5 ? 20.0 : 10.0, ink, face, chrome);
 		if (s.a > 0.0) col = s.rgb;
+		// classics: two separate dials on a plain black panel, nothing printed between them
+		if (kind == 1 && t.a <= 0.0 && s.a <= 0.0) col = vec3(0.015);
 		// gear and the speed in figures between the dials
 		vec2 gc = vec2(aspect * 0.5, 0.36);
 		float g = glyph((p - gc + vec2(0.07, 0.0)) / vec2(0.14, 0.2), gear_ch(gear));
@@ -561,38 +563,28 @@ render_mode unshaded, cull_disabled;
 uniform float night = 0.0;
 uniform vec4 sky : source_color = vec4(0.62, 0.72, 0.85, 1.0);
 uniform vec4 ground : source_color = vec4(0.25, 0.26, 0.28, 1.0);
-uniform vec4 cars[4];           // x across (-1..1), size (0..1), colour hue, 1 when shown
+uniform sampler2D view : source_color, filter_linear, hint_default_transparent;   // the cars behind, drawn live
 uniform float speed = 0.0;
 uniform float aspect = 3.2;
 void fragment() {
 	vec2 p = vec2((UV.x - 0.5) * aspect, 1.0 - UV.y);
-	float horizon = 0.52;
+	float horizon = 0.62;   // where the mirror camera's level view puts it
 	vec3 col = mix(ground.rgb, sky.rgb, step(horizon, p.y));
 	col = mix(col, sky.rgb * 1.15, smoothstep(horizon, 1.0, p.y) * 0.4);
 	// the road and its lines running away to the vanishing point
-	float w = (horizon - p.y) * 1.6;
+	float w = (horizon - p.y) * 5.0;
 	float road = step(p.y, horizon) * step(abs(p.x), w);
 	col = mix(col, vec3(0.16, 0.165, 0.18), road);
 	float dash = step(0.5, fract(1.0 / max(horizon - p.y, 0.02) * 0.6 - TIME * speed * 0.08));
 	col = mix(col, vec3(0.85), road * step(abs(p.x), w * 0.02) * dash);
 	// at night the street behind goes dark first, so the cars' lamps stand out in it
 	col = mix(col, col * vec3(0.03, 0.035, 0.06), night);
-	for (int i = 0; i < 4; i++) {
-		vec4 c = cars[i];
-		if (c.w < 0.5) continue;
-		float s = c.y;
-		vec2 at = vec2(c.x * aspect * 0.5, horizon - s * 0.08);
-		vec2 d = (p - at) / vec2(s * 0.9, s * 0.42);
-		float body = step(abs(d.x), 1.0) * step(-1.0, d.y) * step(d.y, 0.25);
-		float cab = step(abs(d.x), 0.62) * step(0.25, d.y) * step(d.y, 0.9);
-		float shape = max(body, cab);
-		vec3 cc = 0.5 + 0.5 * cos(6.2831 * (c.z + vec3(0.0, 0.33, 0.67)));
-		cc *= mix(0.55, 0.16, night);
-		vec3 lamps = mix(vec3(1.0), vec3(1.0, 0.95, 0.7), 0.5);
-		float hl = step(0.55, abs(d.x)) * step(abs(d.x), 0.85) * step(-0.35, d.y) * step(d.y, 0.0);
-		col = mix(col, cc, shape);
-		col = mix(col, lamps, hl * (0.3 + 0.7 * night));
-	}
+	// the cars behind, from the mirror camera, the other way round as a mirror shows them
+	vec4 v = texture(view, vec2(1.0 - UV.x, UV.y));
+	col = mix(col, v.rgb * mix(1.0, 0.6, night), v.a);
+	// a faint darkening at the edges, like the glass's silvering
+	float e = smoothstep(0.0, 0.08, UV.x) * smoothstep(0.0, 0.08, 1.0 - UV.x) * smoothstep(0.0, 0.2, UV.y) * smoothstep(0.0, 0.2, 1.0 - UV.y);
+	col *= mix(0.7, 1.0, e);
 	ALBEDO = col;
 }
 """

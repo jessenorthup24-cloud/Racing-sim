@@ -138,6 +138,15 @@ static func measure(m: Node3D, car: Dictionary) -> Dictionary:
 	for i in NB:
 		if top[i] == -INF:
 			top[i] = top[i - 1] if i > 0 else box.position.y
+	# (update 107) a bin that only caught the underside (no roof vertex fell in it) is a hole in
+	# the profile, not a dip in the roof: fill it from its neighbours
+	for _pass in 2:
+		for i in range(1, NB - 1):
+			for w in [1, 2]:
+				var a: float = top[maxi(i - w, 0)]
+				var c: float = top[mini(i + w, NB - 1)]
+				if top[i] < minf(a, c) - 0.25:
+					top[i] = minf(a, c)
 	var warn := ""
 	var pk = car.get("paint_key", null)
 	var key := Color(pk[0], pk[1], pk[2]) if pk is Array else Color(-1, -1, -1)
@@ -145,14 +154,26 @@ static func measure(m: Node3D, car: Dictionary) -> Dictionary:
 	# the roof: the highest part between the axles (a rear wing sits behind the rear axle)
 	var i_a: int = bi.call(zf + 0.25)
 	var i_b: int = bi.call(zr - 0.1)
+	# (update 107) taken over a third of a metre, so a narrow spike on the roof (an aerial, a
+	# light bar, the lip of a spoiler) isn't read as the roof and the driver sat behind it
+	var hold := 3
+	var held := func(i: int) -> float:
+		var lo := INF
+		for j in range(maxi(i - hold, 0), mini(i + hold, NB - 1) + 1):
+			lo = minf(lo, top[j])
+		return lo
 	var r_i := i_a
+	var best := -INF
 	for i in range(i_a, i_b + 1):
-		if top[i] > top[r_i]:
+		var h: float = held.call(i)
+		if h > best + 0.005:
+			best = h
 			r_i = i
-	var roof_y: float = top[r_i]
-	# the roof panel: on from the top while it stays within a few cm of it
+	var roof_y: float = best
+	# the roof panel: on from the top while it stays within a few cm of it (over any spike)
 	var rf := r_i
-	while rf > 0 and top[rf - 1] > roof_y - 0.07:
+	# (a rounded hatch roof falls away gently toward the screen: that is still roof)
+	while rf > 0 and (top[rf - 1] > roof_y - 0.07 or (top[rf - 1] > roof_y - 0.16 and top[rf] - top[rf - 1] < (L / NB) * 0.25)):
 		rf -= 1
 	var rb := r_i
 	while rb < NB - 1 and top[rb + 1] > roof_y - 0.09:
@@ -208,11 +229,16 @@ static func measure(m: Node3D, car: Dictionary) -> Dictionary:
 		warn = "no windscreen"
 		cowl_z = roof_fz - 0.6
 		cowl_y = roof_y - 0.42
-	var slope_ws: float = (roof_y - cowl_y) / maxf(roof_fz - cowl_z, 0.05)
 	# the driver: well back from the foot of the screen, under the roof with headroom
-	var belt := cowl_y + 0.03
 	var ez: float = maxf(roof_fz + 0.42, cowl_z + 1.02)
 	ez = minf(ez, maxf(roof_bz - 0.12, roof_fz + 0.15))
+	# (update 107) a long glass nose read as screen puts the dash out over the front wheels:
+	# no real dash sits more than about 1.2 m ahead of the driver's eye
+	if cowl_z < ez - 1.4:
+		cowl_z = ez - 1.2
+		cowl_y = minf(top[bi.call(cowl_z)], roof_y - 0.3)
+	var slope_ws: float = (roof_y - cowl_y) / maxf(roof_fz - cowl_z, 0.05)
+	var belt := cowl_y + 0.03
 	var ey: float = minf(roof_y - 0.16, belt + 0.4)
 	if ey < belt + 0.1:
 		# a very low roof: sit as low as the roof allows and drop the sills under the eye
