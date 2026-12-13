@@ -38,6 +38,9 @@ var wheel: Node3D                  # turns with the steering
 var wheel_xf := Transform3D()      # its rest place
 var wheel_r := 0.18
 var wheel_lock := 2.4              # rim turn at full lock, radians
+## The windscreen's corners in this node's space (top left, top right, bottom right, bottom left),
+## for the helmet cam to keep that part of the screen sharp (update 110)
+var glass_pts: Array = []
 var wipers: Array = []             # [pivot Node3D, sign]
 var driver: Node3D = null
 var lamp: OmniLight3D = null
@@ -388,7 +391,7 @@ func _dash(g) -> void:
 	if st.kind in ["lux", "classic_lux", "sport", "ev"] or (st.kind == "race"):
 		var sy := _dt + 0.004
 		g.tube("stitch", PackedVector3Array([Vector3(x0 + 0.02, sy + 0.006, _zr + 0.003), Vector3(x1 - 0.02, sy + 0.006, _zr + 0.003)]), 0.0022, 4, false)
-	# the demister slot along the foot of the windscreen, and a speaker grille in the middle
+	# a speaker grille in the middle of the dash top
 	var top_y := func(z: float) -> float:
 		for i in tp.size() - 1:
 			var p0: Vector2 = tp[i]
@@ -396,8 +399,8 @@ func _dash(g) -> void:
 			if (z - p0.x) * (z - p1.x) <= 0.0:
 				return lerpf(p0.y, p1.y, (z - p0.x) / (p1.x - p0.x if absf(p1.x - p0.x) > 0.0001 else 1.0))
 		return _dt
-	var dz := _cz + 0.07
-	g.box("black", Transform3D(Basis(), Vector3(_cx, top_y.call(dz) + 0.001, dz)), Vector3((x1 - x0) * 0.78, 0.004, 0.018), 0.002)
+	# (update 110, Jesse: a black line on the lower windscreen) the demister slot is gone: seen
+	# from the seat at a grazing angle it read as a thin black line under the glass, not a vent
 	if st.kind != "race":
 		var gz := _cz + 0.16
 		g.box("grille", Transform3D(Basis(), Vector3(_cx, top_y.call(gz) + 0.001, gz)), Vector3(0.14, 0.003, 0.06), 0.002, Vector2(1, 1))
@@ -1194,6 +1197,7 @@ func _glass() -> void:
 	var tr := Vector3(_cx + hwt, _ry - 0.03, _rzf - 0.01)
 	# seen from the driver: top-left, top-right, bottom-right, bottom-left; u across, v down
 	_q(g, "glass", tl, tr, br, bl, eye)
+	glass_pts = [tl, tr, br, bl]
 	var mi := MeshInstance3D.new()
 	mi.name = "Glass"
 	mi.mesh = g.commit(mats)
@@ -1264,6 +1268,16 @@ func _uncrop() -> void:
 
 
 ## The body without the cabin's top half: triangles over the window line inside the cabin go.
+## (update 110, Jesse: the left mirror was a black wedge) the body's own door mirrors stand just
+## outside the doors by the screen's foot; cutting part of one left a jagged dark sail, so a triangle
+## wholly out there, low and forward, stays whole.
+func _door_mirror(a: Vector3, b: Vector3, c: Vector3) -> bool:
+	for p: Vector3 in [a, b, c]:
+		if absf(p.x - _cx) < _hw + 0.03 or p.y > _belt + 0.32 or p.z > _cz + 0.55 or p.z < _cz - 0.35:
+			return false
+	return true
+
+
 func _cut(src: Mesh, xf: Transform3D, mi: MeshInstance3D) -> ArrayMesh:
 	var y0 := _belt - 0.02
 	var z0 := _cz - 0.02
@@ -1292,6 +1306,13 @@ func _cut(src: Mesh, xf: Transform3D, mi: MeshInstance3D) -> ArrayMesh:
 				var c := xf * v[vi]
 				if c.y > y0 + 0.02 and c.z > z0 and c.z < z1 and absf(c.x - _cx) < (xr if c.y < _belt + 0.05 else xr + 0.22):
 					inside = true
+				# (update 110) well inside the doors a corner near the belt line is the body's own
+				# door top reaching in (a long triangle from the wing), which stood over the door card
+				# as a dark wedge by the mirror
+				elif c.y > _belt - 0.08 and c.z > z0 and c.z < z1 and absf(c.x - _cx) < _hw - 0.04:
+					inside = true
+			if inside and _door_mirror(xf * v[i0], xf * v[i1], xf * v[i2]):
+				inside = false
 			if inside:
 				any = true
 				continue
@@ -1372,6 +1393,9 @@ func tick(delta: float, others: Array) -> void:
 	for i in wipers.size():
 		var arm: Node3D = wipers[i]
 		arm.transform = Transform3D(Basis(Vector3.BACK, wa), Vector3.ZERO)
+		# (update 110, Jesse: a black line on the lower windscreen) parked, they sit under the
+		# bonnet's edge in a real car; here they only read as dark bars, so they show only while wiping
+		arm.visible = _wipe_on or wa > 0.001
 	glass.set_shader_parameter("wipe_a", wa)
 	glass.set_shader_parameter("wipe_b", wa)
 	# the mirror: the other cars join its layer once, and its camera draws every other frame
