@@ -468,3 +468,91 @@ uniform vec3 col : source_color = vec3(1.0, 0.9, 0.7);
 uniform float energy = 3.0;
 void fragment() { ALBEDO = col * energy; }
 """
+
+
+## Rally (update 112): a gravel stage road. Two tracks packed down by the cars, darker and finer,
+## follow the racing line (UV2.x, as on tarmac); loose stones gather between them and along the
+## edges, which fade into the grass verge. Rain darkens it and pools mud in the ruts.
+const GRAVEL := """
+shader_type spatial;
+render_mode cull_back;
+uniform vec3 base_col : source_color = vec3(0.55, 0.46, 0.34);
+uniform vec3 track_col : source_color = vec3(0.42, 0.34, 0.25);
+uniform vec3 edge_col : source_color = vec3(0.36, 0.4, 0.22);
+uniform float wet = 0.0;
+uniform vec3 sheen_col : source_color = vec3(0.0);
+uniform sampler2D fx_grain : filter_nearest, repeat_enable;
+uniform sampler2D fx_speck : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+varying vec3 wpos;
+float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float u = UV.x;
+	float w = UV2.y;
+	float n1 = noise(wpos.xz * 0.21) * 0.5 + noise(wpos.xz * 1.3) * 0.3 + noise(wpos.xz * 7.0) * 0.2;
+	// the two wheel tracks either side of the line, wandering a little
+	float d = (u - UV2.x) * w + (noise(vec2(UV.y * 0.05, 3.7)) - 0.5) * 0.9;
+	float tr = 1.0 - smoothstep(0.28, 0.62, abs(abs(d) - 0.82));
+	// loose stones heaped between the tracks and toward the edges
+	float e = min(u, 1.0 - u) * w;
+	float heap = clamp((1.0 - tr) * 0.7 + (1.0 - smoothstep(0.2, 1.4, e)) * 0.5, 0.0, 1.0);
+	vec3 c = mix(base_col, track_col, tr * 0.85) * (0.84 + 0.3 * n1);
+	// pebbles: light and dark stones a few cm across, faded out with distance
+	vec2 gp = wpos.xz * 26.0;
+	float fw = length(fwidth(gp));
+	float near = 1.0 - smoothstep(0.35, 1.1, fw);
+	float st = 0.0;
+	float dk = 0.0;
+	if (near > 0.0) {
+		float g1 = texture(fx_grain, (floor(gp) + 0.5) * 0.001953125).g;
+		float g2 = texture(fx_grain, (floor(gp * 0.61 + 9.0) + 0.5) * 0.001953125).b;
+		st = smoothstep(0.7, 0.86, g1) * (0.45 + 0.75 * heap);
+		dk = smoothstep(0.82, 0.95, g2) * (0.5 + heap);
+	}
+	c *= 1.0 + near * (st * 0.38 - dk * 0.32);
+	float s1 = texture(fx_speck, wpos.xz * 0.031).g;
+	float s2 = texture(fx_speck, wpos.xz * 0.009 + 0.37).b;
+	c *= 1.0 + (s1 - 0.5) * (0.22 + 0.2 * heap) + (s2 - 0.5) * 0.16;
+	// grass and dirt creeping in at the edges
+	float g = 1.0 - smoothstep(0.0, 0.55 + noise(wpos.xz * 0.6) * 0.5, e);
+	c = mix(c, edge_col * (0.8 + 0.4 * n1), g * 0.85);
+	// rain: dark wet stones, muddy water lying in the ruts
+	float pud = 0.0;
+	if (wet > 0.0) {
+		pud = tr * smoothstep(0.55, 0.7, noise(wpos.xz * 0.13 + 5.1)) * wet;
+	}
+	c *= mix(1.0, 0.6, wet);
+	c = mix(c, vec3(0.2, 0.16, 0.11), pud * 0.8);
+	ALBEDO = c;
+	ROUGHNESS = mix(0.92 - 0.1 * tr, mix(0.45, 0.08, pud), wet);
+	SPECULAR = mix(0.3, 0.6, wet);
+	if (wet > 0.0 && sheen_col.r > 0.0) {
+		float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
+		EMISSION = sheen_col * fres * pud * 1.0;
+	}
+}
+"""
+
+## The grass verge of a gravel stage: worn grass and dirt, stones thrown off the road near it.
+const VERGE := """
+shader_type spatial;
+render_mode cull_back;
+uniform vec3 col_a : source_color = vec3(0.33, 0.42, 0.2);
+uniform vec3 col_b : source_color = vec3(0.42, 0.36, 0.24);
+uniform float wet = 0.0;
+uniform vec3 sheen_col : source_color = vec3(0.0);
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+varying vec3 wpos;
+float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float n = noise(wpos.xz * 0.3) * 0.5 + noise(wpos.xz * 2.1) * 0.3 + noise(wpos.xz * 9.0) * 0.2;
+	// dirt near the road (UV.x 0 at the road edge on both sides after the builder's ordering)
+	float dirt = clamp(1.0 - UV.x * 1.4 + (n - 0.5) * 0.8, 0.0, 1.0);
+	vec3 c = mix(col_a * (0.8 + 0.4 * n), col_b * (0.85 + 0.3 * n), dirt);
+	c *= mix(1.0, 0.65, wet);
+	ALBEDO = c;
+	ROUGHNESS = mix(0.95, 0.55, wet);
+}
+"""

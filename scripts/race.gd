@@ -28,6 +28,10 @@ const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
 const TT_GOLD := 1.035
+const RALLY_BASE := 1.045
+const RALLY_BRONZE := 1.15
+const RALLY_SILVER := 1.085
+const RALLY_GOLD := 1.035
 const PIT_SPEED := 16.7    # 60 km/h in the pit lane
 const PIT_BOX := 140.0     # metres past the line where the crew waits
 const PIT_END := 320.0     # pit exit
@@ -105,6 +109,8 @@ var _t_nos := OS.get_environment("APEX_NOSTEST")
 var drift_mode = null   # drift events: the scoring, clock and readout
 var _force_smoke := OS.get_environment("APEX_FORCESMOKE") != ""   # test hook: the player always smokes
 var skill = null        # style points chain in races: drift, overtakes, racing line (update 74)
+var rally_mode = null   # rally stages: rivals' times, pace notes, dust (update 112)
+var tt_ideal_cum := PackedFloat32Array()   # a route's ideal time from the start to each sample
 var drag_mode = null    # drag runs: the strip, the shifts and the timing (build 33)
 var _back_key := false   # M or D-pad down held: looking behind (update 101)
 var replay     # tyre wear and pit stops (endurance events, 5+ lap races)
@@ -476,6 +482,7 @@ func _build() -> void:
 	if autopilot:
 		print("TIMING track data %d ms, build %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
 	skids = preload("res://scripts/skidmarks.gd").new()
+	skids.set_meta("gravel", track.gravel)
 	add_child(skids)
 	tyres_on = bool(cfg.get("tyres", false)) or (int(cfg.laps) >= 5 and cfg.mode in ["quick", "race", "champ"])
 	_spawn()
@@ -564,6 +571,17 @@ func _build() -> void:
 		hud.top_left.visible = false
 		hud.timing.visible = false
 		hud.fps_l.position.y = 112
+	if track.gravel and cfg.mode in ["tt", "practice", "test"]:
+		rally_mode = preload("res://scripts/rally_mode.gd").new()
+		rally_mode.name = "Rally"
+		add_child(rally_mode)
+		rally_mode.setup(self, player, tt_targets, tt_ideal_cum, str(cfg.get("rally", cfg.get("variant", track.id))), str(cfg.get("cls", game.cls(cfg.car).id)))
+		rally_mode.build_hud(hud.root)
+		if autopilot:
+			print("RALLY notes %d rivals %s" % [rally_mode.notes.size(), rally_mode.rivals.map(func(r): return "%s %.1f" % [r.name, r.time])])
+			if OS.get_environment("APEX_NOTES") != "":
+				for n in rally_mode.notes:
+					print("NOTE %5.0f-%5.0f %-26s gap %4.0f deg %3.0f" % [n.s0, n.s1, n.text, n.gap, float(n.get("deg", 0.0))])
 	if cfg.mode == "drag":
 		drag_mode = DragMode.new()
 		drag_mode.name = "Drag"
@@ -660,6 +678,8 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	var sp: Dictionary = game.spec(id) if is_player else Perf.build(game.base(id), up)
 	if wet:
 		sp.tire_mu = float(sp.tire_mu) * WET_GRIP
+	if track.gravel:
+		sp = _rally_setup(sp)
 	var c := CarScript.new()
 	c.name = ("Player" if is_player else "AI_" + str(cars.size()))
 	if is_player and game.rim(id) != "":
@@ -695,6 +715,9 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		"finish": 0.0, "progress": 0.0, "dist": 0.0, "trace": PackedFloat32Array(), "best_trace": PackedFloat32Array(), "name": driver,
 		"pit": "", "pit_t": 0.0, "pits": 0, "pit_at": 0.5 + 0.15 * float(hash(driver) % 100) / 100.0}
 	c.add_to_group("cars")
+	if track.gravel:
+		c.stage_gravel = true
+		c.gravel_grip = track.grip
 	var a := CarAudio.new()
 	c.add_child(a)
 	a.wet = wet
@@ -742,6 +765,21 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 			Toon.strip_outline(c)
 	c.impact.connect(_count_hit)
 	return c
+
+
+## Gravel setup for a rally stage (update 112): the body up on longer, softer springs, so the car
+## rides the crests and lands its jumps instead of bottoming out.
+func _rally_setup(sp: Dictionary) -> Dictionary:
+	var s := sp.duplicate()
+	s.ride = float(s.get("ride", 0.0)) + 0.05
+	s.cog_height = float(s.cog_height) + 0.04
+	s.travel = float(s.get("travel", 0.12)) + 0.07
+	s.spring_f = float(s.spring_f) * 0.82
+	s.spring_r = float(s.spring_r) * 0.82
+	s.damping = float(s.damping) * 1.1
+	if float(s.get("cl_a", 0.0)) > 0.05:
+		s.cl_a = float(s.cl_a) * 0.85
+	return s
 
 
 func _count_hit(c, strength: float, p, _o) -> void:
@@ -891,13 +929,21 @@ func _prepare_mode() -> void:
 		var ideal := 0.0
 		if track.p2p:
 			# a hot run is start line to finish from a standing start (update 83)
+			tt_ideal_cum.resize(track.finish_i + 1)
 			for i in track.finish_i:
+				tt_ideal_cum[i] = ideal
 				var launch: float = sqrt(2.0 * 7.0 * maxf(float(i) * track.step, 1.0) + 4.0)
 				ideal += track.step / maxf(minf(ai.profile[i], launch), 1.0)
+			tt_ideal_cum[track.finish_i] = ideal
 		else:
 			for i in track.n:
 				ideal += track.step / maxf(ai.profile[i], 1.0)
 		tt_targets = [ideal * TT_BRONZE, ideal * TT_SILVER, ideal * TT_GOLD]
+		if track.gravel:
+			# a gravel stage (update 112): the speed profile is a little kinder than a loose
+			# surface really is, so the times are set from a slower base and spread a bit wider
+			var gi := ideal * RALLY_BASE
+			tt_targets = [gi * RALLY_BRONZE, gi * RALLY_SILVER, gi * RALLY_GOLD]
 		if autopilot:
 			print("TT ideal %.2f targets %s" % [ideal, tt_targets])
 
@@ -1549,7 +1595,10 @@ func _checkpoint(st: Dictionary, k: int, cs: float) -> void:
 		var d: float = t - bt[b]
 		sub += "  ·  %s%.2f" % ["+" if d >= 0.0 else "−", absf(d)]
 		col = UI.BAD if d > 0.0 else UI.GOOD
-	hud.show_message("Checkpoint %d" % (k + 1), sub, 2.0, col)
+	if rally_mode:
+		rally_mode.split(k, t, int(cs / track.step))
+	else:
+		hud.show_message("Checkpoint %d" % (k + 1), sub, 2.0, col)
 	get_node("/root/Sfx").ui("racing", "lap_complete", -8.0)
 	if radio:
 		radio.event("checkpoint", {"k": k, "of": track.cps.size()})
@@ -1726,6 +1775,8 @@ func goal_status() -> Array:
 			var m := _medal(float(state[player].get("best", 0.0)))
 			if m >= 3:
 				return ["Gold lap set", UI.GOLD]
+			if rally_mode:
+				return ["Beat %s: %s" % [["P6", "P3", "the leader"][m], GameS.fmt_time(tt_targets[m])], UI.TEXT if m == 0 else UI.GOOD]
 			return ["Next: %s %s" % [["Bronze", "Silver", "Gold"][m], GameS.fmt_time(tt_targets[m])], UI.TEXT if m == 0 else UI.GOOD]
 		"champ":
 			return ["Round %d of %d" % [int(cfg.round) + 1, game.event(cfg.event).get("tracks", []).size()], UI.MUTED]
@@ -1740,6 +1791,8 @@ func goal_status() -> Array:
 func _mode_line() -> String:
 	match cfg.mode:
 		"tt":
+			if track.gravel:
+				return "Stage leader %s  ·  Gold is the stage win" % GameS.fmt_time(tt_targets[2])
 			return "Bronze %s  ·  Silver %s  ·  Gold %s" % [GameS.fmt_time(tt_targets[0]), GameS.fmt_time(tt_targets[1]), GameS.fmt_time(tt_targets[2])]
 		"practice":
 			return "Practice  ·  %d laps" % cfg.laps
@@ -2038,7 +2091,7 @@ func _process(delta: float) -> void:
 		var sm: GPUParticles3D = c.get_meta("smoke")
 		var near_cam: bool = cam == null or c.global_position.distance_squared_to(cam.global_position) < 70.0 * 70.0
 		var live: bool = phase != "rewind" and (phase != "replay" or replay.playing)   # the replay records skids (update 76)
-		sm.emitting = (near_cam and c.skid > 0.35 and c.grounded >= 2 and live) or (_force_smoke and c == player)
+		sm.emitting = (near_cam and c.skid > 0.35 and c.grounded >= 2 and live and not track.gravel) or (_force_smoke and c == player)
 		if sm.emitting:
 			sm.amount_ratio = clampf((c.skid - 0.3) / 0.4, 0.3, 1.0)
 		if not phase in ["rewind", "replay"]:
@@ -2113,6 +2166,10 @@ func _player_finish() -> void:
 			sub += "  ·  New best, ghost saved"
 			drift_mode.set_meta("new_best", true)
 		hud.show_message(["Time", "Bronze", "Silver", "Gold"][dm], sub, 3.0, [UI.TEXT, UI.BRONZE, UI.SILVER, UI.GOLD][dm])
+	elif rally_mode and st.best > 0.0:
+		var medal := _medal(st.best)
+		var rp: int = rally_mode.place_for(st.best)
+		hud.show_message("Stage win" if rp == 1 else "P%d on the stage" % rp, GameS.fmt_time(st.best) + ("" if medal == 0 else "  ·  " + ["", "Bronze", "Silver", "Gold"][medal]), 3.0, [UI.TEXT, UI.BRONZE, UI.SILVER, UI.GOLD][medal])
 	elif cfg.mode in ["tt", "practice", "test"]:
 		var medal := _medal(st.best)
 		hud.show_message(["Session over", "Bronze", "Silver", "Gold"][medal], "Best lap " + GameS.fmt_time(st.best), 3.0, [UI.TEXT, UI.BRONZE, UI.SILVER, UI.GOLD][medal])
@@ -2160,6 +2217,8 @@ func _classification() -> Array:
 
 func _show_results() -> void:
 	var rows := _classification()
+	if rally_mode:
+		rows = rally_mode.rows(float(state[player].best))
 	var ppos := 0
 	for r in rows:
 		if r.player:
@@ -2174,6 +2233,8 @@ func _show_results() -> void:
 		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0}
 	if rivals:
 		res.rivals = rivals.result()
+	if rally_mode:
+		res.rally_pos = rally_mode.stage_pos
 	if skill:
 		# style points pay credits (update 79): what was earned, what the deductions took off
 		skill.finish()
@@ -2333,6 +2394,9 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		title = "You win" if drag_mode.won else "Not this time"
 	elif drift_mode:
 		title = ["No medal", "Bronze", "Silver", "Gold"][drift_mode.medal()]
+	elif rally_mode:
+		var rp: int = rally_mode.place_for(float(state[player].best)) if float(state[player].best) > 0.0 else 0
+		title = "Stage win" if rp == 1 else ("P%d on the stage" % rp if rp > 0 else "Stage not finished")
 	elif cfg.mode == "tt":
 		title = ["No medal", "Bronze", "Silver", "Gold"][_medal(state[player].best)]
 	elif cfg.mode == "champ" and out.champ.has("final"):

@@ -111,7 +111,7 @@ func build_profile() -> void:
 	var n: int = track.n
 	var sp: Dictionary = car.spec
 	var m: float = sp.mass
-	var mu: float = sp.tire_mu * Perf.ARCADE_GRIP * (0.86 + 0.13 * skill)
+	var mu: float = sp.tire_mu * Perf.ARCADE_GRIP * (0.86 + 0.13 * skill) * float(track.grip)
 	var cl: float = 0.5 * AIR * sp.cl_a / m
 	var cd: float = 0.5 * AIR * sp.cd_a / m
 	var p: float = sp.power_kw * 1000.0 * 0.85

@@ -4,7 +4,7 @@ extends SceneTree
 ## Races are not loaded (Game reports RACE_START instead). Restores the save afterwards.
 
 const FILES := ["user://save.json", "user://save.bak.json", "user://save.tmp.json"]
-const PAGES := ["home", "race", "career", "series", "drift", "drag", "quick", "garage", "dealer", "daily", "settings"]
+const PAGES := ["home", "race", "career", "series", "drift", "rally", "drag", "quick", "garage", "dealer", "daily", "settings"]
 var stash := {}
 var menu
 var game
@@ -109,6 +109,8 @@ func _run() -> void:
 		states.append(["drift", {"drift_tier": ti}])
 	for ti in [0, 1, 4]:
 		states.append(["drag", {"drag_tier": ti}])
+	for ti in [1, 3]:
+		states.append(["rally", {"rally_tier": ti}])
 	for st in states:
 		var page: String = st[0]
 		var pre: Dictionary = st[1]

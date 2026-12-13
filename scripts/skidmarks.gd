@@ -20,6 +20,8 @@ func _ready() -> void:
 	multimesh = mm
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.03, 0.03, 0.03, 0.55)
+	if get_meta("gravel", false):
+		m.albedo_color = Color(0.2, 0.14, 0.09, 0.42)   # ruts in the gravel, not rubber (update 112)
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.vertex_color_use_as_albedo = false
 	m.roughness = 0.9

@@ -114,7 +114,8 @@ func setup(c, is_player: bool, volume_db: float) -> void:
 		wind.volume_db = -80.0
 		wind.play()
 		roll = _loop("tyres", "asphalt_roll_loop")
-		offroad = _loop("tyres", "grass_roll_loop")
+		# rally (update 112): on a gravel stage the off-road loop is stones crunching under the tyres
+		offroad = _loop("tyres", "gravel_roll_loop" if car.stage_gravel else "grass_roll_loop")
 		slip = _loop("racing", "slipstream_loop")
 		absnd = _loop("tyres", "abs_brake")
 		# the engine firing up on the grid
@@ -274,6 +275,7 @@ func _process(delta: float) -> void:
 			_setv(p, vol + lift + maxf(linear_to_db(gains[j]), -80.0))
 	# tyres
 	var sk: float = car.skid if car.grounded > 0 else 0.0
+	sk *= 1.0 - 0.85 * car.on_gravel   # stones don't squeal: the slide is heard in the gravel loop
 	_setv(tyre, (vol - 4.0) + (near_boost if positional else 0.0) * 1.5 + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0))
 	tyre.pitch_scale = (0.9 + sk * 0.2) * _dop
 	if wind:
@@ -291,12 +293,16 @@ func _process(delta: float) -> void:
 		scrape.stream_paused = true
 	if roll:
 		var spd: float = absf(car.speed)
-		var on_road = car.grounded > 0 and car.off_road <= 0.0
+		var on_road = car.grounded > 0 and car.off_road <= 0.0 and car.on_gravel < 0.5
 		var rg := clampf(spd / 55.0, 0.0, 1.0) if on_road else 0.0
 		_setv(roll, vol - (14.0 if not wet else 8.0) + maxf(linear_to_db(rg), -80.0))
 		roll.pitch_scale = (0.8 + spd / 90.0) * (1.25 if wet else 1.0)
 		var og := clampf(spd / 30.0, 0.0, 1.0) if car.off_road > 0.0 else 0.0
-		_setv(offroad, vol - 8.0 + maxf(linear_to_db(og), -80.0))
+		if car.on_gravel > 0.0:
+			# louder and higher as the car slides or spins its wheels on the stones
+			og = maxf(og, clampf(spd / 34.0, 0.15, 0.85) * car.on_gravel + clampf(car.skid, 0.0, 1.0) * 0.5)
+			offroad.pitch_scale = clampf(0.8 + spd / 70.0 + car.skid * 0.25, 0.8, 1.6)
+		_setv(offroad, vol - 8.0 + maxf(linear_to_db(minf(og, 1.0)), -80.0))
 		_setv(slip, vol - 16.0 + maxf(linear_to_db(clampf((car.draft - 0.2) * 1.5, 0.0, 1.0)), -80.0))
 		_setv(absnd, vol - 12.0 if (car.abs_active and spd > 5.0) else -80.0)
 	# kerbs

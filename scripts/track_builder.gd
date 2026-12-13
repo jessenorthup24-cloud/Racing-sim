@@ -128,6 +128,17 @@ const THEMES := {
 		"band1": Color(0.1, 0.35, 0.2), "band2": Color(0.96, 0.96, 0.96), "rows": 1, "lamp": false, "neon": 0.0, "park": 0.6,
 		"setback": 5.0, "lot": Vector2(9, 14), "town": Vector2(-300, 620), "town_out": 1.0, "stone": Color(0.66, 0.64, 0.6),
 	},
+	# Pinewood Pass (rally, update 112): a gravel road through a pine and birch forest on a bright morning
+	"forest": {
+		"sun": Vector2(38, 120), "sun_col": Color(1.0, 0.93, 0.8), "sun_e": 1.2, "night": false,
+		"sky_top": Color(0.2, 0.45, 0.82), "sky_hor": Color(0.8, 0.88, 0.94), "sky_bot": Color(0.36, 0.42, 0.34), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.66, "fog": Color(0.74, 0.82, 0.86), "fog_d": 0.0012, "exposure": 1.0,
+		"ground_a": Color(0.3, 0.42, 0.18), "ground_b": Color(0.24, 0.34, 0.14), "urban": 0.0,
+		"bld": [Color(0.6, 0.42, 0.28)], "bld_h": Vector2(4, 6), "style": Vector2(0.0, 0.1), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": false,
+		"trees": ["PineTree_1", "PineTree_2", "PineTree_3", "PineTree_2", "BirchTree_1", "BirchTree_2"], "tree_gap": 7.0, "tree_s": 3.4,
+		"band1": Color(0.85, 0.2, 0.12), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 0.9,
+		"stone": Color(0.6, 0.58, 0.54),
+	},
 	# Dune Coast Dash (update 89): a warm evening on the coast, palm seafront, the lagoon, then sand dunes
 	"dunes": {
 		"sun": Vector2(6, 290), "sun_col": Color(1.0, 0.6, 0.42), "sun_e": 0.95, "night": false, "dusk": true,
@@ -187,6 +198,7 @@ var _props := {}
 var _road_body: StaticBody3D
 var _curb_body: StaticBody3D
 var _wall_body: StaticBody3D
+var _verge_body: StaticBody3D   # a gravel stage's grass verge (surface 2)
 var _mm_groups := {}  # key -> [mesh, transforms, customs, shadows]
 var keep_groups := false  # tools/audit_tracks.gd: keep the instance lists after the build
 var kept_groups := {}
@@ -224,15 +236,22 @@ func build(t, q: int = 2, at_time := "") -> void:
 	rng.seed = hash(track.id)
 	_materials()
 	_environment()
-	_road_body = _static_body(0)
+	# a gravel stage (rally, update 112): the road is surface 4 (loose stones), the verge grass
+	_road_body = _static_body(4 if track.gravel else 0)
 	_road_body.name = "RoadBody"
 	_curb_body = _static_body(1)
 	_curb_body.name = "KerbBody"
 	_wall_body = _static_body(0)
 	_wall_body.name = "WallBody"
+	if track.gravel:
+		_verge_body = _static_body(2)
+		_verge_body.name = "VergeBody"
 	_road()
 	_curbs()
-	_walls()
+	if track.gravel:
+		_banks()
+	else:
+		_walls()
 	_ground()
 	_start_area()
 	if track.p2p:
@@ -241,7 +260,8 @@ func build(t, q: int = 2, at_time := "") -> void:
 	_buildings()
 	_trees_and_lamps()
 	_landmarks()
-	Sponsors.place(self)
+	if not track.gravel:
+		Sponsors.place(self)
 	crowd_count = Crowd.populate(self)
 	_flush_multimeshes()
 	_edge_ranges()
@@ -274,6 +294,10 @@ func _materials() -> void:
 	var nf := 1.0 if night else 0.0
 	mats.road = _shader_mat(Shaders.ROAD, {"base_col": Color(0.17, 0.175, 0.18) if not night else Color(0.2, 0.2, 0.21)})
 	mats.runoff = _shader_mat(Shaders.ROAD, {"base_col": Color(0.24, 0.24, 0.24), "line_col": Color(0.24, 0.24, 0.24)})
+	if track.gravel:
+		mats.road = _shader_mat(Shaders.GRAVEL)
+		mats.runoff = _shader_mat(Shaders.VERGE, {"col_a": Color(theme.ground_a) * 1.05, "col_b": Color(0.44, 0.37, 0.25)})
+		mats.bank = _shader_mat(Shaders.GROUND, {"col_a": Color(theme.ground_a), "col_b": Color(0.36, 0.31, 0.2), "urban": 0.0})
 	mats.curb = _shader_mat(Shaders.CURB)
 	mats.sidewalk = _shader_mat(Shaders.SIDEWALK, {"col": Color(0.62, 0.6, 0.57)})
 	mats.wall = _shader_mat(Shaders.WALL, {"band1": theme.band1, "band2": theme.band2, "night": nf})
@@ -560,8 +584,10 @@ func _road() -> void:
 			v.append((c0 + k) * track.step)
 			uv2.append(Vector2((h + track.line[i]) / (2.0 * h), 2.0 * h))
 		_add_mesh(_ribbon([L, R], PackedFloat32Array([0.0, 1.0]), v, uv2), mats.road, false, _road_body)
-		_add_mesh(_ribbon([OL, L], PackedFloat32Array([0.0, 1.0]), v), mats.runoff, false, _road_body)
-		_add_mesh(_ribbon([R, OR_], PackedFloat32Array([0.0, 1.0]), v), mats.runoff, false, _road_body)
+		var vb: StaticBody3D = _verge_body if _verge_body else _road_body
+		var ul := PackedFloat32Array([1.0, 0.0]) if track.gravel else PackedFloat32Array([0.0, 1.0])
+		_add_mesh(_ribbon([OL, L], ul, v), mats.runoff, false, vb)
+		_add_mesh(_ribbon([R, OR_], PackedFloat32Array([0.0, 1.0]), v), mats.runoff, false, vb)
 		c0 = c1
 
 
@@ -588,6 +614,61 @@ func _curbs() -> void:
 			v.append((a + k) * track.step)
 		var rr := rows if side > 0 else [rows[2], rows[1], rows[0]]
 		_add_mesh(_ribbon(rr, PackedFloat32Array([0.0, 0.5, 1.0]), v), mats.curb, false, _curb_body)
+
+
+# ------------------------------------------------------------------ rally banks (update 112)
+## A gravel stage has no barriers: past the grass verge an earth bank rises about a metre, with
+## the forest behind it. A car that runs wide climbs the bank face and is stopped at its top,
+## so what stops you is what you see. The bank is solid grass (surface 2); a sheet along its
+## crest keeps a car from flying over into the trees.
+var _bank_body: StaticBody3D
+func _banks() -> void:
+	_bank_body = _static_body(2)
+	_bank_body.name = "BankBody"
+	var n: int = track.b1
+	for side in [-1.0, 1.0]:
+		var c0: int = track.b0
+		while c0 < n:
+			var c1 := mini(c0 + CHUNK, n)
+			var cnt := c1 - c0 + 1
+			var r0 := PackedVector3Array()
+			var r1 := PackedVector3Array()
+			var r2 := PackedVector3Array()
+			var r3 := PackedVector3Array()
+			var cb := PackedVector3Array()
+			var ct := PackedVector3Array()
+			var v := PackedFloat32Array()
+			for k in cnt:
+				var i: int = track.idx(c0 + k)
+				var p: Vector3 = track.pts[i]
+				var r: Vector3 = track.right[i] * side
+				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				# lower on the inside of tight bends, where it must not fold back on itself
+				var room := maxf(track.edge_cap(i, side) - w, 0.6)
+				var hb := 1.05 * clampf(room / 2.4, 0.4, 1.0)
+				var face := minf(1.7, room * 0.7)
+				r0.append(p + r * w + Vector3(0, -0.02, 0))
+				r1.append(p + r * (w + face) + Vector3(0, hb, 0))
+				r2.append(p + r * (w + face + 0.9) + Vector3(0, hb + 0.08, 0))
+				var gb := ground_h(p + r * (w + face + 4.5))
+				r3.append(p + r * (w + face + 4.5) + Vector3(0, minf(gb - p.y - 0.2, hb - 0.4), 0))
+				cb.append(p + r * (w + face + 0.5) + Vector3(0, -0.5, 0))
+				ct.append(p + r * (w + face + 0.5) + Vector3(0, hb + 2.0, 0))
+				v.append((c0 + k) * track.step)
+			var flip = side < 0
+			_add_mesh(_ribbon([r0, r1, r2, r3], PackedFloat32Array([0.0, 0.4, 0.6, 1.0]), v, PackedVector2Array(), flip), mats.bank, false, _bank_body)
+			var arr := _ribbon([cb, ct], PackedFloat32Array([0.0, 1.0]), v)
+			var cs := CollisionShape3D.new()
+			var sh := ConcavePolygonShape3D.new()
+			var faces := PackedVector3Array()
+			var vv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			for q in arr[Mesh.ARRAY_INDEX]:
+				faces.append(vv[q])
+			sh.set_faces(faces)
+			sh.backface_collision = true
+			cs.shape = sh
+			_wall_body.add_child(cs)
+			c0 = c1
 
 
 # ------------------------------------------------------------------ walls

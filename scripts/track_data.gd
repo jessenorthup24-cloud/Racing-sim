@@ -33,10 +33,20 @@ var finish_i := 0
 var finish_s := 0.0
 var cps: Array = []      # checkpoint samples
 var marks: Array = []    # route landmarks for the builder
+# rally (update 112): a gravel stage. grip is the share of a tarmac road's grip the surface gives,
+# which the AI's speed plan and the rally targets use; jumps are [sample, height] for the pace notes
+var surface := "tarmac"
+var gravel := false
+var grip := 1.0
+var jumps: Array = []
 var _live := PackedByteArray()
 # spatial hash of samples for nearest queries
 var _cell := 24.0
 var _grid := {}
+
+
+## How much of its tarmac grip a tyre has on the gravel (car.gd uses the same figure).
+const GRAVEL_GRIP := 0.74
 
 
 static func load_track(track_id: String):
@@ -80,6 +90,11 @@ func _load(track_id: String) -> void:
 			cps.append(int(c))
 		marks = d.get("marks", [])
 		reversed = bool(d.get("reverse", false))
+	surface = str(d.get("surface", "tarmac"))
+	gravel = surface == "gravel"
+	if gravel:
+		grip = GRAVEL_GRIP
+		jumps = d.get("jumps", [])
 	_live.resize(n)
 	_live.fill(0 if p2p else 1)
 	for k in range(b0, b1):
@@ -99,8 +114,8 @@ func _load(track_id: String) -> void:
 	out_r.resize(n)
 	for i in n:
 		var c := curv[i]
-		var base := 1.6
-		var extra := clampf(absf(c) * 260.0, 0.0, 6.5)
+		var base := 1.6 if not gravel else 2.6
+		var extra := clampf(absf(c) * 260.0, 0.0, 6.5 if not gravel else 3.5)
 		# curv > 0: turning right, so the left side is the outside
 		out_l[i] = base + (extra if c > 0.0 else 0.0)
 		out_r[i] = base + (extra if c < 0.0 else 0.0)

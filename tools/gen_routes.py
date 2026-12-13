@@ -173,6 +173,34 @@ ROUTES = {
                dict(type='clocktower', s=1178, side=-1, off=18), dict(type='awnings', s0=1380, s1=1670),
                dict(type='housebridge', s=2172), dict(type='gate', s=2930), dict(type='boulevard', s0=3060, s1=3900)],
     ),
+    # rally (update 112): a gravel forest stage with crests and jumps, hairpins up the hill, a creek bridge,
+    # quick valley flicks, a big jump, square corners and a long left to the flying finish
+    'pinewood': dict(
+        name='Pinewood Pass', city='Kettle Forest', inspired='a gravel forest stage', theme='forest', width=8.5, surface='gravel',
+        segs=[
+            ('S', 260),                                                                          # Forest Gate, to 260
+            ('L', 220, 28), ('S', 110), ('R', 160, 40), ('S', 70), ('L', 70, 70), ('S', 40),
+            ('R', 65, 80), ('S', 170),                                                           # The Esses, Gate Jump, to 1045
+            ('R', 45, 90), ('S', 110), ('L', 30, 100), ('S', 150), ('R', 300, 25), ('S', 190),  # Crest Run, Birch Jump, to 1750
+            ('L', 16, 168), ('S', 130), ('R', 16, 165), ('S', 120), ('L', 40, 80), ('S', 150),  # Hairpin Hill, checkpoint 1, to 2300
+            ('S', 60), ('R', 400, 8), ('S', 60),                                                 # Creek Bridge, to 2475
+            ('R', 120, 50), ('S', 70), ('L', 110, 45), ('S', 50), ('R', 85, 60), ('L', 85, 60),
+            ('S', 240),                                                                          # Valley Flicks, Big Jump, to 3200
+            ('R', 20, 90), ('S', 130), ('L', 20, 90), ('S', 190), ('L', 55, 120), ('S', 140),   # Sawmill Squares, checkpoint 2
+            ('R', 200, 35), ('S', 120), ('L', 140, 40), ('S', 60),                               # Long Left
+        ],                                                                                       # Flying finish: straight to 4400
+        finish=4400.0,
+        cps=[2160.0, 3420.0],
+        elev=[(-300, 12), (0, 12), (400, 14), (900, 17), (1250, 20), (1550, 17), (1750, 14), (2050, 27), (2120, 27),
+              (2330, 13), (2440, 13), (2600, 14), (2950, 16), (3200, 19), (3600, 21), (4000, 18), (4400, 22), (4700, 22)],
+        # (metres from the start line, height, run-up, drop): a kicker on the smoothed road, the drop
+        # shorter than the run-up so the car leaves the ground at speed
+        jumps=[(955, 1.5, 28, 15), (1350, 1.0, 30, 26), (1635, 1.7, 30, 15), (3060, 2.3, 34, 17), (3950, 0.9, 30, 24)],
+        deck=[(2330, 2440, 6.0)],
+        water=[(2335, 2435, 0)],
+        tunnels=[],
+        marks=[dict(type='pines', s0=-250, s1=4650), dict(type='bridge', s0=2330, s1=2440), dict(type='lodge', s=4530, side=1)],
+    ),
 }
 
 
@@ -234,6 +262,7 @@ def build(rid, R, reverse=False):
     deck = list(R.get('deck', []))     # (from, to, ground height): a raised road, the ground stays low under it
     bed = list(R.get('bed', []))       # (from, to, ground height): ground set to this over a sunken road (a tunnel under the bay)
     cps = list(R['cps'])
+    jumps = list(R.get('jumps', []))   # (s, height, run-up, drop)
     marks = [dict(m) for m in R['marks']]
     if reverse:
         # driven from the finish back to the start: the old run-off becomes the run-up
@@ -245,6 +274,8 @@ def build(rid, R, reverse=False):
         deck = [(rs(b), rs(a), g) for a, b, g in deck]
         bed = [(rs(b), rs(a), g) for a, b, g in bed]
         cps = sorted(rs(c) for c in cps)
+        # driven the other way a kicker's run-up and drop swap, so it still throws the car up
+        jumps = [(rs(js), h, wd + 6, max(wu - 10, 12)) for js, h, wu, wd in jumps]
         for m in marks:
             if 's' in m:
                 m['s'] = rs(m['s'])
@@ -306,6 +337,14 @@ def build(rid, R, reverse=False):
     yl = gaussian_filter1d(yl, 12.0, mode='nearest')
     y[N - pre:] = yl[:pre]
     y[:end_i + 1] = yl[pre:]
+    # crests and jumps (rally, update 112) go on after the smoothing so they keep their shape
+    for js, jh, wu, wd in jumps:
+        for i in np.where(live)[0]:
+            x = sr[i] - js
+            if -wu <= x <= 0:
+                y[i] += jh * (1 - math.cos(math.pi * (x + wu) / wu)) / 2
+            elif 0 < x <= wd:
+                y[i] += jh * (1 + math.cos(math.pi * x / wd)) / 2
     half = np.full(N, R['width'] / 2)
     for i in range(N - int(140 / STEP), N):
         half[i] += 1.2               # a little wider where the grid stands
@@ -316,7 +355,7 @@ def build(rid, R, reverse=False):
     # kerbs at tight bends, on built road only
     curbs = []
     thr = 1 / 110.0
-    mask = (np.abs(curv) > thr) & live
+    mask = (np.abs(curv) > thr) & live & (R.get('surface', 'tarmac') != 'gravel')   # no kerbs on a gravel stage
     seen = np.zeros(N, bool)
     for i in range(N):
         if mask[i] and not mask[i - 1] and not seen[i]:
@@ -401,6 +440,9 @@ def build(rid, R, reverse=False):
                 curbs=curbs, tunnels=tun, water=('sea' if water else None), ground=ground, reverse=reverse,
                 bounds=[float(P2[:, 0].min()), float(P2[:, 2].min()), float(P2[:, 0].max()), float(P2[:, 2].max())],
                 p2p=p2p, marks=marks)
+    if R.get('surface'):
+        data['surface'] = R['surface']
+        data['jumps'] = [[s2i(js), round(jh, 2)] for js, jh, wu, wd in sorted(jumps)]
     json.dump(data, open(f'{OUT}/{rid}.json', 'w'), separators=(',', ':'))
     print(f'{rid}: route {finish:.0f} m (segments {total:.0f} m), built {len(L) * STEP:.0f} m, hidden {hidden * STEP:.0f} m, '
           f'min radius {rmin:.1f} m, overlaps {bad}, climb {ek[:, 1].max() - ek[:, 1].min():.0f} m, '
