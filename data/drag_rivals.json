@@ -1,25 +1,25 @@
 {
 	"drag_A_1": [
 		{
-			"et": 7.73000001907349,
-			"id": "Car_084",
-			"pi": 672,
+			"et": 7.26999998092651,
+			"id": "Car_192",
+			"pi": 669,
 			"up": {
 				"aero": 3,
 				"brakes": 3,
 				"engine": 3,
 				"gearbox": 3,
 				"suspension": 3,
-				"tires": 2,
+				"tires": 3,
 				"weight": 3
 			}
 		},
 		{
-			"et": 7.73999977111816,
-			"id": "Car_046",
-			"pi": 629,
+			"et": 7.28000020980835,
+			"id": "Car_123",
+			"pi": 661,
 			"up": {
-				"aero": 2,
+				"aero": 3,
 				"brakes": 3,
 				"engine": 3,
 				"gearbox": 3,
@@ -31,9 +31,23 @@
 	],
 	"drag_A_2": [
 		{
-			"et": 11.0699996948242,
-			"id": "Car_135",
-			"pi": 640,
+			"et": 10.289999961853,
+			"id": "Car_192",
+			"pi": 669,
+			"up": {
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 3,
+				"weight": 3
+			}
+		},
+		{
+			"et": 10.3199996948242,
+			"id": "Car_074",
+			"pi": 667,
 			"up": {
 				"aero": 3,
 				"brakes": 3,
@@ -41,29 +55,52 @@
 				"gearbox": 3,
 				"suspension": 3,
 				"tires": 2,
-				"weight": 3
-			}
-		},
-		{
-			"et": 11.0100002288818,
-			"id": "Car_169",
-			"pi": 663,
-			"up": {
-				"aero": 3,
-				"brakes": 3,
-				"engine": 3,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 1,
-				"weight": 3
+				"weight": 2
 			}
 		}
 	],
 	"drag_A_3": [
 		{
-			"et": 10.9499998092651,
-			"id": "Car_106",
-			"pi": 618,
+			"et": 9.97999954223633,
+			"id": "Car_153",
+			"pi": 635,
+			"up": {
+
+			}
+		},
+		{
+			"et": 10.0,
+			"id": "Car_207",
+			"pi": 629,
+			"up": {
+				"aero": 1,
+				"brakes": 3,
+				"engine": 1,
+				"gearbox": 3,
+				"suspension": 3,
+				"weight": 1
+			}
+		}
+	],
+	"drag_A_4": [
+		{
+			"et": 14.4300003051758,
+			"id": "Car_108",
+			"pi": 650,
+			"up": {
+				"aero": 2,
+				"brakes": 3,
+				"engine": 2,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 1,
+				"weight": 1
+			}
+		},
+		{
+			"et": 14.5699996948242,
+			"id": "Car_045",
+			"pi": 677,
 			"up": {
 				"aero": 3,
 				"brakes": 3,
@@ -71,58 +108,15 @@
 				"gearbox": 3,
 				"suspension": 3,
 				"tires": 2,
-				"weight": 3
-			}
-		},
-		{
-			"et": 10.8900003433228,
-			"id": "Car_235",
-			"pi": 684,
-			"up": {
-				"aero": 2,
-				"brakes": 3,
-				"engine": 3,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 2,
-				"weight": 3
-			}
-		}
-	],
-	"drag_A_4": [
-		{
-			"et": 15.6599998474121,
-			"id": "Car_087",
-			"pi": 681,
-			"up": {
-				"aero": 2,
-				"brakes": 3,
-				"engine": 1,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 2,
-				"weight": 1
-			}
-		},
-		{
-			"et": 15.539999961853,
-			"id": "Car_074",
-			"pi": 668,
-			"up": {
-				"aero": 1,
-				"brakes": 3,
-				"engine": 3,
-				"gearbox": 3,
-				"suspension": 3,
 				"weight": 3
 			}
 		}
 	],
 	"drag_B_1": [
 		{
-			"et": 8.63000011444092,
-			"id": "Car_185",
-			"pi": 589,
+			"et": 8.27000045776367,
+			"id": "Car_181",
+			"pi": 534,
 			"up": {
 				"aero": 2,
 				"brakes": 3,
@@ -134,9 +128,24 @@
 			}
 		},
 		{
-			"et": 8.60999965667725,
-			"id": "Car_262",
-			"pi": 550,
+			"et": 8.3100004196167,
+			"id": "Car_077",
+			"pi": 525,
+			"up": {
+				"aero": 2,
+				"brakes": 3,
+				"engine": 1,
+				"gearbox": 3,
+				"suspension": 3,
+				"weight": 2
+			}
+		}
+	],
+	"drag_B_2": [
+		{
+			"et": 11.9399995803833,
+			"id": "RaceCar_007",
+			"pi": 554,
 			"up": {
 				"aero": 3,
 				"brakes": 3,
@@ -146,172 +155,110 @@
 				"tires": 3,
 				"weight": 3
 			}
-		}
-	],
-	"drag_B_2": [
-		{
-			"et": 12.460000038147,
-			"id": "Car_051",
-			"pi": 558,
-			"up": {
-
-			}
 		},
 		{
-			"et": 12.5299997329712,
-			"id": "Car_148",
-			"pi": 555,
+			"et": 11.8699998855591,
+			"id": "Car_124",
+			"pi": 534,
 			"up": {
-				"aero": 2,
+				"aero": 1,
 				"brakes": 3,
-				"engine": 1,
 				"gearbox": 3,
 				"suspension": 3,
 				"tires": 1,
-				"weight": 2
+				"weight": 1
 			}
 		}
 	],
 	"drag_B_3": [
 		{
-			"et": 12.2600002288818,
-			"id": "RaceCar_006",
-			"pi": 569,
+			"et": 11.6400003433228,
+			"id": "Car_047",
+			"pi": 554,
 			"up": {
-				"aero": 2,
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 3,
+				"weight": 3
+			}
+		},
+		{
+			"et": 11.6700000762939,
+			"id": "Car_137",
+			"pi": 545,
+			"up": {
+				"aero": 1,
 				"brakes": 3,
 				"engine": 1,
 				"gearbox": 3,
 				"suspension": 3,
-				"tires": 1,
-				"weight": 2
-			}
-		},
-		{
-			"et": 12.2700004577637,
-			"id": "Car_136",
-			"pi": 577,
-			"up": {
-
+				"tires": 2,
+				"weight": 1
 			}
 		}
 	],
 	"drag_B_4": [
 		{
-			"et": 17.9599990844727,
-			"id": "Car_046",
-			"pi": 550,
+			"et": 16.8999996185303,
+			"id": "Car_075",
+			"pi": 564,
 			"up": {
-
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 3,
+				"weight": 3
 			}
 		},
 		{
-			"et": 17.8600006103516,
-			"id": "Car_167",
-			"pi": 593,
+			"et": 16.8999996185303,
+			"id": "Car_193",
+			"pi": 560,
 			"up": {
 				"aero": 2,
 				"brakes": 3,
-				"engine": 1,
+				"engine": 2,
 				"gearbox": 3,
 				"suspension": 3,
-				"tires": 1,
+				"tires": 2,
 				"weight": 3
 			}
 		}
 	],
 	"drag_C_1": [
 		{
-			"et": 9.4399995803833,
-			"id": "Car_262",
-			"pi": 432,
+			"et": 9.18000030517578,
+			"id": "Car_265",
+			"pi": 436,
 			"up": {
 				"aero": 1,
 				"brakes": 3,
+				"engine": 1,
 				"gearbox": 3,
 				"suspension": 3,
+				"tires": 2,
 				"weight": 1
 			}
 		},
 		{
-			"et": 9.4399995803833,
-			"id": "Car_058",
-			"pi": 432,
+			"et": 9.15999984741211,
+			"id": "Car_222",
+			"pi": 403,
 			"up": {
-				"aero": 3,
-				"brakes": 3,
-				"engine": 2,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 2,
-				"weight": 2
+
 			}
 		}
 	],
 	"drag_C_2": [
 		{
-			"et": 13.8800001144409,
-			"id": "Car_178",
-			"pi": 421,
-			"up": {
-				"aero": 2,
-				"brakes": 3,
-				"engine": 3,
-				"gearbox": 3,
-				"suspension": 3,
-				"weight": 3
-			}
-		},
-		{
-			"et": 13.8500003814697,
-			"id": "Car_041",
-			"pi": 469,
-			"up": {
-				"aero": 2,
-				"brakes": 3,
-				"engine": 2,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 2,
-				"weight": 2
-			}
-		}
-	],
-	"drag_C_3": [
-		{
-			"et": 13.6300001144409,
-			"id": "Car_170",
-			"pi": 484,
-			"up": {
-				"aero": 3,
-				"brakes": 3,
-				"engine": 2,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 1,
-				"weight": 2
-			}
-		},
-		{
-			"et": 13.6899995803833,
-			"id": "Car_036",
-			"pi": 420,
-			"up": {
-				"aero": 3,
-				"brakes": 3,
-				"engine": 2,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 2,
-				"weight": 3
-			}
-		}
-	],
-	"drag_C_4": [
-		{
-			"et": 20.0799999237061,
-			"id": "Car_095",
-			"pi": 489,
+			"et": 13.2399997711182,
+			"id": "Car_117",
+			"pi": 454,
 			"up": {
 				"aero": 3,
 				"brakes": 3,
@@ -323,32 +270,87 @@
 			}
 		},
 		{
-			"et": 20.1299991607666,
-			"id": "Car_248",
-			"pi": 486,
+			"et": 13.3199996948242,
+			"id": "Car_089",
+			"pi": 441,
+			"up": {
+
+			}
+		}
+	],
+	"drag_C_3": [
+		{
+			"et": 12.8699998855591,
+			"id": "Car_155",
+			"pi": 481,
+			"up": {
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 3,
+				"weight": 3
+			}
+		},
+		{
+			"et": 12.9200000762939,
+			"id": "Car_102",
+			"pi": 457,
+			"up": {
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 1,
+				"weight": 3
+			}
+		}
+	],
+	"drag_C_4": [
+		{
+			"et": 18.8299999237061,
+			"id": "Car_203",
+			"pi": 485,
+			"up": {
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 2,
+				"weight": 3
+			}
+		},
+		{
+			"et": 18.8999996185303,
+			"id": "Car_209",
+			"pi": 457,
 			"up": {
 				"aero": 2,
 				"brakes": 3,
-				"engine": 1,
+				"engine": 2,
 				"gearbox": 3,
 				"suspension": 3,
+				"tires": 1,
 				"weight": 3
 			}
 		}
 	],
 	"drag_D_1": [
 		{
-			"et": 10.1199998855591,
-			"id": "Car_095",
-			"pi": 373,
+			"et": 9.81999969482422,
+			"id": "Car_036",
+			"pi": 258,
 			"up": {
 
 			}
 		},
 		{
-			"et": 10.1199998855591,
-			"id": "Car_239",
-			"pi": 361,
+			"et": 9.92000007629395,
+			"id": "Car_109",
+			"pi": 244,
 			"up": {
 
 			}
@@ -356,35 +358,47 @@
 	],
 	"drag_D_2": [
 		{
-			"et": 15.1000003814697,
-			"id": "Car_244",
-			"pi": 383,
+			"et": 14.7600002288818,
+			"id": "Car_095",
+			"pi": 291,
 			"up": {
 
 			}
 		},
 		{
-			"et": 15.1499996185303,
-			"id": "Car_032",
-			"pi": 395,
+			"et": 14.7200002670288,
+			"id": "Car_228",
+			"pi": 351,
 			"up": {
-
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 3,
+				"weight": 3
 			}
 		}
 	],
 	"drag_D_3": [
 		{
-			"et": 14.9700002670288,
-			"id": "Car_103",
-			"pi": 373,
+			"et": 14.460000038147,
+			"id": "Car_096",
+			"pi": 362,
 			"up": {
-
+				"aero": 3,
+				"brakes": 3,
+				"engine": 2,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 3,
+				"weight": 3
 			}
 		},
 		{
-			"et": 14.9099998474121,
-			"id": "Car_038",
-			"pi": 348,
+			"et": 14.3400001525879,
+			"id": "Car_238",
+			"pi": 303,
 			"up": {
 
 			}
@@ -392,47 +406,57 @@
 	],
 	"drag_D_4": [
 		{
-			"et": 22.3700008392334,
+			"et": 20.6800003051758,
 			"id": "Car_098",
-			"pi": 382,
-			"up": {
-
-			}
-		},
-		{
-			"et": 22.4899997711182,
-			"id": "Car_015",
-			"pi": 384,
+			"pi": 343,
 			"up": {
 				"aero": 3,
 				"brakes": 3,
+				"engine": 2,
 				"gearbox": 3,
 				"suspension": 3,
-				"weight": 1
+				"tires": 1,
+				"weight": 2
+			}
+		},
+		{
+			"et": 21.0900001525879,
+			"id": "Car_030",
+			"pi": 344,
+			"up": {
+				"aero": 2,
+				"brakes": 3,
+				"engine": 2,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 1,
+				"weight": 2
 			}
 		}
 	],
 	"drag_S_1": [
 		{
-			"et": 7.15999984741211,
-			"id": "RaceCar_078",
-			"pi": 777,
-			"up": {
-				"aero": 1,
-				"brakes": 3,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 1
-			}
-		},
-		{
-			"et": 7.1100001335144,
-			"id": "RaceCar_058",
-			"pi": 793,
+			"et": 7.05000019073486,
+			"id": "RaceCar_024",
+			"pi": 755,
 			"up": {
 				"aero": 2,
 				"brakes": 3,
 				"engine": 2,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 2,
+				"weight": 2
+			}
+		},
+		{
+			"et": 7.0,
+			"id": "RaceCar_031",
+			"pi": 748,
+			"up": {
+				"aero": 2,
+				"brakes": 3,
+				"engine": 1,
 				"gearbox": 3,
 				"suspension": 3,
 				"tires": 1,
@@ -442,9 +466,9 @@
 	],
 	"drag_S_2": [
 		{
-			"et": 10.3000001907349,
-			"id": "Car_111",
-			"pi": 726,
+			"et": 10.0699996948242,
+			"id": "RaceCar_025",
+			"pi": 767,
 			"up": {
 				"aero": 2,
 				"brakes": 3,
@@ -456,69 +480,33 @@
 			}
 		},
 		{
-			"et": 10.3000001907349,
-			"id": "Car_045",
-			"pi": 720,
-			"up": {
-				"aero": 2,
-				"brakes": 3,
-				"engine": 1,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 1,
-				"weight": 2
-			}
-		}
-	],
-	"drag_S_3": [
-		{
-			"et": 10.1700000762939,
-			"id": "RaceCar_099",
-			"pi": 796,
+			"et": 10.0299997329712,
+			"id": "RaceCar_064",
+			"pi": 769,
 			"up": {
 				"aero": 2,
 				"brakes": 3,
 				"engine": 2,
 				"gearbox": 3,
 				"suspension": 3,
-				"tires": 1,
+				"tires": 2,
 				"weight": 2
-			}
-		},
-		{
-			"et": 10.1899995803833,
-			"id": "Car_062",
-			"pi": 741,
-			"up": {
-				"aero": 3,
-				"brakes": 3,
-				"engine": 3,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 1,
-				"weight": 3
 			}
 		}
 	],
-	"drag_S_4": [
+	"drag_S_3": [
 		{
-			"et": 15.0799999237061,
-			"id": "Car_163",
-			"pi": 762,
+			"et": 9.90999984741211,
+			"id": "RaceCar_083",
+			"pi": 731,
 			"up": {
-				"aero": 3,
-				"brakes": 3,
-				"engine": 3,
-				"gearbox": 3,
-				"suspension": 3,
-				"tires": 3,
-				"weight": 3
+
 			}
 		},
 		{
-			"et": 15.0699996948242,
-			"id": "Car_192",
-			"pi": 735,
+			"et": 9.89999961853027,
+			"id": "RaceCar_058",
+			"pi": 780,
 			"up": {
 				"aero": 2,
 				"brakes": 3,
@@ -526,7 +514,37 @@
 				"gearbox": 3,
 				"suspension": 3,
 				"tires": 3,
+				"weight": 3
+			}
+		}
+	],
+	"drag_S_4": [
+		{
+			"et": 14.8800001144409,
+			"id": "RaceCar_095",
+			"pi": 787,
+			"up": {
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 3,
 				"weight": 2
+			}
+		},
+		{
+			"et": 14.7799997329712,
+			"id": "RaceCar_099",
+			"pi": 785,
+			"up": {
+				"aero": 3,
+				"brakes": 3,
+				"engine": 3,
+				"gearbox": 3,
+				"suspension": 3,
+				"tires": 3,
+				"weight": 3
 			}
 		}
 	]

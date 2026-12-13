@@ -1,6 +1,6 @@
 # Apex GT: game map
 
-A plain-language breakdown of every mode, system and screen in Apex GT as of update 102 (December 13, 2026). Each section covers what it is, how it works today, and what still feels rough or missing. The last section is the polish plan that follows from it.
+A plain-language breakdown of every mode, system and screen in Apex GT as of update 103 (December 13, 2026). Each section covers what it is, how it works today, and what still feels rough or missing. The last section is the polish plan that follows from it.
 
 Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 layout that stretches to the phone. Updates ship over the air as patch packs on top of the installed app (app build 9).
 
@@ -61,6 +61,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 - 11 series: Hatchback, Sedan, Pickup Truck, SUV, Muscle, Coupe, Touring Car, Supercar, GT, Exotic, Prototype.
 - Picture cards with an example car and your fitting car. Entry lists your owned cars that fit.
 - A podium opens the next round. All six on the podium pays a bonus.
+- Since update 103 each round is a class the body type has at least two cars in (upgrades no longer lift a car into the next class). A round with only a car or two of the type in its class fills the grid with more of them on different parts.
 
 **Rough edges and gaps.**
 - None major (finished Series count toward goals since update 41).
@@ -131,7 +132,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **What it is.** Where you upgrade, tune and style your cars.
 
 **How it works now.**
-- Upgrades: Engine, Weight, Tires, Brakes, Suspension, Aero, Gearbox, each with 3 levels. The card shows the PI change and class before you buy.
+- Upgrades: Engine, Weight, Tires, Brakes, Suspension, Aero, Gearbox, each with 3 levels. The card shows the PI change before you buy. Since update 103 parts raise PI inside the car's own class and never take it out.
 - Tuning sliders (final drive, brake bias, anti-roll bars, aero, diff, steering lock, ride height) and 5 presets: Stock, Agile, Stable, Drift, Top speed.
 - Test drive to feel a setup (nothing is saved).
 - Paint: palette plus factory colour, in Gloss, Metallic or Matte.
@@ -140,7 +141,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 
 **Rough edges and gaps.**
 - Since update 46, each car has three saved tune slots (Save and Load), also in the test drive pause menu.
-- Removing a part is explained under the upgrade list: free, no refund, used to drop back into a class.
+- Removing a part is explained under the upgrade list: free, no refund.
 
 ## 11. Dealer and inspect showroom
 
@@ -174,6 +175,7 @@ Engine: Godot 4.4 (Mobile renderer, Jolt physics at 120 Hz), landscape 1280x720 
 **How it works now.**
 - D up to 399, C 400s, B 500s, A 600s, S 700s, R 800 and up. Colour-coded badges everywhere.
 - PI comes from a reference lap time calculated from the car's power, weight, grip and aero, so upgrades move it predictably.
+- A car's class is the one its stock PI puts it in, for good (update 103). Each class's PI range is spread over the raw ratings its cars reach, from the bottom of the class to its quickest car with every part fitted, so stock cars sit low in the range and fully upgraded ones near the top, and a better car stays ahead stock or upgraded.
 
 **Rough edges and gaps.**
 - None major.
@@ -361,3 +363,4 @@ Full polish pass (Dec 12), one update per area:
 60. **Polish pass** (update 100, live): game.gd fmt_time rounds to whole ms first (59.9996 read 0:60.000); hud lap delta shows +0.00 above -0.005; race.gd results gap capped below 59.9995. DRAG_RANGE gains R|201/402/804, so class R daily drag no longer computes the range at runtime (about 4 s on PC). Drag rival names picked by (tier*3+k) % names, unique per tier. dailies() day_n from the local date string, not fixed UTC-7. menu.gd career tab counts skip extra (route) events. track_builder pylons: skyway cable anchors follow the deck (idx along the track + wall offset), not a straight line on the tower heading (cables crossed the lanes 1.5 to 3.7 m up; bay audit 21 to 13, bay_r 18 to 13, no cables left). Tests: test_drag boss check is quarter mile 0.2 s quicker than the first rival; test_goals uses TRACKS.size() (12); test_ota expected build from APEX_OTA_BUILD. Checked: every suite, ui_crawl (1345 presses, 33 race starts, no script errors), AI races on all 24 layouts (no respawns, spins or turnarounds), track audit. One citadel_r run aborted with a glibc heap error while two Godot instances raced at once; it did not repeat run alone. Left as is: route scenery at the road edge on hidden or tunnel sections (bay water 0.2 m high, summit stones past the finish or before the start).
 61. **Cleaner menus and look behind** (update 101, live): menu.gd nav rail Home/Race/Garage/Dealer/Goals/Settings (_nav_key maps mode pages to Race); FULL pages dealer/race/garage hide the rail (_set_full(on, center)). _page_race: five MODE_TILES with _mode_progress; _mode_head gives every mode page Back to race; ui_cancel and shoulder order follow. Dailies: _daily_card on Home, gold hero and cards on Goals, _clock_label/_tick_clocks update "daily_clock" labels each second and refresh on a new date, _goals_badge counts open dailies. _page_garage full screen: GARAGE_TABS row, Test drive/Inspect, left panel 560 wide, _garage_card strip (current centred) plus a dealer card, Back to _garage_from; make above model. Home stats line removed; drift and drag intros trimmed. camera_rig look_back(down)/looking_back(): BACK_TAP 1.2 s, BACK_MAX 8 s hold, _look_behind() camera ahead of the nose looking back, snap() on return. hud.mirror_b handled as a touch zone in _input (mouse_filter ignore) so it works with a finger on the gas; race._process lights it while looking back; drag hides it. scripts/mirror.gd removed (setting "mirror" left in saves, unused). Test hook APEX_LOOKBACK (tap, hold, stuck hold, pause). ui_crawl starts on race.
 62. **Out-in-out racing lines, hairpin kerb fold** (update 102, live): tools/min_curv.py rewritten: OSQP minimum curvature (stride 7 + 12x stride 1) weighted by (vmax/v)^2 from ai_driver.build_profile copied in Python (Car_067 and RaceCar_034, skill 1, 4 rounds, best kept), then per bend (curv smoothed 7, > 1/250, same hand within 24 m merged, > 12 deg) turn-in/apex/exit marks (apex at the curvature centroid, up to 15% later below 45 m radius; turn-in reach from the widest arc that fits, clamped 12 to 130 m, exit 1.2x; no mark between opposite bends closer than 0.6 reach) tried greedily on a +/-150 sample window, keeping the most marks that cost under 0.1 s for both cars together. Inside of hairpins over |curv| 0.04 keeps up to 1 m more margin. Dragway untouched; gen_tracks/gen_routes still call solve(P, half). Checks: out-in-out bends 345/382 failing to 128 (dragway not counted) (entry and exit at least 75% of the usable half width); solo AI laps (seed 1, 2 laps) quicker on 47 of 48 runs, 1 to 5% (lakeside_r class R spun once on an exit at idx 854 with seed 1, not with seeds 2 and 3); full 8 car fields on all 24 layouts: no respawns, one contact spin on dunes. track_data._fit_inside_walls: in_cap from the right vectors' own turn rate (0.88 of the radius, less on grades over a few %, never inside the road) clamps wall_l/wall_r on the inside, and track_builder kerbs use edge_cap(); _split_close_legs stops each barrier halfway across the gap to a parallel leg. Old City castle hairpin (forward 826, reverse 935-940) had runoff 0.16 to 0.28 m and riviera 554 0.62 m proud; tools/probe_bumps.gd (rays, LIMIT 0.06) now finds only ridge 1645/1659 ground at the wall foot (0.2 m, runoff) and kerb steps of 0.07 to 0.08 m. tools/probe_walls.gd sweeps a box 0.35 to 1.15 m above the road: nothing on any road but the route-end barriers. test_champ_ui fails in this container with or without these changes (retire leaves round 0); every other suite passes.
+63. **Upgrades stay in class** (update 103, live; Jesse: a maxed D car should top the D range, not leave it): stock raw PI fixes the class (cars.json pi_raw, cls); Perf.RAW_SPAN per class = [class min, best fully upgraded raw PI in class], R unchanged; Perf.rate maps raw PI affinely into the class range, Perf.rating(base, spec) used by game.pi/pi_with/pi_max, fit_upgrades, drag_rival_pick, drag_range. Full upgrades add 102 to 140 raw PI, wider than a class, so 41 of 53 D cars and every C to S car used to leave their class. opponents() window = 110 raw scaled by Perf.class_scale, under-rated rivals fit parts up to the player; series_field spread scaled the same way, thin pools reuse cars; SERIES rounds moved to classes each body type has cars in. DRAG_RANGE and data/drag_rivals.json regenerated (class A fast end now 9.40 s, quicker than S 9.57 s, from maxed A supercars). car_tags.json unchanged. career_sim.py unchanged (13.2 / 14.4 / 16.3 h).

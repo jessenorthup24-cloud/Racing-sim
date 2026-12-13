@@ -51,7 +51,7 @@ func _fit_car(body: String, cls: String) -> String:
 		if g.body(x.id) != body or not g.can_reach(x.id, cls):
 			continue
 		var up: Dictionary = g.fit_upgrades(x.id, int(c.max), rng, int(c.min), int(c.max))
-		var p := Perf.pi(Perf.build(x, up, {}))
+		var p := Perf.rating(x, Perf.build(x, up, {}))
 		if p >= int(c.min) and p <= int(c.max):
 			if not g.owned(x.id):
 				g.give_car(x.id)
@@ -86,7 +86,7 @@ func _run() -> void:
 			var field: Array = g.series_field(e, car, 0.9, hash(e.id))
 			var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
 			for f in field:
-				var p := Perf.pi(Perf.build(g.base(f.id), f.get("up", {}), {}))
+				var p := Perf.rating(g.base(f.id), Perf.build(g.base(f.id), f.get("up", {}), {}))
 				if g.body(f.id) != sr.body or p < int(c.min) or p > int(c.max):
 					bad_field.append("%s %s %d" % [e.id, f.id, p])
 			if field.size() != int(e.field):

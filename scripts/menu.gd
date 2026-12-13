@@ -1989,7 +1989,7 @@ func _series_detail(sid: String) -> void:
 	v.add_child(hh)
 	v.add_child(UI.heading(sr.name, 38))
 	var bn: String = game.body_name(sr.body).to_lower()
-	var l := UI.label("Every round needs a %s within that round's class. Upgrade one to step it up a class, or buy another in the dealer." % bn, 15, UI.MUTED)
+	var l := UI.label("Every round needs a %s of that round's class. Upgrades raise a car's PI within its own class, so each class needs its own car from the dealer." % bn, 15, UI.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(l)
 	for e in game.series_events(sid):
@@ -2063,7 +2063,7 @@ func _series_modal(e: Dictionary) -> void:
 	elif game.body(cur) != e.body:
 		v.add_child(UI.label("Your %s is a %s. This round needs a %s." % [game.base(cur).name, game.body_name(game.body(cur)).to_lower(), bn.to_lower()], 15, UI.BAD))
 	else:
-		v.add_child(UI.label("Your %s is PI %d, over the %s class limit." % [game.base(cur).name, game.pi(cur), e.cls], 15, UI.BAD))
+		v.add_child(UI.label("Your %s is class %s. This round needs a class %s %s." % [game.base(cur).name, game.cls(cur).id, e.cls, bn.to_lower()], 15, UI.BAD))
 	# the player's other cars that fit, to switch to with a tap
 	var others: Array = mine.filter(func(id): return id != cur)
 	if not others.is_empty():
@@ -3340,10 +3340,10 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 			var rb := UI.button("−", func():
 				game.downgrade(id, c2)
 				_go("garage"), false, 46, 46)
-			rb.tooltip_text = "Fit the previous part (no refund) to stay in a class"
+			rb.tooltip_text = "Fit the previous part (no refund)"
 			h.add_child(rb)
 		v.add_child(row)
-	v.add_child(UI.label("Removing a part is free but gives no refund. Use it to drop back into a class.", 12, UI.MUTED))
+	v.add_child(UI.label("Removing a part is free but gives no refund. Parts never take a car out of its class.", 12, UI.MUTED))
 
 
 ## Respray: a swatch grid and the finish. Free, and shown on the car straight away.
