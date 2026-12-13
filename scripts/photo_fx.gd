@@ -37,7 +37,8 @@ static func wheel_blur(c, speed: float, on: bool) -> void:
 		if not on:
 			return
 		_make_discs(c)
-	var amt := clampf((absf(speed) - 3.0) / 17.0, 0.0, 1.0) if on else 0.0
+	# polish pass 2: eases in with speed, a crawl barely smears and it is full from about 90 km/h
+	var amt := smoothstep(2.0, 25.0, absf(speed)) if on else 0.0
 	for d in c.get_meta("wheel_blur"):
 		if is_instance_valid(d):
 			d.visible = amt > 0.01
@@ -53,21 +54,97 @@ static func _make_discs(c) -> void:
 		if w.pivot == null:
 			continue
 		var side := -1.0 if w.left else 1.0
+		# polish pass 2 (Jesse: the discs stuck out past the tyre and sat off the wheel): size and
+		# place each disc from the wheel mesh as drawn, not the physics radius and width. Front
+		# wheels come steered in the pack, so their stored width was the steered box (up to twice
+		# the tyre), and fitted rims and flipped models drew a different wheel again.
+		var g := _wheel_geom(w)
+		var r_out: float = g[0]
 		var q := QuadMesh.new()
-		q.size = Vector2(w.radius * 2.0, w.radius * 2.0)
+		q.size = Vector2(r_out * 2.0, r_out * 2.0)
 		var mi := MeshInstance3D.new()
 		mi.mesh = q
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var m := ShaderMaterial.new()
 		m.shader = _shader
 		m.set_shader_parameter("rim_col", _rim_colour(w))
+		m.set_shader_parameter("rim_r", g[2])
 		mi.material_override = m
 		# the quad faces +z; turn it to face out along the axle, just outside the tyre's face
-		mi.transform = Transform3D(Basis(Vector3.UP, side * PI * 0.5), Vector3(side * (w.width * 0.5 + 0.012), 0.0, 0.0))
+		mi.transform = Transform3D(Basis(Vector3.UP, side * PI * 0.5), Vector3(side * (g[1] + 0.006), 0.0, 0.0))
 		mi.visible = false
 		w.pivot.add_child(mi)
 		discs.append(mi)
 	c.set_meta("wheel_blur", discs)
+
+
+## The wheel as drawn, in its pivot's space (the hub sits at the pivot, the axle along x):
+## [tyre radius, how far the outer face sits along the axle, rim radius as a share of the tyre].
+## Falls back to the physics size when the mesh can't be read.
+static func _wheel_geom(w) -> Array:
+	var fallback := [w.radius, w.width * 0.5, 0.68]
+	if w.mesh == null:
+		return fallback
+	var out := -1.0 if w.left else 1.0
+	var inv: Transform3D = w.pivot.global_transform.affine_inverse()
+	var pts: Array = []   # [radius, along the axle outward, luminance]
+	var meshes: Array = []
+	if w.mesh is MeshInstance3D:
+		meshes.append(w.mesh)
+	meshes.append_array(w.mesh.find_children("*", "MeshInstance3D", true, false))
+	for mi in meshes:
+		if mi.mesh == null or not mi.is_visible_in_tree():
+			continue
+		var xf: Transform3D = inv * mi.global_transform
+		for si in mi.mesh.get_surface_count():
+			var arr: Array = mi.mesh.surface_get_arrays(si)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var uvs = arr[Mesh.ARRAY_TEX_UV]
+			var mat := mi.get_active_material(si) as BaseMaterial3D
+			var img: Image = null
+			if mat and mat.albedo_texture:
+				img = mat.albedo_texture.get_image()
+				if img and img.is_compressed():
+					img.decompress()
+			var step := maxi(1, vs.size() / 1500)
+			for i in range(0, vs.size(), step):
+				var p: Vector3 = xf * vs[i]
+				var col := Color(0.5, 0.5, 0.5)
+				if mat:
+					col = mat.albedo_color
+					if img and uvs is PackedVector2Array and i < uvs.size():
+						var uv: Vector2 = uvs[i]
+						col *= img.get_pixelv(Vector2i(clampi(int(fposmod(uv.x, 1.0) * img.get_width()), 0, img.get_width() - 1), clampi(int(fposmod(uv.y, 1.0) * img.get_height()), 0, img.get_height() - 1)))
+				pts.append([Vector2(p.y, p.z).length(), p.x * out, col.get_luminance()])
+	if pts.size() < 12:
+		return fallback
+	var r_out := 0.0
+	var face := -1e9
+	var back := 1e9
+	for p in pts:
+		r_out = maxf(r_out, p[0])
+		face = maxf(face, p[1])
+		back = minf(back, p[1])
+	if r_out < w.radius * 0.5 or r_out > w.radius * 1.6 or face < 0.0:
+		return fallback
+	# rim size: the tyre is the dark rubber at the tread; the rim is the brighter part of the
+	# outer half, out to its lip. Dark or one-texture wheels keep the usual share.
+	var tread: Array = []
+	for p in pts:
+		if p[0] > r_out * 0.94:
+			tread.append(p[2])
+	tread.sort()
+	var tyre_l: float = tread[tread.size() / 2] if not tread.is_empty() else 0.1
+	var mid := (face + back) * 0.5
+	var rims: Array = []
+	for p in pts:
+		if p[1] >= mid and p[0] < r_out * 0.9 and p[2] > tyre_l + 0.12:
+			rims.append(p[0])
+	var rim := 0.68
+	if rims.size() >= 8:
+		rims.sort()
+		rim = clampf(rims[int(rims.size() * 0.95)] / r_out, 0.5, 0.86)
+	return [r_out, face, rim]
 
 
 ## The rim's own colour: the average colour of the wheel mesh's face inside the tyre, on the

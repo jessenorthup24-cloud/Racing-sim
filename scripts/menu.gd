@@ -181,6 +181,14 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	if OS.get_environment("APEX_RIM") != "":
 		game.fit_rim(game.current(), OS.get_environment("APEX_RIM"))
 		show_id = ""
+	if OS.get_environment("APEX_CAR") != "":
+		if not game.save.owned.has(OS.get_environment("APEX_CAR")):
+			game.give_car(OS.get_environment("APEX_CAR"))
+		game.set_current(OS.get_environment("APEX_CAR"))
+		show_id = ""
+	if OS.get_environment("APEX_DAMAGE") != "":
+		# menu shots of a damaged car (Home shows Damage and Repair)
+		game.entry(game.current())["damage"] = {"body": float(OS.get_environment("APEX_DAMAGE"))}
 	if OS.get_environment("APEX_RIDE") != "":
 		game.set_tune(game.current(), "ride", float(OS.get_environment("APEX_RIDE")))
 		show_id = ""
@@ -697,6 +705,11 @@ func _build_ui() -> void:
 	var g := Gradient.new()
 	g.set_color(0, Color(0.026, 0.032, 0.05, 0.96))
 	g.set_color(1, Color(0.026, 0.032, 0.05, 0.0))
+	# polish pass 2: hold it darker under the panels, so a showroom lamp behind the left column
+	# no longer peeks out between the stat bars and buttons as a stray white mark
+	g.add_point(0.78, Color(0.026, 0.032, 0.05, 0.94))
+	g.add_point(0.86, Color(0.026, 0.032, 0.05, 0.66))
+	g.add_point(0.94, Color(0.026, 0.032, 0.05, 0.2))
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
 	gt.fill_from = Vector2(0, 0)
@@ -1377,15 +1390,39 @@ func _page_profile() -> void:
 func _page_home() -> void:
 	var id: String = game.current()
 	show_car(id)
-	var v := UI.vbox(10)
-	v.position = Vector2(8, 14)
+	# polish pass 2 (Jesse: the daily card was cut off): Home measures itself and closes up its
+	# gaps, then shrinks the name, until the daily card fits above the bottom edge
+	var room: float = get_viewport().get_visible_rect().size.y - content.global_position.y - HOME_TOP - 14.0
+	var v: VBoxContainer = null
+	for tight in 3:
+		if v:
+			content.remove_child(v)
+			v.free()
+		v = _home_column(id, tight)
+		if v.get_combined_minimum_size().y <= room:
+			break
+	UI.fade_in(v)
+	_inspect_btn()
+
+
+const HOME_TOP := 14.0
+
+
+## Home's left column; tight 0 is the roomy layout, 1 closes the gaps, 2 also shrinks the name.
+func _home_column(id: String, tight: int) -> VBoxContainer:
+	var v := UI.vbox([10, 8, 5][tight])
+	v.position = Vector2(8, HOME_TOP)
 	v.custom_minimum_size = Vector2(560, 0)
 	content.add_child(v)
-	UI.fade_in(v)
 	var b: Dictionary = game.base(id)
 	v.add_child(UI.label(b.make, 17, UI.MUTED, UI.body(600)))
 	var nm: String = b.name.trim_prefix(b.make + " ")
-	v.add_child(UI.heading(nm, 64))
+	var head := UI.heading(nm, [64, 64, 50][tight])
+	# a long model name would run under the car: keep it on the left
+	head.custom_minimum_size.x = 560
+	head.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	head.clip_text = true
+	v.add_child(head)
 	var row := UI.hbox(14)
 	row.add_child(UI.class_badge(game.cls(id), game.pi(id), 20))
 	row.add_child(UI.label("%d hp      %s      %s" % [int(game.spec(id).power_kw * 1.341), b.drive, _type_name(b.type)], 17, UI.MUTED))
@@ -1399,28 +1436,30 @@ func _page_home() -> void:
 				_toast("Repaired")
 				_go("home")
 			else:
-				_toast("Not enough credits"), false, 0, 42))
+				_toast("Not enough credits"), false, 0, [42, 40, 38][tight]))
 		v.add_child(rh)
-	v.add_child(UI.spacer(0, 18))
+	v.add_child(UI.spacer(0, [18, 10, 4][tight]))
 	var stats := Perf.stats(game.spec(id))
 	var sg := GridContainer.new()
 	sg.columns = 2
 	sg.add_theme_constant_override("h_separation", 28)
-	sg.add_theme_constant_override("v_separation", 14)
+	sg.add_theme_constant_override("v_separation", [14, 12, 8][tight])
 	for k in [["Speed", "speed"], ["Acceleration", "accel"], ["Handling", "handling"], ["Braking", "braking"]]:
 		sg.add_child(UI.stat_bar(k[0], stats[k[1]], -1.0, 240))
 	v.add_child(sg)
-	v.add_child(UI.spacer(0, 26))
+	v.add_child(UI.spacer(0, [26, 16, 8][tight]))
 	var bh := UI.hbox(12)
 	# update 101 (Jesse): one Race button opens every way to race; the garage sits beside it
-	bh.add_child(UI.button("Race", func(): _go("race"), true, 230, 62))
-	bh.add_child(UI.button("Garage", func(): _go("garage"), false, 200, 62))
+	var bth: float = [62, 58, 52][tight]
+	bh.add_child(UI.button("Race", func(): _go("race"), true, 230, bth))
+	bh.add_child(UI.button("Garage", func(): _go("garage"), false, 200, bth))
 	v.add_child(bh)
 	# up next: a championship under way, or the next career event for this car (polish pass 5)
 	var nx := _up_next(id)
 	if not nx.is_empty():
-		v.add_child(UI.spacer(0, 8))
-		var np := UI.panel(Vector4(20, 14, 16, 14), UI.PANEL, 16)
+		if tight == 0:
+			v.add_child(UI.spacer(0, 8))
+		var np := UI.panel(Vector4(20, [14, 10, 8][tight], 16, [14, 10, 8][tight]), UI.PANEL, 16)
 		var nh := UI.hbox(12)
 		var nv := UI.vbox(2)
 		nv.add_child(UI.caps("Up next", 11, UI.ACCENT))
@@ -1429,16 +1468,19 @@ func _page_home() -> void:
 		nh.add_child(nv)
 		nh.add_child(UI.spacer(0, 0, true))
 		var ne: Dictionary = nx.e
-		nh.add_child(UI.button(nx.button, func():
+		var gb := UI.button(nx.button, func():
 			career_cls = str(ne.cls)
 			_go("career")
-			_event_modal(ne), true, 130, 44))
+			_event_modal(ne), true, 130, 44)
+		gb.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		nh.add_child(gb)
 		np.add_child(nh)
 		np.custom_minimum_size = Vector2(470, 0)
 		v.add_child(np)
-	v.add_child(UI.spacer(0, 8))
-	v.add_child(_daily_card())
-	_inspect_btn()
+	if tight == 0:
+		v.add_child(UI.spacer(0, 8))
+	v.add_child(_daily_card(tight > 0))
+	return v
 
 
 const DAILY_BG := Color(0.13, 0.112, 0.06, 0.96)   # the dailies' dark gold panel (update 101)
@@ -1455,12 +1497,12 @@ func _gold_button(text: String, cb: Callable, w := 120.0, h := 46.0) -> Button:
 
 ## Home's daily challenges card (update 101, Jesse: they should feel exclusive): gold trim, the
 ## money still to win today and a live countdown to the new set.
-func _daily_card() -> Control:
+func _daily_card(tight := false) -> Control:
 	var o := _daily_open()
 	var total: int = o[0]
 	var left: int = o[1]
 	var dp := PanelContainer.new()
-	dp.add_theme_stylebox_override("panel", UI.sb(DAILY_BG, Color(UI.GOLD, 0.6), 16, 2, Vector4(20, 12, 16, 12)))
+	dp.add_theme_stylebox_override("panel", UI.sb(DAILY_BG, Color(UI.GOLD, 0.6), 16, 2, Vector4(20, 8 if tight else 12, 16, 8 if tight else 12)))
 	dp.custom_minimum_size = Vector2(470, 0)
 	var dh := UI.hbox(12)
 	var dv := UI.vbox(1)
