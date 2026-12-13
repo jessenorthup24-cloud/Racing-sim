@@ -1,9 +1,21 @@
 extends Camera3D
-## Chase, close chase, hood and bumper cameras with speed-sensitive field of view and shake.
+## Chase, close chase, hood, bumper and cockpit cameras with speed-sensitive field of view and shake.
+
+const Cockpit = preload("res://scripts/cockpit.gd")
 
 var target: Node3D
 var mode := 0
-const MODES := ["Chase", "Close", "Hood", "Bumper"]
+const MODES := ["Chase", "Close", "Hood", "Bumper", "Cockpit"]
+## The camera button's order: the cockpit (update 106) sits between the close chase and the hood.
+const ORDER := [0, 1, 4, 2, 3]
+## The cockpit view: built on first use for the player's car, shown only while it is the view.
+var cockpit: Node3D = null
+var _sway := Vector3.ZERO
+
+
+static func next_mode(m: int) -> int:
+	var i := ORDER.find(m)
+	return ORDER[(i + 1) % ORDER.size()] if i >= 0 else 0
 var _dir := Vector3.FORWARD  # direction the chase camera looks along (flat)
 var _pos := Vector3.ZERO
 var _shake := 0.0
@@ -215,7 +227,7 @@ func _physics_process(delta: float) -> void:
 		_pos = _pos.lerp(des, 1.0 - exp(-delta * 2.0))
 		global_position = _pos
 		look_at(car.global_position + side_fwd * 0.3 + Vector3.UP * (d.height * 0.4), Vector3.UP)
-	elif mode <= 1 or free:
+	elif mode <= 1 or (free and mode != 4):
 		# look along the nose, leaning a little toward the direction of travel in slides
 		var nose := _flat(-b.z, _dir)
 		var vel := _flat(car.linear_velocity, nose) if spd > 4.0 else nose
@@ -244,6 +256,12 @@ func _physics_process(delta: float) -> void:
 		# looking ahead of the car from behind; at the car itself once swung round
 		var ahead := 5.0 * clampf(1.0 - absf(look_yaw) * 0.9 - look_pitch * 1.2, 0.0, 1.0)
 		look_at(car.global_position + od * ahead + Vector3.UP * (d.height * 0.55), Vector3.UP)
+	elif mode == 4:
+		# the cockpit: placed in _process, once the car's body has leaned for this frame
+		if _cockpit() == null:
+			var sp := cam_spot(car.car_id)
+			var p := Vector3(0, sp[0], sp[1]) if sp.size() == 4 else Vector3(0, d.height * 0.84, d.front * 0.05)
+			global_transform = xf * Transform3D(Basis(), p)
 	elif mode == 2:
 		# just above the hood at the foot of the windscreen
 		var sp := cam_spot(car.car_id)
@@ -256,7 +274,7 @@ func _physics_process(delta: float) -> void:
 		global_transform = xf * Transform3D(Basis(), p)
 	var tf := 60.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 14.0
 	if mode >= 2:
-		tf += 8.0
+		tf += 8.0 if mode != 4 else 4.0
 	if car.nos_t > 0.0:
 		tf += 6.0   # nitrous: the view opens up a little while the bottle burns (build 82)
 	if _side_view():
@@ -267,6 +285,8 @@ func _physics_process(delta: float) -> void:
 	fov = _fov
 	# shake: impacts, kerbs and a little at speed
 	var s := _shake + (0.02 if car.on_curb else 0.0) + clampf(spd - 55.0, 0.0, 40.0) * 0.0006
+	if mode == 4:
+		s *= 0.5
 	if s > 0.001:
 		h_offset = randf_range(-1, 1) * s * 0.4
 		v_offset = randf_range(-1, 1) * s * 0.4
@@ -274,6 +294,54 @@ func _physics_process(delta: float) -> void:
 		h_offset = 0.0
 		v_offset = 0.0
 	_shake = move_toward(_shake, 0.0, delta * 1.5)
+
+
+func _cockpit() -> Node3D:
+	if target == null or not ("is_player" in target) or not target.is_player:
+		return null
+	if cockpit != null and (not is_instance_valid(cockpit) or cockpit.car != target):
+		cockpit = null
+	if cockpit == null and target.model != null:
+		cockpit = target.model.get_node_or_null("Cockpit")
+		if cockpit == null:
+			cockpit = Cockpit.make(target)
+	return cockpit
+
+
+## Whether the cockpit is the view right now (not during the intro, a nemesis cut, a look behind,
+## a drag side shot, or while another camera such as photo mode or a replay has taken over).
+func in_cockpit() -> bool:
+	return mode == 4 and current and target != null and intro <= 0.0 and focus == null \
+		and not looking_back() and not _side_view() and cockpit != null and is_instance_valid(cockpit)
+
+
+func _ready() -> void:
+	process_priority = 100   # after the cars have leaned their bodies for this frame
+
+
+func _process(delta: float) -> void:
+	# built once, early, for the player's car, so a switch to it mid-race doesn't stall a frame
+	if target != null and current and (cockpit == null or not is_instance_valid(cockpit)):
+		_cockpit()
+	var live := in_cockpit()
+	if cockpit != null and is_instance_valid(cockpit):
+		cockpit.set_live(live)
+	if not live:
+		if near < 0.05:
+			near = 0.08
+		return
+	near = 0.03
+	var car = target
+	# the head: a little lean against the g forces, and a free look round the cabin on a swipe
+	var want := Vector3(clampf(-float(car.lat_g) * 0.012, -0.03, 0.03), clampf(-absf(float(car.long_g)) * 0.004, -0.01, 0.0), clampf(float(car.long_g) * 0.01, -0.025, 0.025))
+	_sway = _sway.lerp(want, 1.0 - exp(-delta * 6.0))
+	var head := Basis(Vector3.UP, look_yaw * 1.3) * Basis(Vector3.RIGHT, clampf(-look_pitch * 0.6, -0.5, 0.3))
+	var eye: Transform3D = cockpit.eye_xf()
+	var xf := Transform3D(eye.basis * head * Basis(Vector3.BACK, -float(car.lat_g) * 0.008), eye.origin + _sway)
+	global_transform = car.model.global_transform * xf
+	var sc := get_tree().current_scene
+	cockpit.rain = 1.0 if sc != null and sc.get("wet") == true else 0.0
+	cockpit.tick(delta, get_tree().get_nodes_in_group("cars"))
 
 
 ## Off the front corner of the focus car, low, drifting across its nose as the shot runs: the

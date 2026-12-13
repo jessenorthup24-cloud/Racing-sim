@@ -2895,7 +2895,7 @@ func _ui_test() -> void:
 	var t := race_time
 	if _ui_step == 0 and t > 2.0:
 		_ui_step = 1
-		for i in 4:
+		for i in Cam.ORDER.size():
 			_cycle_cam()
 			print("UI camera -> ", Cam.MODES[cam.mode])
 		var labels := []
@@ -2916,13 +2916,13 @@ func _ui_test() -> void:
 			rows += 1
 		game.set_setting("abs", not was_abs)
 		game.set_setting("auto_gears", not was_auto)
-		game.set_setting("camera", (was_cam + 1) % 4)
+		game.set_setting("camera", Cam.next_mode(was_cam))
 		for b in paused_ui.find_children("*", "Button", true, false):
 			if b.text == "Back":
 				b.pressed.emit()
 		await get_tree().process_frame
 		print("UI pause settings rows=", rows, " abs ", player.abs_on == (not was_abs), " gears ", player.auto_gears == (not was_auto),
-			" manual pads ", hud.pads.has("up") == was_auto, " camera ", cam.mode == (was_cam + 1) % 4)
+			" manual pads ", hud.pads.has("up") == was_auto, " camera ", cam.mode == Cam.next_mode(was_cam))
 		game.set_setting("abs", was_abs)
 		game.set_setting("auto_gears", was_auto)
 		game.set_setting("camera", was_cam)
@@ -3034,7 +3034,7 @@ func _test_look_back() -> void:
 
 
 func _cycle_cam() -> void:
-	cam.mode = (cam.mode + 1) % 4
+	cam.mode = Cam.next_mode(cam.mode)
 	cam.snap()
 	game.set_setting("camera", cam.mode)
 

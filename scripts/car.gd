@@ -1358,7 +1358,11 @@ func show_scuffs(force := false) -> void:
 
 ## The body mesh as it is now (dents are never made in place, so this is a safe snapshot).
 func body_mesh_ref() -> Mesh:
-	return _body_mesh.mesh if _body_mesh else null
+	if _body_mesh == null:
+		return null
+	# the cockpit view cuts the glasshouse off a copy: snapshots keep the whole body (update 106)
+	var m := _body_mesh.mesh
+	return m.get_meta("cockpit_src") if m and m.has_meta("cockpit_src") else m
 
 
 ## Put back a body mesh from a snapshot: undoes dents made since.
@@ -1376,7 +1380,7 @@ func _deform(lp: Vector3, strength: float, dir: Vector3) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam and cam.global_position.distance_to(global_position) > 80.0:
 		return
-	var src := _body_mesh.mesh
+	var src := body_mesh_ref()
 	if not (src is ArrayMesh) or not src.has_meta("deformable"):
 		# first dent: a copy of the body with its paint baked into the surfaces
 		var base := ArrayMesh.new()

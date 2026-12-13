@@ -32,7 +32,7 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 		r.visible = game.setting("controls") == "tilt"
 		v.add_child(r)
 	v.add_child(choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
-	v.add_child(choice_row("Camera", ["Chase", "Close", "Hood", "Bumper"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
+	v.add_child(choice_row("Camera", ["Chase", "Close", "Hood", "Bumper", "Cockpit"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
 	v.add_child(choice_row("Racing line", ["Off", "Braking", "Full"], ["off", "braking", "full"].find(game.line_mode()), func(i): game.set_setting("line", ["off", "braking", "full"][i])))
 	v.add_child(choice_row("Touch size", ["Small", "Medium", "Large"], int(game.setting("touch_size")), func(i): game.set_setting("touch_size", i)))
 	v.add_child(slider_row("Touch opacity", 0.2, 1.0, game.setting("touch_opacity"), func(x): game.set_setting("touch_opacity", x)))

@@ -707,6 +707,10 @@ func hide_hints() -> void:
 func _draw_speedo() -> void:
 	if car == null:
 		return
+	# in the cockpit (update 106) the car's own dials show the revs, speed and gear, so the
+	# screen's dial stays out of the way once the race is on (the launch gauge still shows)
+	if not car.prestart and race != null and race.cam != null and race.cam.has_method("in_cockpit") and race.cam.in_cockpit():
+		return
 	var g := dial
 	var c := Vector2(g.size.x * 0.5, 140.0)
 	var r := 82.0
