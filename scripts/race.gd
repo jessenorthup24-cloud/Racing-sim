@@ -24,6 +24,7 @@ const DriftMode = preload("res://scripts/drift_mode.gd")
 const DragMode = preload("res://scripts/drag_mode.gd")
 const CarGlow = preload("res://scripts/car_glow.gd")
 const Haptics = preload("res://scripts/haptics.gd")
+const StuntPark = preload("res://scripts/stunt_park.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
@@ -107,6 +108,7 @@ var nitrous := false
 var _t_launch := OS.get_environment("APEX_LAUNCH")   # test hooks, read once
 var _t_nos := OS.get_environment("APEX_NOSTEST")
 var drift_mode = null   # drift events: the scoring, clock and readout
+var stunt = null        # Stunt Park (build 117): the ramps, jumps and Only Up climb in the lot
 var _force_smoke := OS.get_environment("APEX_FORCESMOKE") != ""   # test hook: the player always smokes
 var skill = null        # style points chain in races: drift, overtakes, racing line (update 74)
 var rally_mode = null   # rally stages: rivals' times, pace notes, dust (update 112)
@@ -409,7 +411,7 @@ func _show_loading() -> void:
 	elif cfg.mode == "practice":
 		what = "Practice"
 	elif cfg.mode == "test":
-		what = "Test drive"
+		what = "Free drive" if cfg.track == "stuntpark" else "Test drive"
 	elif cfg.mode == "drift":
 		what = str(game.drift_event(str(cfg.get("drift", ""))).get("name", "Drift"))
 	elif cfg.mode == "drag":
@@ -479,6 +481,11 @@ func _build() -> void:
 		builder.set_fog()
 	builder.apply_look()
 	_make_street_lights(q)
+	if cfg.track == "stuntpark":
+		stunt = StuntPark.new()
+		stunt.name = "StuntPark"
+		add_child(stunt)
+		stunt.build(self)
 	if autopilot:
 		print("TIMING track data %d ms, build %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
 	skids = preload("res://scripts/skidmarks.gd").new()
@@ -486,6 +493,9 @@ func _build() -> void:
 	add_child(skids)
 	tyres_on = bool(cfg.get("tyres", false)) or (int(cfg.laps) >= 5 and cfg.mode in ["quick", "race", "champ"])
 	_spawn()
+	if stunt:
+		player.global_transform = stunt.start_xf
+		stunt.player = player
 	if tyres_on:
 		var lap_wear := 0.15 if cfg.get("tyres", false) else 0.11
 		for c in cars:
@@ -601,6 +611,13 @@ func _build() -> void:
 		cam.side_fwd = drag_mode.dir
 		cam.mode = 0
 		cam.snap()
+	if stunt:
+		stunt.build_hud(hud.root)
+		hud.top_left.visible = false
+		hud.timing.visible = false
+		if hud.map:
+			hud.map.visible = false
+		hud.fps_l.position.y = 150
 	if not cfg.mode in ["drift", "drag"]:
 		skill = preload("res://scripts/skill_chain.gd").new()
 		skill.name = "Skill"
@@ -1013,7 +1030,13 @@ func _physics_process(delta: float) -> void:
 				print("REWIND_DONE t=%.2f s=%.1f lap=%d contacts=%d used=%d" % [race_time, st1.s, st1.lap, contacts, rewind.used])
 		return
 	if phase == "intro":
-		if cam.intro <= 0.0:
+		if cam.intro <= 0.0 and stunt:
+			# Stunt Park has no start: straight to driving
+			player.prestart = false
+			hud.recenter_tilt()
+			_go()
+			hud.show_message("Stunt Park", "Mega ramp on your left, Only Up on your right", 3.0)
+		elif cam.intro <= 0.0:
 			phase = "lights"
 			lights_t = 0.0
 			if player and not autopilot:
@@ -1108,7 +1131,7 @@ func _physics_process(delta: float) -> void:
 			var dg: float = 1.0 if hud.gas or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) else _pad_gas_amount()
 			drag_mode.pre_step(delta, dg)
 	elif player:
-		if (phase == "finished" and player_finished) or autopilot:
+		if (phase == "finished" and player_finished) or (autopilot and not stunt):
 			if not ais.has(player):
 				var ai := AI.new()
 				ai.setup(player, track, 0.9, 0.3, 7)
@@ -1123,12 +1146,14 @@ func _physics_process(delta: float) -> void:
 		st.idx = track.track_index(c.global_position, st.idx, 24)
 		c.set_meta("track_idx", st.idx)
 		var s: float = track.progress(c.global_position, st.idx)
-		if on and not drag_mode:
+		if on and not drag_mode and not stunt:
 			_lap_logic(c, st, s)
 		st.s = s
 		if st.pit in ["in", "stop", "out"]:
 			_pit_update(c, st, delta)
 		st.progress = (st.lap - 1) * track.length + s if st.lap >= 1 else s - track.length
+	if stunt and phase == "racing":
+		stunt.step(delta)
 	_pack_pressure(delta)
 	if nitrous and phase == "racing":
 		_nos_refill(delta)
@@ -1642,7 +1667,7 @@ func _positions() -> void:
 	var ps: Dictionary = state[player]
 	var f: Vector3 = track.fwd[ps.idx]
 	var heading: float = (-player.global_transform.basis.z).dot(f)
-	if heading < -0.4 and player.speed_abs > 4.0 and not player_finished:
+	if heading < -0.4 and player.speed_abs > 4.0 and not player_finished and not stunt:
 		_wrong_t += get_physics_process_delta_time()
 		if _wrong_t > 1.2:
 			_wrong_t = -2.0
@@ -1656,11 +1681,19 @@ func _positions() -> void:
 
 
 func can_reset() -> bool:
+	if stunt:
+		return phase == "racing"   # always there in Stunt Park: back to the last flag on the climb
 	return phase == "racing" and _stuck_t > 1.5
 
 
 func _reset_player() -> void:
 	if phase != "racing":
+		return
+	if stunt:
+		player.reset_to(stunt.reset_pose(player))
+		_stuck_t = 0.0
+		if skill:
+			skill.lose()
 		return
 	var i: int = track.idx(state[player].idx - 3)
 	player.reset_to(track.pose(i, track.line[i]))

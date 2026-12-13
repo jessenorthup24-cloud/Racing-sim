@@ -163,6 +163,20 @@ const THEMES := {
 		"band1": Color(0.9, 0.45, 0.05), "band2": Color(0.12, 0.12, 0.14), "rows": 2, "lamp": true, "neon": 0.0, "park": 0.0,
 		"sparse": 0.85, "skyline": true, "flood": true,
 	},
+	# Stunt Park (build 117): a walled test lot out on the flats for ramps, jumps and the climb.
+	# "open_in": no barrier, buildings, trees, crowd or boards on the inside of the perimeter
+	# road, so the whole infield is open; scripts/stunt_park.gd builds what stands in it.
+	"stuntpark": {
+		"sun": Vector2(48, 215), "sun_col": Color(1.0, 0.95, 0.86), "sun_e": 1.3, "night": false,
+		"sky_top": Color(0.15, 0.4, 0.82), "sky_hor": Color(0.76, 0.86, 0.96), "sky_bot": Color(0.42, 0.4, 0.38), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.64, "fog": Color(0.8, 0.84, 0.9), "fog_d": 0.0007, "exposure": 1.0,
+		"ground_a": Color(0.8, 0.66, 0.47), "ground_b": Color(0.72, 0.58, 0.4), "urban": 0.0,
+		"bld": [Color(0.86, 0.84, 0.8), Color(0.72, 0.7, 0.68), Color(0.9, 0.78, 0.6), Color(0.55, 0.58, 0.62)],
+		"bld_h": Vector2(6, 12), "style": Vector2(0.1, 0.4), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": false,
+		"trees": ["PalmTree_1", "PalmTree_4"], "tree_gap": 40.0, "tree_s": 2.8,
+		"band1": Color(0.95, 0.42, 0.05), "band2": Color(0.96, 0.96, 0.96), "rows": 1, "lamp": false, "neon": 0.0, "park": 0.0,
+		"sparse": 0.92, "skyline": true, "open_in": true,
+	},
 }
 
 ## Light for a time of day other than the circuit's own (the sun keeps the circuit's bearing).
@@ -257,12 +271,16 @@ func build(t, q: int = 2, at_time := "") -> void:
 	if track.p2p:
 		_route_ends()
 	_tunnels()
-	_buildings()
-	_trees_and_lamps()
-	_landmarks()
-	if not track.gravel:
-		Sponsors.place(self)
-	crowd_count = Crowd.populate(self)
+	if theme.get("open_in", false):
+		# Stunt Park: only the outside of the perimeter road gets scenery (stunt_park.gd builds the rest)
+		_buildings()
+	else:
+		_buildings()
+		_trees_and_lamps()
+		_landmarks()
+		if not track.gravel:
+			Sponsors.place(self)
+		crowd_count = Crowd.populate(self)
 	_flush_multimeshes()
 	_edge_ranges()
 
@@ -675,6 +693,8 @@ func _banks() -> void:
 func _walls() -> void:
 	var n: int = track.b1
 	for side in [-1.0, 1.0]:
+		if theme.get("open_in", false) and side == inner_side():
+			continue
 		var verge := _room(side, 5.0)
 		var c0: int = track.b0
 		while c0 < n:
@@ -1456,6 +1476,18 @@ func _in_tunnel(i: int) -> bool:
 
 
 # ------------------------------------------------------------------ buildings
+## Which side of the road faces the middle of the layout (+1 right, -1 left): for an open infield.
+func inner_side() -> float:
+	var c := Vector3.ZERO
+	for p in track.pts:
+		c += p
+	c /= float(maxi(track.pts.size(), 1))
+	var votes := 0.0
+	for i in range(0, track.n, 7):
+		votes += signf(track.right[i].dot(c - track.pts[i]))
+	return 1.0 if votes >= 0.0 else -1.0
+
+
 func _buildings() -> void:
 	var rows: int = theme.rows
 	if quality == 0:
@@ -1466,6 +1498,8 @@ func _buildings() -> void:
 	var lot: Vector2 = theme.get("lot", Vector2(12, 30))
 	var sparse: float = theme.get("sparse", 0.0)
 	for side in [-1.0, 1.0]:
+		if theme.get("open_in", false) and side == inner_side():
+			continue
 		for row in rows:
 			var s := rng.randf_range(0, 20) + _s0()
 			while s < _s1():

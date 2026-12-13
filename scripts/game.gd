@@ -224,6 +224,10 @@ func _ready() -> void:
 	var dw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/dragway.json"))
 	tracks["dragway"] = {"id": "dragway", "name": dw.name, "city": dw.city, "inspired": dw.inspired, "theme": dw.theme,
 		"length": dw.length, "laps": 1, "reverse": false, "night": false}
+	# Stunt Park (build 117): a free drive lot of ramps, jumps and an Only Up climb, also kept out of every lap list
+	var sp: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/stuntpark.json"))
+	tracks["stuntpark"] = {"id": "stuntpark", "name": sp.name, "city": sp.city, "inspired": sp.inspired, "theme": sp.theme,
+		"length": sp.length, "laps": 1, "reverse": false, "night": false}
 	for b in BODIES:
 		for t in b[2]:
 			_body_of[t] = b[0]
@@ -2492,6 +2496,11 @@ func start_test(track_id: String) -> void:
 		"grid": "mid", "reward": 0, "cls": cls(car).id, "goal": 0, "round": 0, "weather": "dry", "time": "day"}
 	_set_variant()
 	_go_race()
+
+
+## Stunt Park (build 117): free driving in the stunt lot, in the current car, in daylight.
+func start_stunt() -> void:
+	start_test("stuntpark")
 
 
 ## Fill in the race's time of day (the circuit's own unless chosen) and its variant id.

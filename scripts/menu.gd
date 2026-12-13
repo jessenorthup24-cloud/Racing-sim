@@ -3198,6 +3198,8 @@ func _page_garage() -> void:
 	# (build 81: only on the tabs that change how it drives; paint, stickers and info don't)
 	if garage_tab in ["upgrades", "tuning"]:
 		r2.add_child(UI.button("Test drive", _test_drive_pick, false, 150, 44))
+	# Stunt Park (build 117): the ramps, jumps and Only Up climb, in this car, from any tab
+	r2.add_child(UI.button("Stunt Park", func(): game.start_stunt(), false, 140, 44))
 	r2.add_child(UI.button("Inspect", _start_inspect, false, 120, 44))
 	top.add_child(r2)
 	# left: the open tab's settings
@@ -3395,6 +3397,11 @@ func _test_drive_pick() -> void:
 	ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ml.custom_minimum_size = Vector2(496, 0)
 	mv.add_child(ml)
+	# Stunt Park (build 117) heads the list: a lot of ramps and jumps rather than a circuit
+	var sp := UI.button("Stunt Park  ·  ramps, jumps and the Only Up climb", func():
+		_close_modal()
+		game.start_stunt(), true, 496, 56)
+	mv.add_child(sp)
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 10)
