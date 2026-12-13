@@ -1565,7 +1565,7 @@ func _page_race() -> void:
 	top.add_child(r1)
 	var row := UI.hbox(12)
 	row.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	row.offset_top = -216
+	row.offset_top = -TILE_H
 	row.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	content.add_child(row)
 	_enter(row)
@@ -1608,11 +1608,70 @@ func _mode_progress(id: String) -> String:
 	return ""
 
 
+## Each tile's picture (build 113, Jesse: a picture with each name "for more appeal"): a frame
+## from the game itself at assets/ui/modes/<id>.jpg, shown across the top of the tile with its
+## top corners rounded and its foot fading into the card. A mode with no picture keeps a plain
+## band of its colour, so a new mode's tile still lines up.
+const TILE_H := 284
+const TILE_PIC_H := 112
+const TILE_PIC_SHADER := """
+shader_type canvas_item;
+uniform sampler2D pic : filter_linear, repeat_disable;
+uniform vec2 size = vec2(280.0, 112.0);
+uniform vec2 pic_size = vec2(600.0, 260.0);
+uniform float radius = 17.0;
+uniform float focus_x = 0.5;
+uniform vec4 tint : source_color = vec4(0.0);
+uniform float has_pic = 1.0;
+void fragment() {
+	vec2 shown = size / (pic_size * max(size.x / pic_size.x, size.y / pic_size.y));
+	vec2 off = vec2((1.0 - shown.x) * focus_x, (1.0 - shown.y) * 0.5);
+	vec3 band = tint.rgb * (0.1 + 0.32 * (1.0 - UV.y) * (0.55 + 0.45 * UV.x));
+	vec3 c = mix(band, texture(pic, off + UV * shown).rgb, has_pic);
+	vec2 p = UV * size;
+	vec2 q = vec2(min(p.x, size.x - p.x), p.y);
+	float a = 1.0;
+	if (q.x < radius && q.y < radius) {
+		a = 1.0 - smoothstep(radius - 1.0, radius + 0.5, length(vec2(radius) - q));
+	}
+	a *= 1.0 - smoothstep(0.62, 1.0, UV.y);
+	COLOR = vec4(c, a);
+}
+"""
+static var _tile_shader: Shader
+
+
+func _tile_pic(id: String, col: Color) -> ColorRect:
+	if _tile_shader == null:
+		_tile_shader = Shader.new()
+		_tile_shader.code = TILE_PIC_SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = _tile_shader
+	var path := "res://assets/ui/modes/%s.jpg" % id
+	if ResourceLoader.exists(path):
+		var t: Texture2D = load(path)
+		mat.set_shader_parameter("pic", t)
+		mat.set_shader_parameter("pic_size", t.get_size())
+	else:
+		mat.set_shader_parameter("has_pic", 0.0)
+	mat.set_shader_parameter("tint", col)
+	var r := ColorRect.new()
+	r.material = mat
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	r.offset_left = 1
+	r.offset_top = 1
+	r.offset_right = -1
+	r.offset_bottom = 1 + TILE_PIC_H
+	r.resized.connect(func(): mat.set_shader_parameter("size", r.size))
+	return r
+
+
 func _mode_tile(m: Array) -> Control:
 	var id: String = m[0]
 	var col: Color = m[3]
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 216)
+	b.custom_minimum_size = Vector2(0, TILE_H)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.clip_contents = true
 	b.add_theme_stylebox_override("focus", UI.focus_box())
@@ -1621,21 +1680,22 @@ func _mode_tile(m: Array) -> Control:
 	b.add_theme_stylebox_override("pressed", UI.sb(Color(0.15, 0.165, 0.21, 0.98), col, 18, 2, Vector4(0, 0, 0, 0)))
 	b.add_theme_stylebox_override("hover_pressed", b.get_theme_stylebox("pressed"))
 	b.set_meta("mode", id)
+	b.add_child(_tile_pic(id, col))
 	var stripe := ColorRect.new()
 	stripe.color = col
-	stripe.position = Vector2(22, 24)
+	stripe.position = Vector2(22, TILE_PIC_H - 2)
 	stripe.size = Vector2(44, 4)
 	stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(stripe)
-	var v := UI.vbox(8)
+	var v := UI.vbox(6)
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
 	v.offset_left = 22
-	v.offset_top = 40
+	v.offset_top = TILE_PIC_H + 12
 	v.offset_right = -18
 	v.offset_bottom = -20
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	var nm := UI.heading(m[1], 32)
+	var nm := UI.heading(m[1], 30)
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(nm)
 	var d := UI.label(m[2], 15, UI.MUTED)

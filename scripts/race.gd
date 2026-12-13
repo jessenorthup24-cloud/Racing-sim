@@ -205,6 +205,30 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/pause.png")
 		print("PAUSE player kmh %.0f skid %.2f smoke %s trails %s" % [player.speed_abs * 3.6, player.skid, player.get_meta("smoke").emitting, trails != null])
+		if OS.get_environment("APEX_PAUSESHOT") == "tile":
+			# test hook (Race screen pictures, build 113): a clean photo mode frame of car
+			# APEX_TILECAR (place in the car list, 0 = you) from APEX_TILECAM
+			# "yaw,dist,height,aim,fov" (several split by ;), saved without the logo to APEX_TILEOUT_<n>.png
+			_pause_photo()
+			photo._toggle_bare()
+			photo._hint.modulate.a = 0.0
+			var tgt = cars[clampi(int(OS.get_environment("APEX_TILECAR")), 0, cars.size() - 1)] if OS.get_environment("APEX_TILECAR") != "" else player
+			photo.watch_i = cars.find(tgt)
+			photo._blur = int(OS.get_environment("APEX_TILEBLUR")) if OS.get_environment("APEX_TILEBLUR") != "" else 1
+			var tb: Basis = tgt.global_transform.basis
+			var views := (OS.get_environment("APEX_TILECAM") if OS.get_environment("APEX_TILECAM") != "" else "1.1,6.5,1.6,0.6,42").split(";")
+			for vi in views.size():
+				var tc: Array = views[vi].split(",")
+				photo._free.cam.global_position = tgt.global_position + (tb.z.rotated(Vector3.UP, float(tc[0]))) * float(tc[1]) + Vector3.UP * float(tc[2])
+				photo._free.fov = float(tc[4])
+				photo._free.aim(tgt.global_position + Vector3.UP * float(tc[3]))
+				photo._free._apply()
+				photo._fx(true)
+				await get_tree().create_timer(0.6, true, false, true).timeout
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s_%d.png" % [OS.get_environment("APEX_TILEOUT") if OS.get_environment("APEX_TILEOUT") != "" else "/tmp/tile", vi])
+			print("TILE SHOT saved, car ", tgt.name, " kmh %.0f" % (tgt.speed_abs * 3.6))
 		if OS.get_environment("APEX_PAUSESHOT") == "photo":
 			# photo mode from the pause menu: orbit a little, save a photo, picture the controls
 			_pause_photo()
