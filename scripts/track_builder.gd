@@ -225,8 +225,11 @@ func build(t, q: int = 2, at_time := "") -> void:
 	_materials()
 	_environment()
 	_road_body = _static_body(0)
+	_road_body.name = "RoadBody"
 	_curb_body = _static_body(1)
+	_curb_body.name = "KerbBody"
 	_wall_body = _static_body(0)
+	_wall_body.name = "WallBody"
 	_road()
 	_curbs()
 	_walls()
@@ -575,9 +578,13 @@ func _curbs() -> void:
 			var r: Vector3 = track.right[i] * side
 			var h: float = track.half[i]
 			var ramp := clampf(minf(k, cnt - k) / 3.0, 0.0, 1.0)
+			# update 102: on the inside of the tightest hairpins the kerb narrows so it can't fold
+			# back on itself (a folded kerb stood up to 14 cm proud at the Old City castle)
+			var o2 := minf(h + 1.25, track.edge_cap(i, side))
+			var o1 := clampf(o2 - 0.9, h - 0.3, h + 0.35)
 			rows[0].append(p + r * (h - 0.35) + Vector3(0, 0.004, 0))
-			rows[1].append(p + r * (h + 0.35) + Vector3(0, 0.035 * ramp + 0.004, 0))
-			rows[2].append(p + r * (h + 1.25) + Vector3(0, 0.02 * ramp + 0.004, 0))
+			rows[1].append(p + r * o1 + Vector3(0, 0.035 * ramp + 0.004, 0))
+			rows[2].append(p + r * maxf(o2, o1 + 0.05) + Vector3(0, 0.02 * ramp + 0.004, 0))
 			v.append((a + k) * track.step)
 		var rr := rows if side > 0 else [rows[2], rows[1], rows[0]]
 		_add_mesh(_ribbon(rr, PackedFloat32Array([0.0, 0.5, 1.0]), v), mats.curb, false, _curb_body)
@@ -723,6 +730,7 @@ func _ground() -> void:
 
 	# safety collider below everything (if a car ever clears a wall)
 	var body := _static_body(2)
+	body.name = "GroundBody"
 	var cs := CollisionShape3D.new()
 	var hm := HeightMapShape3D.new()
 	hm.map_width = w

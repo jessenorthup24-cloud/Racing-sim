@@ -119,7 +119,96 @@ func _load(track_id: String) -> void:
 			bb += out_r[(i + k + n) % n]
 		wall_l[i] = half[i] + a / 13.0
 		wall_r[i] = half[i] + bb / 13.0
+	_fit_inside_walls()
 	_build_grid()
+	_split_close_legs()
+
+
+## Update 102: the barrier, its runoff and the kerb are drawn as offsets of the centreline. On
+## the inside of a tight bend, anything further out than the bend's radius folds back on itself,
+## and where the road climbs or falls the folded runoff and kerb stood up to 0.6 m proud, out of
+## sight but solid: Jesse hit one on the inside of the Old City castle hairpin. in_cap[i] is how
+## far out from the centre anything may stand on the inside there (88% of the radius the road's
+## own sides turn through, less where the road is steep, never inside the road), in_side[i]
+## which side that is (+1 right).
+var in_cap := PackedFloat32Array()
+var in_side := PackedFloat32Array()
+
+
+func _fit_inside_walls() -> void:
+	var kap := PackedFloat32Array()
+	kap.resize(n)
+	for i in n:
+		var a: Vector3 = right[i]
+		var b: Vector3 = right[(i + 1) % n]
+		# positive when the sides swing clockwise seen from above, the same sense as curv
+		kap[i] = atan2(a.cross(b).y, a.dot(b)) / step * -1.0
+	var cap := PackedFloat32Array()
+	cap.resize(n)
+	in_cap.resize(n)
+	in_side.resize(n)
+	for i in n:
+		var km := 0.0
+		var sg := 0.0
+		for k in range(-3, 4):
+			var c := kap[(i + k + n) % n]
+			if absf(c) > km:
+				km = absf(c)
+				sg = signf(c)
+		cap[i] = 0.88 / km if km > 1e-5 else 1e9
+		in_side[i] = sg
+	for i in n:
+		var lim := cap[i]
+		for k in range(-2, 3):
+			lim = minf(lim, cap[(i + k + n) % n])
+		# on a climb the inside of a hairpin is a spiral: the tighter it winds, the steeper the
+		# runoff and kerb rise across it, so pull it in a little more where the road is steep
+		var grade := absf(pts[(i + 2) % n].y - pts[(i - 2 + n) % n].y) / (4.0 * step)
+		lim *= clampf(1.0 - 2.5 * grade, 0.6, 1.0)
+		lim = maxf(lim, half[i] + 0.1)
+		in_cap[i] = lim
+		if in_side[i] > 0.0:
+			wall_r[i] = minf(wall_r[i], lim)
+		elif in_side[i] < 0.0:
+			wall_l[i] = minf(wall_l[i], lim)
+
+
+## Update 102: where two legs of a layout run side by side, each one's barrier used to stand out
+## in the other's runoff, and the two runoffs overlapped at different heights (Corniche, Old
+## City). Each side's barrier now stops halfway across the gap between the two roads.
+func _split_close_legs() -> void:
+	for i in n:
+		if _live[i] == 0:
+			continue
+		var p := pts[i]
+		var k0 := _key(p)
+		var f := Vector2(fwd[i].x, fwd[i].z).normalized()
+		var r := Vector2(right[i].x, right[i].z).normalized()
+		for dx in range(-2, 3):
+			for dz in range(-2, 3):
+				var cell = _grid.get(k0 + Vector2i(dx, dz))
+				if cell == null:
+					continue
+				for j in cell:
+					var gap_i := absi(j - i)
+					if mini(gap_i, n - gap_i) < 30 or absf(pts[j].y - p.y) > 2.5:
+						continue
+					var rel := Vector2(pts[j].x - p.x, pts[j].z - p.z)
+					if absf(rel.dot(f)) > 6.0:
+						continue
+					var la := rel.dot(r)
+					var gap := absf(la) - half[i] - half[j]
+					var lim := half[i] + maxf(gap * 0.5, 0.6)
+					if la > 0.0:
+						wall_r[i] = minf(wall_r[i], lim)
+					else:
+						wall_l[i] = minf(wall_l[i], lim)
+
+
+## How far from the centre anything may stand on this side (+1 right, -1 left) of sample i.
+func edge_cap(i: int, side: float) -> float:
+	i = (i % n + n) % n
+	return in_cap[i] if side * in_side[i] > 0.0 else 1e9
 
 
 func _build_grid() -> void:
