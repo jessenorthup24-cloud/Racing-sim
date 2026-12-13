@@ -69,6 +69,16 @@ var form := 0.0           # a driver's pace wanders a little over a race: some l
 var form_to := 0.0
 var form_t := 0.0
 var chase := 0.0          # 0..1, closing on someone it wants to beat: pushing harder
+# grudges that last (update 104): what it holds against you from earlier races and this one, and
+# whether you are its nemesis, which has it hunting you: defending every time and diving for the
+# inside. Neither touches its pace; that stays the car's and the driver's.
+var vs_player := 0.0
+var hunting := false
+# learning from your laps (update 104): on bends where your best clean lap here brakes later than
+# this driver would, it moves its braking point that share of the way toward yours, never later
+# than its tyres can stop it. Apex speeds stay its own.
+var learned := 0           # test stat: samples moved
+var _drive_k := {}
 
 
 func setup(c, t, sk: float, agg: float, seed_v: int) -> void:
@@ -148,24 +158,80 @@ func build_profile() -> void:
 		for i in n:
 			if not track.live(i):
 				profile[i] = v_gear
+	_drive_k = {"cl": cl, "cd": cd, "p": p, "m": m, "mu": mu, "drive_frac": drive_frac, "v_gear": v_gear}
+	_lim = profile.duplicate()
+	profile = _passes(_lim, 0.86 + 0.1 * skill)
+
+
+var _lim := PackedFloat32Array()
+
+
+## The speed profile from each sample's cornering limit: accelerating out of every bend as the
+## power and grip allow, and braking into the next at brake_eff of the tyres' grip.
+func _passes(lim: PackedFloat32Array, brake_eff: float) -> PackedFloat32Array:
+	var n: int = track.n
+	var out := lim.duplicate()
+	var cl: float = _drive_k.cl
+	var cd: float = _drive_k.cd
+	var p: float = _drive_k.p
+	var m: float = _drive_k.m
+	var mu: float = _drive_k.mu
+	var drive_frac: float = _drive_k.drive_frac
 	var ds: float = track.step
 	for pass_i in 2:
-		var cur := profile[n - 1]
+		var cur := out[n - 1]
 		for i in n:
-			cur = minf(cur, profile[i])
-			profile[i] = cur
+			cur = minf(cur, out[i])
+			out[i] = cur
 			var down := cl * cur * cur
 			var f := minf(p / maxf(cur, 2.0) / m, mu * (G + down) * drive_frac) - cd * cur * cur - 0.12
 			cur = sqrt(maxf(0.0, cur * cur + 2.0 * f * ds))
-	var brake_eff := 0.86 + 0.1 * skill
 	for pass_i in 2:
-		var cur := profile[0]
+		var cur := out[0]
 		for j in n:
 			var i := n - 1 - j
-			cur = minf(cur, profile[i])
-			profile[i] = cur
+			cur = minf(cur, out[i])
+			out[i] = cur
 			var dec := mu * (G + cl * cur * cur) * brake_eff + cd * cur * cur
 			cur = sqrt(cur * cur + 2.0 * dec * ds)
+	return out
+
+
+## Learn from the player's best clean lap here (speed every 10 m of the lap, from race.gd): where
+## the player carries more speed into a braking zone, move this driver's profile share of the way
+## up toward it, capped by the same tyres braking at their full grip. Corners themselves (the
+## cornering limit and the speed out of them) are unchanged, so it brakes later, nothing more.
+func learn(vp: PackedFloat32Array, share: float) -> void:
+	learned = 0
+	if share <= 0.0 or vp.size() < 4 or _lim.is_empty():
+		return
+	var n: int = track.n
+	var cap := _passes(_lim, 1.0)
+	var step: float = track.step
+	for i in n:
+		var b := int(float(i) * step / 10.0)
+		if b >= vp.size():
+			break
+		var v := float(vp[b])
+		# only braking zones: the profile here is set by a bend ahead, not by power or the bend itself
+		var braking: bool = profile[i] < float(_lim[i]) - 0.5 and profile[i] > profile[track.idx(i + 1)] + 0.01
+		if not braking or v <= profile[i] + 0.3:
+			continue
+		var want := minf(profile[i] + share * (v - profile[i]), cap[i])
+		if want > profile[i]:
+			profile[i] = want
+			learned += 1
+	# smooth the joins: no step up the profile can ask for more than the brakes give back
+	var cl: float = _drive_k.cl
+	var cd: float = _drive_k.cd
+	var mu: float = _drive_k.mu
+	var cur := profile[0]
+	for j in n:
+		var i := n - 1 - j
+		cur = minf(cur, profile[i])
+		profile[i] = cur
+		var dec := mu * (G + cl * cur * cur) + cd * cur * cur
+		cur = sqrt(cur * cur + 2.0 * dec * step)
 
 
 var race_t := 0.0
@@ -669,6 +735,8 @@ func _fight(o) -> float:
 	var f := 1.0
 	if o == nemesis:
 		f += 0.5
+	if vs_player > 0.0 and o != null and o.is_player:
+		f += vs_player * (0.5 + 0.6 * temper)
 	f += float(grudge.get(o, 0.0)) * (0.4 + 0.8 * temper)
 	return f
 
@@ -773,7 +841,8 @@ func _decide(cars: Array) -> void:
 	# only a car that is coming at us, and not one about to run into the back of us
 	if threat == null or threat.speed < car.speed - 2.0 or threat.speed > car.speed + 6.0:
 		return
-	if rng.randf() > 0.2 + 0.45 * clampf(aggression, 0.0, 1.0) + 0.35 * stubborn:
+	# hunting you: it covers every move you make; anyone else only sometimes
+	if not (hunting and threat.is_player) and rng.randf() > 0.2 + 0.45 * clampf(aggression, 0.0, 1.0) + 0.35 * stubborn:
 		return
 	var c2 := 0.0
 	for k in range(8, 40, 4):

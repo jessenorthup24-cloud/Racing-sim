@@ -239,6 +239,7 @@ func default_save() -> Dictionary:
 		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "gifts": [], "profile": {"name": "", "emblem": "piston_skull"},
+		"rivals": {}, "nemesis": "",
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -384,6 +385,7 @@ func _sanitize() -> void:
 		else:
 			save.event_diff.erase(k)
 	save.current = str(save.current)
+	_sanitize_rivals()
 	var pf: Dictionary = save.profile
 	pf.name = str(pf.get("name", "")).strip_edges().left(PROFILE_NAME_MAX)
 	if not Emblems.valid(str(pf.get("emblem", ""))):
@@ -1509,7 +1511,7 @@ func start_series(e: Dictionary) -> void:
 	return_page = "series"
 	var di := event_diff(e.id)
 	var diff: Dictionary = DIFFS[di]
-	var field := series_field(e, car, diff.skill, hash(e.id) + Time.get_ticks_msec())
+	var field := with_grudges(series_field(e, car, diff.skill, hash(e.id) + Time.get_ticks_msec()), e.cls)
 	pending = {"mode": "race", "event": e.id, "series": e.series, "track": e.tracks[0], "laps": e.laps, "car": car, "field": field,
 		"grid": "mid", "reward": e.reward, "cls": e.cls, "goal": 0, "round": 0, "diff": di,
 		"weather": event_weather(e), "time": event_time(e), "tyres": false}
@@ -2043,7 +2045,7 @@ func start_event(e: Dictionary) -> void:
 		if cs.has("field"):
 			field = cs.field
 		else:
-			field = with_rival(opponents(car, e.field, diff.skill, hash(e.id), e.cls), e.cls)
+			field = with_grudges(with_rival(opponents(car, e.field, diff.skill, hash(e.id), e.cls), e.cls), e.cls)
 			save.champ[e.id] = {"round": 0, "points": {}, "field": field, "diff": di}
 			if e.get("grand", false):
 				save.champ[e.id].cls = e.cls
@@ -2052,7 +2054,7 @@ func start_event(e: Dictionary) -> void:
 		field[0].name = RIVALS[e.cls]
 		field[0].aggression = 0.85
 	elif e.type != "tt":
-		field = with_rival(opponents(car, e.field, diff.skill, seed_v, e.cls), e.cls)
+		field = with_grudges(with_rival(opponents(car, e.field, diff.skill, seed_v, e.cls), e.cls), e.cls)
 	pending = {"mode": e.type, "event": e.id, "track": track_id, "laps": e.laps, "car": car, "field": field,
 		"grid": "back" if e.type == "overtake" else "mid", "reward": e.reward, "cls": e.cls, "goal": e.get("goal", 0), "round": round_i, "diff": di,
 		"weather": event_weather(e, round_i), "time": event_time(e, round_i), "tyres": e.get("tyres", false)}
@@ -2086,6 +2088,211 @@ func with_rival(field: Array, c: String) -> Array:
 	return field
 
 
+# ------------------------------------------------------------------ grudges and the nemesis
+## Rivals who remember (update 104, Jesse: like Grid Legends, drivers make grudges with you during
+## races and across races, remembering your crashes, overtakes and wins and wanting revenge).
+## save.rivals: driver name -> {"g": grudge 0..1, "hits", "passes", "beaten", "lost", "races"}.
+## A grudge rises when you hit a driver, pass them or beat them, and fades a little every race.
+## The biggest grudge, once it is big enough, makes that driver your nemesis (save.nemesis), who
+## races you harder and turns up in your fields. Their pace never changes with yours.
+const GRUDGE_FADE := 0.05       # off every grudge after each race with a field
+const NEMESIS_AT := 0.5         # grudge that makes a driver your nemesis
+const NEMESIS_DROP := 0.25      # below this the nemesis lets it go
+const NEMESIS_OVER := 0.15      # how far another driver has to pass the nemesis to take over
+const RIVAL_AT := 0.3           # a grudge big enough to show and to pull a driver into your fields
+
+
+func _sanitize_rivals() -> void:
+	var rv: Dictionary = save.rivals
+	for k in rv.keys():
+		var e = rv[k]
+		if not (e is Dictionary) or not (str(k) in DRIVERS or str(k) == STORY_RIVAL or str(k) in RIVALS.values()):
+			rv.erase(k)
+			continue
+		e.g = clampf(float(e.get("g", 0.0)) if (e.get("g") is float or e.get("g") is int) else 0.0, 0.0, 1.0)
+		for f in ["hits", "passes", "beaten", "lost", "races"]:
+			var x = e.get(f, 0)
+			e[f] = maxi(int(x), 0) if (x is int or x is float) else 0
+	save.nemesis = str(save.nemesis)
+	if save.nemesis != "" and not rv.has(save.nemesis):
+		save.nemesis = ""
+
+
+## A driver's grudge going into the next race (this race's fade already taken off).
+func grudge_base(who: String) -> float:
+	return maxf(0.0, float(save.rivals.get(who, {}).get("g", 0.0)) - GRUDGE_FADE)
+
+
+func grudge(who: String) -> float:
+	return float(save.rivals.get(who, {}).get("g", 0.0))
+
+
+func nemesis() -> String:
+	return str(save.nemesis)
+
+
+## Who the nemesis is given everyone's grudges: the current one keeps it until the grudge drops
+## below NEMESIS_DROP or someone else's passes it by NEMESIS_OVER; otherwise the biggest grudge
+## from NEMESIS_AT up.
+static func pick_nemesis(gs: Dictionary, cur: String) -> String:
+	var best := ""
+	var best_g := 0.0
+	for k in gs:
+		if str(k) != cur and float(gs[k]) > best_g:
+			best = str(k)
+			best_g = float(gs[k])
+	if cur != "" and float(gs.get(cur, 0.0)) >= NEMESIS_DROP:
+		if best_g >= NEMESIS_AT and best_g > float(gs[cur]) + NEMESIS_OVER:
+			return best
+		return cur
+	return best if best_g >= NEMESIS_AT else ""
+
+
+## Drivers holding a grudge, biggest first: [[name, g], ...] from min_g up.
+func grudges(min_g := RIVAL_AT) -> Array:
+	var out := []
+	for k in save.rivals:
+		var g := float(save.rivals[k].get("g", 0.0))
+		if g >= min_g:
+			out.append([str(k), g])
+	out.sort_custom(func(a, b): return a[1] > b[1])
+	return out
+
+
+## The nemesis and the next biggest grudge come to your races: they take the names of two
+## drivers in the field (their cars and pace stay the field's). The story's rival only races from
+## the amateur class up, so Varga is left out of class D fields.
+func with_grudges(field: Array, c: String) -> Array:
+	if field.size() < 2:
+		return field
+	var want := []
+	var nem := nemesis()
+	if nem != "":
+		want.append(nem)
+	for gk in grudges():
+		if want.size() >= 2:
+			break
+		if not gk[0] in want:
+			want.append(gk[0])
+	var names := field.map(func(f): return str(f.get("name", "")))
+	var slot := field.size() - 1
+	for who in want:
+		if who in names or (who == STORY_RIVAL and Perf.class_index(c) < 1):
+			continue
+		while slot >= 0 and (str(field[slot].get("name", "")) == STORY_RIVAL or str(field[slot].get("name", "")) in want):
+			slot -= 1
+		if slot < 0:
+			break
+		field[slot].name = who
+		names[slot] = who
+		slot -= 1
+	return field
+
+
+## Your best clean lap on a track variant in a class, as speed every 10 m (update 104), kept in
+## user://rivals/<variant>_<class>.lap. Rivals with a grudge brake later where you do.
+const LEARN_DIR := "user://rivals"
+
+func learn_key(variant: String, c: String) -> String:
+	return (variant + "_" + c).replace("@", "_").replace("|", "_").replace("/", "_").replace(" ", "_")
+
+
+func learned_lap(key: String) -> Dictionary:
+	var path := "%s/%s.lap" % [LEARN_DIR, key]
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var d = f.get_var()
+	f.close()
+	if d is Dictionary and d.get("v") is PackedFloat32Array and float(d.get("time", 0.0)) > 0.0:
+		return d
+	return {}
+
+
+## Keeps the lap if it is the quickest clean one so far. Returns true when it was kept.
+func keep_learned_lap(key: String, t: float, v: PackedFloat32Array) -> bool:
+	if t <= 0.0 or v.size() < 4:
+		return false
+	var old := learned_lap(key)
+	if not old.is_empty() and float(old.time) <= t:
+		return false
+	DirAccess.make_dir_recursive_absolute(LEARN_DIR)
+	var f := FileAccess.open("%s/%s.lap" % [LEARN_DIR, key], FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_var({"time": t, "v": v})
+	f.close()
+	return true
+
+
+## After a race: this race's grudge gains (from race.gd: name -> {g, hits, passes}), the finishing
+## order, and the nemesis the race ended with. Fades every grudge, adds the gains and the finish
+## (you beat them: they want revenge; they beat you: some of it is settled), then picks the nemesis.
+## Returns notes for the results.
+func apply_rivals(r: Dictionary, pos: int) -> Array:
+	var notes := []
+	var info: Dictionary = r.get("rivals", {})
+	var gains: Dictionary = info.get("gain", {})
+	var raced := []
+	for row in r.get("order", []):
+		if row is Dictionary and not bool(row.get("player", false)):
+			raced.append(row)
+	if raced.is_empty():
+		return notes
+	var rv: Dictionary = save.rivals
+	var before := nemesis()
+	for k in rv:
+		rv[k].g = maxf(0.0, float(rv[k].g) - GRUDGE_FADE)
+	for row in raced:
+		var who := str(row.get("name", ""))
+		if who == "" or not (who in DRIVERS or who == STORY_RIVAL or who in RIVALS.values()):
+			continue
+		var gn: Dictionary = gains.get(who, {})
+		var e: Dictionary = rv.get(who, {"g": 0.0, "hits": 0, "passes": 0, "beaten": 0, "lost": 0, "races": 0})
+		e.g = float(e.g) + float(gn.get("g", 0.0))
+		e.hits = int(e.hits) + int(gn.get("hits", 0))
+		e.passes = int(e.passes) + int(gn.get("passes", 0))
+		e.races = int(e.races) + 1
+		var rp := int(row.get("pos", 0))
+		if pos >= 1 and rp > pos:
+			e.beaten = int(e.beaten) + 1
+			# the places just behind you and, if you won, the driver you took it from
+			if rp - pos <= 3:
+				e.g = float(e.g) + (0.07 if pos == 1 and rp == 2 else 0.04)
+		elif pos >= 1 and rp < pos:
+			e.lost = int(e.lost) + 1
+			e.g = float(e.g) - 0.08
+		e.g = clampf(float(e.g), 0.0, 1.0)
+		rv[who] = e
+	# drivers who have let it all go are forgotten (their record goes with them)
+	for k in rv.keys():
+		if float(rv[k].g) <= 0.0 and str(k) != before:
+			rv.erase(k)
+	var gs := {}
+	for k in rv:
+		gs[k] = float(rv[k].g)
+	var nem := pick_nemesis(gs, before)
+	var said := str(info.get("nemesis", ""))
+	# the race may already have named a new nemesis (the reveal): it stands while the grudge does
+	if said != "" and said != before and float(gs.get(said, 0.0)) >= NEMESIS_DROP:
+		nem = said
+	save.nemesis = nem
+	if before != "" and nem != before and float(gs.get(before, 0.0)) <= 0.0:
+		rv.erase(before)
+	if nem != before:
+		if nem != "":
+			notes.append("%s is your nemesis now" % nem)
+		elif before != "":
+			notes.append("%s has let it go" % before)
+	elif nem != "" and pos >= 1:
+		for row in raced:
+			if str(row.get("name", "")) == nem:
+				notes.append(("You beat your nemesis, %s" if int(row.get("pos", 0)) > pos else "Your nemesis %s finished ahead") % nem)
+	return notes
+
+
 func is_route(layout: String) -> bool:
 	return bool(tracks.get(layout, {}).get("p2p", false))
 
@@ -2102,7 +2309,7 @@ func start_quick(vid: String, laps: int, n_opp: int, diff_i: int) -> void:
 	save.settings.quick_race = {"v": vid, "laps": laps, "opp": n_opp, "diff": diff_i}
 	var car := current()
 	var diff: Dictionary = DIFFS[diff_i]
-	var field := opponents(car, n_opp, diff.skill, Time.get_ticks_msec())
+	var field := with_grudges(opponents(car, n_opp, diff.skill, Time.get_ticks_msec()), cls(car).id)
 	var v := Variants.parse(vid)
 	var pay_laps := laps
 	if is_route(v.layout):
@@ -2182,7 +2389,7 @@ func start_daily(d: Dictionary) -> void:
 		_go_race()
 		return
 	if d.type != "tt":
-		field = opponents(car, d.field, diff.skill, hash(d.id))
+		field = with_grudges(opponents(car, d.field, diff.skill, hash(d.id)), cls(car).id)
 	pending = {"mode": d.type, "event": "", "daily": d.id, "track": d.track, "laps": d.laps, "car": car, "field": field,
 		"grid": "back" if d.type == "overtake" else "mid", "reward": d.reward, "cls": cls(car).id, "goal": d.get("goal", 0), "round": 0,
 		"weather": d.get("weather", "dry"), "time": d.get("time", "")}
@@ -2450,6 +2657,10 @@ func finish_race(r: Dictionary) -> Dictionary:
 				st0.wet_wins = int(st0.get("wet_wins", 0)) + 1
 			if str(p.get("time", "")) == "night":
 				st0.night_wins = int(st0.get("night_wins", 0)) + 1
+	# grudges and the nemesis (update 104): races with a field, retired ones included
+	if p.mode in ["race", "quick", "duel", "overtake", "clean", "champ"] and p.get("field") is Array and not (p.field as Array).is_empty():
+		for n in apply_rivals(r, pos):
+			notes.append(n)
 	if p.mode == "tt" and int(r.get("medal", 0)) == 3:
 		var key_g: String = p.get("event", "") if p.get("event", "") != "" else p.get("daily", "")
 		if key_g != "" and (p.has("daily") or int(save.career.get(key_g, {}).get("medal", 0)) < 3):

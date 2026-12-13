@@ -32,6 +32,19 @@ var back_t := 0.0
 var _backed := false
 var _held_t := 0.0
 const BACK_MAX := 8.0
+## A new nemesis (update 104): for a few seconds the camera leaves your car for theirs, low off
+## their front corner and drifting slowly across, then cuts straight back to your car.
+var focus: Node3D = null
+var focus_t := 0.0
+var _focus_len := 1.0
+
+
+func focus_on(c: Node3D, t: float) -> void:
+	focus = c
+	focus_t = t
+	_focus_len = maxf(t, 0.1)
+	if c == null:
+		snap()
 
 
 func look_back(down: bool) -> void:
@@ -154,6 +167,13 @@ func _physics_process(delta: float) -> void:
 		if intro <= 0.0:
 			snap()
 		return
+	if focus != null:
+		if is_instance_valid(focus) and focus_t > 0.0:
+			focus_t -= delta
+			_focus_shot(focus)
+			return
+		focus = null
+		snap()
 	var d: Dictionary = car.spec.dims
 	back_t = maxf(back_t - delta, 0.0)
 	_held_t = _held_t + delta if back_hold else 0.0
@@ -254,6 +274,29 @@ func _physics_process(delta: float) -> void:
 		h_offset = 0.0
 		v_offset = 0.0
 	_shake = move_toward(_shake, 0.0, delta * 1.5)
+
+
+## Off the front corner of the focus car, low, drifting across its nose as the shot runs: the
+## rival coming at you. Pulled in if a wall is in the way.
+func _focus_shot(c) -> void:
+	var d: Dictionary = c.spec.dims
+	var k := clampf(1.0 - focus_t / _focus_len, 0.0, 1.0)
+	var nose := _flat(-c.global_transform.basis.z, Vector3.FORWARD)
+	var side := nose.cross(Vector3.UP).normalized()
+	var at: Vector3 = c.global_position
+	var L := float(d.length)
+	var want: Vector3 = at + nose * (L * 0.5 + 5.2 - 1.4 * k) + side * lerpf(2.8, 1.2, k) + Vector3.UP * (0.75 + 0.25 * k)
+	var from: Vector3 = at + Vector3.UP * 1.0
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, want, 1))
+	if not hit.is_empty():
+		want = hit.position - (want - from).normalized() * 0.35
+	global_position = want
+	look_at(at + nose * (L * 0.15) + Vector3.UP * (float(d.height) * 0.5), Vector3.UP)
+	_fov = 38.0
+	fov = _fov
+	h_offset = 0.0
+	v_offset = 0.0
+	_pos = global_position
 
 
 ## Ahead of the car and above it, looking back over the roof at the road behind.

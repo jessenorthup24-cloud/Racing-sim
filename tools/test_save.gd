@@ -284,6 +284,62 @@ func _run() -> void:
 	g = _game()
 	check("merged: settles once", g.merge_note.moved.is_empty() and g.save.owned.has("RaceCar_046"))
 	g.free()
+	# 13. grudges and the nemesis (update 104): kept across a reload, bad entries dropped
+	_wipe()
+	var rvs := {"version": "1.0.0", "money": 5000, "owned": {}, "nemesis": "K. Tanaka",
+		"rivals": {"K. Tanaka": {"g": 0.72, "hits": 3, "passes": 2, "beaten": 1, "lost": 0, "races": 4},
+			"M. Varga": {"g": 1.7, "hits": "x", "passes": -2},
+			"Nobody Real": {"g": 0.5}, "E. Novak": "not a dict"}}
+	f = FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify(rvs))
+	f.close()
+	g = _game()
+	check("rivals: kept", g.nemesis() == "K. Tanaka" and absf(g.grudge("K. Tanaka") - 0.72) < 1e-6 and int(g.save.rivals["K. Tanaka"].hits) == 3)
+	check("rivals: bad values fixed", absf(g.grudge("M. Varga") - 1.0) < 1e-6 and int(g.save.rivals["M. Varga"].hits) == 0 and int(g.save.rivals["M. Varga"].passes) == 0)
+	check("rivals: unknown names and broken entries dropped", not g.save.rivals.has("Nobody Real") and not g.save.rivals.has("E. Novak"))
+	g.save_game()
+	g.free()
+	g = _game()
+	check("rivals: round trip", g.nemesis() == "K. Tanaka" and absf(g.grudge("K. Tanaka") - 0.72) < 1e-6 and int(g.save.rivals["K. Tanaka"].passes) == 2)
+	g.free()
+	_wipe()
+	f = FileAccess.open("user://save.json", FileAccess.WRITE)
+	f.store_string(JSON.stringify({"version": "1.0.0", "money": 5000, "owned": {}, "nemesis": "L. Okafor", "rivals": {}}))
+	f.close()
+	g = _game()
+	check("rivals: a nemesis with no grudge is cleared", g.nemesis() == "")
+	g.free()
+	# 14. how grudges move after a race, who becomes the nemesis, who's put on the grid
+	check("nemesis: none below 0.5", GameS.pick_nemesis({"K. Tanaka": 0.45}, "") == "")
+	check("nemesis: biggest from 0.5", GameS.pick_nemesis({"K. Tanaka": 0.55, "E. Novak": 0.7}, "") == "E. Novak")
+	check("nemesis: kept unless clearly passed", GameS.pick_nemesis({"K. Tanaka": 0.5, "E. Novak": 0.6}, "K. Tanaka") == "K. Tanaka" \
+		and GameS.pick_nemesis({"K. Tanaka": 0.5, "E. Novak": 0.7}, "K. Tanaka") == "E. Novak")
+	check("nemesis: dropped under 0.25", GameS.pick_nemesis({"K. Tanaka": 0.2}, "K. Tanaka") == "")
+	_wipe()
+	g = _game()
+	g.save.rivals = {"K. Tanaka": {"g": 0.48, "hits": 1, "passes": 1, "beaten": 1, "lost": 0, "races": 2}}
+	g.save.nemesis = ""
+	var order := [{"name": "You", "player": true, "pos": 1}, {"name": "K. Tanaka", "pos": 2}, {"name": "E. Novak", "pos": 3},
+		{"name": "A. Rossi", "pos": 6}, {"name": "Nobody Real", "pos": 4}]
+	var notes: Array = g.apply_rivals({"order": order, "rivals": {"gain": {"K. Tanaka": {"g": 0.1, "hits": 1, "passes": 0}}, "nemesis": ""}}, 1)
+	# 0.48 - 0.05 fade + 0.1 hit + 0.07 for second place behind a win
+	check("grudge: race gains", absf(g.grudge("K. Tanaka") - 0.6) < 1e-4 and int(g.save.rivals["K. Tanaka"].hits) == 2 and int(g.save.rivals["K. Tanaka"].races) == 3)
+	check("grudge: new nemesis noted", g.nemesis() == "K. Tanaka" and notes.has("K. Tanaka is your nemesis now"))
+	check("grudge: close finishers get a little", absf(g.grudge("E. Novak") - 0.04) < 1e-4 and not g.save.rivals.has("A. Rossi") and not g.save.rivals.has("Nobody Real"))
+	notes = g.apply_rivals({"order": order, "rivals": {}}, 1)
+	check("grudge: beating your nemesis noted", notes.has("You beat your nemesis, K. Tanaka"))
+	var f7 := []
+	for n in ["M. Kerr", "L. Okafor", "S. Lindqvist", "R. Moreau", "D. Alvarez", "M. Varga", "T. Brennan"]:
+		f7.append({"name": n, "skill": 0.8})
+	g.save.rivals["E. Novak"].g = 0.35
+	var fg: Array = g.with_grudges(f7, "B")
+	var fnames := fg.map(func(x): return x.name)
+	check("grid: nemesis and grudge put on, Varga kept", "K. Tanaka" in fnames and "E. Novak" in fnames and "M. Varga" in fnames and fnames.size() == 7)
+	# a race with you losing to everyone: grudges ease off, an old nemesis lets it go
+	for i in 12:
+		g.apply_rivals({"order": [{"name": "You", "player": true, "pos": 8}, {"name": "K. Tanaka", "pos": 1}], "rivals": {}}, 8)
+	check("grudge: fades and the nemesis lets go", g.nemesis() == "" and g.grudge("K. Tanaka") == 0.0)
+	g.free()
 	print("SAVE TESTS ", "OK" if fails == 0 else "%d FAILED" % fails, " (money check %d)" % money_before)
 	# put the original save back
 	_wipe()

@@ -52,6 +52,7 @@ var hold := 0.0
 var finish_order: Array = []
 var player_finished := false
 var radio                  # Dee on the radio (update 62)
+var rivals                 # grudges, the nemesis and rivals who learn your braking (update 104)
 var crowd_fx               # the crowd reacts (update 63)
 var _audible: Array = []   # rivals whose sound is on (update 64)
 var track_life             # helicopter and night fireworks (update 65)
@@ -389,6 +390,23 @@ func _show_loading() -> void:
 	v.add_child(UI.label(bits, 14, UI.MUTED))
 	v.add_child(UI.spacer(0, 6))
 	v.add_child(UI.label(car_name, 15, UI.TEXT, UI.body(600)))
+	# who's after you (update 104): your nemesis and anyone else with a grudge in this field
+	var names: Array = []
+	for f in cfg.get("field", []):
+		if f is Dictionary:
+			names.append(str(f.get("name", "")))
+	if not cfg.mode in ["drift", "drag", "tt", "practice", "test"] and not names.is_empty():
+		var nem: String = game.nemesis()
+		if nem != "" and nem in names:
+			v.add_child(UI.spacer(0, 4))
+			v.add_child(UI.caps("Your nemesis is racing", 12, UI.BAD))
+			v.add_child(UI.label(nem, 20, UI.TEXT, UI.display(600)))
+		var after := []
+		for gk in game.grudges():
+			if gk[0] != nem and gk[0] in names:
+				after.append(gk[0])
+		if not after.is_empty():
+			v.add_child(UI.label("Also after you: " + ", ".join(after), 14, UI.GOLD, UI.body(600)))
 	# a thin red line along the bottom edge with a light running along it while the circuit is built
 	var bar := Control.new()
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -486,6 +504,10 @@ func _build() -> void:
 		radio = preload("res://scripts/radio.gd").new()
 		add_child(radio)
 		radio.setup(self)
+	if not cfg.mode in ["test", "drift", "drag"]:
+		rivals = preload("res://scripts/rivals.gd").new()
+		add_child(rivals)
+		rivals.setup(self)
 	if game.music:
 		game.music.now_playing.connect(hud.music_toast)
 		game.music.play("race")
@@ -708,6 +730,8 @@ func _count_hit(c, strength: float, p, _o) -> void:
 			c.set_meta("car_hits", c.get_meta("car_hits", 0) + 1)
 			if ais.has(c):
 				ais[c].on_hit(_o, strength)
+			if rivals:
+				rivals.hit(c, _o, strength)
 	if strength > 0.08 and c.speed_abs > 5.0:
 		# a shower of sparks from the impact
 		c.scrape_t = 0.18
@@ -991,6 +1015,8 @@ func _physics_process(delta: float) -> void:
 			ghost.record(race_time - state[player].lap_start, player.global_transform)
 		if skill and phase == "racing" and not player_finished:
 			skill.step(delta)
+		if rivals:
+			rivals.step(delta)
 	# player input
 	if drag_mode:
 		if phase == "lights":
@@ -1002,6 +1028,9 @@ func _physics_process(delta: float) -> void:
 				var ai := AI.new()
 				ai.setup(player, track, 0.9, 0.3, 7)
 				ais[player] = ai
+		elif rivals and rivals.driving():
+			# a new nemesis on screen (update 104): your car drives itself for those seconds
+			rivals.auto.update(delta, cars, on)
 		else:
 			_player_input(delta)
 	for c in cars:
@@ -1151,6 +1180,9 @@ func rewind_now() -> void:
 	_phase_before = phase
 	phase = "rewind"
 	_stuck_t = 0.0
+	if rivals:
+		rivals.end_cut()
+		rivals.dirty()
 	if skill:
 		skill.lose()   # a rewind drops the running chain
 	rewind.start()
@@ -1368,6 +1400,8 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 			while tr.size() <= b:
 				tr.append(race_time - st.lap_start)
 			st.trace = tr
+		if rivals:
+			rivals.rec_speed(s, c.speed)
 	if not crossed:
 		return
 	if st.lap == 0:
@@ -1398,6 +1432,8 @@ func _lap_logic(c, st: Dictionary, s: float) -> void:
 		st.best_trace = ghost.play_trace
 	if c == player:
 		st.trace = PackedFloat32Array()
+		if rivals:
+			rivals.lap_done(lt)
 		var laps: int = cfg.laps
 		if cfg.mode == "drift":
 			pass
@@ -1511,6 +1547,8 @@ func _positions() -> void:
 			hud.position_changed(i + 1 < old)
 			if skill and i + 1 < old:
 				skill.overtake()
+	if rivals:
+		rivals.positions()
 	# wrong way and stuck checks for the player
 	var ps: Dictionary = state[player]
 	var f: Vector3 = track.fwd[ps.idx]
@@ -1568,6 +1606,8 @@ func _old_scuffs(c) -> void:
 func _on_player_impact(_c, strength: float, _pos: Vector3, _other) -> void:
 	if phase != "racing":
 		return
+	if strength > 0.08 and rivals:
+		rivals.dirty()
 	if strength > 0.03:
 		contacts += 1
 		if cfg.mode == "clean" and contacts == 1:
@@ -2073,6 +2113,8 @@ func _show_results() -> void:
 	var res := {"position": ppos if not (cfg.mode in ["tt", "practice", "test"]) else 0, "best_lap": st.best, "damage": player.damage.duplicate(),
 		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress, "grid": grid_pos,
 		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0}
+	if rivals:
+		res.rivals = rivals.result()
 	if skill:
 		# style points pay credits (update 79): what was earned, what the deductions took off
 		skill.finish()
@@ -2099,6 +2141,8 @@ func _show_results() -> void:
 			print("DRIFT score %d medal %d chains %d best_chain %d longest %.1f" % [drift_mode.total, res.medal, drift_mode.chains, drift_mode.best_chain, drift_mode.longest])
 	if OS.get_environment("APEX_TEST") != "":
 		print("PASSES %d" % passes)
+		if rivals:
+			print("RIVALRES ", rivals.result())
 		for r in rows:
 			print("RESULT P%d %-14s %-32s time %s best %s" % [r.pos, r.name, r.car, GameS.fmt_time(r.time), GameS.fmt_time(r.best)])
 		print("PLAYER contacts ", contacts, " damage ", player.damage)
@@ -2300,7 +2344,8 @@ func _results_panel(rows: Array, out: Dictionary) -> Control:
 		pl.custom_minimum_size = Vector2(34, 0)
 		h.add_child(pl)
 		h.add_child(Emblems.icon(_emblem_of(r.name, r.player), 30))
-		var nl := UI.label(game.driver_name() if r.player else r.name, 17, UI.TEXT, UI.body(600))
+		# your nemesis in red (update 104)
+		var nl := UI.label(game.driver_name() if r.player else r.name, 17, UI.BAD if not r.player and r.name == game.nemesis() else UI.TEXT, UI.body(600))
 		nl.custom_minimum_size = Vector2(150, 0)
 		nl.clip_text = true
 		h.add_child(nl)
@@ -3276,7 +3321,8 @@ func _retire() -> void:
 	for i in rows.size():
 		rows[i].pos = i + 1
 	game.finish_race({"position": 0, "best_lap": 0.0, "damage": player.damage.duplicate(), "contacts": contacts, "medal": 0,
-		"order": rows, "distance": maxf(state[player].progress, 0.0), "grid": grid_pos, "fastest": false})
+		"order": rows, "distance": maxf(state[player].progress, 0.0), "grid": grid_pos, "fastest": false,
+		"rivals": rivals.result() if rivals else {}})
 	_to_menu()
 
 

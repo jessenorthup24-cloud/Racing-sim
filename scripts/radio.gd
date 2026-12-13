@@ -18,6 +18,10 @@ const LINES := {
 	"close_behind": ["Someone's right on your gearbox. Cover the inside.", "Pressure behind. Don't leave them a gap."],
 	"varga_behind": ["Varga's right behind you. Don't give an inch."],
 	"varga_ahead": ["Varga's just ahead. Put the pressure on."],
+	"nemesis": ["Watch out, you're making enemies out there.", "Watch your back, you have a new rival.", "That one's got it in for you now. Watch your back."],
+	"nemesis_grid": ["Your nemesis is on the grid today. They haven't forgotten.", "Heads up, your nemesis is racing. Expect a fight."],
+	"nemesis_behind": ["Your nemesis is right behind you. Don't give them an inch.", "They're coming for you. Cover the inside."],
+	"nemesis_ahead": ["Your nemesis is just ahead. Time to settle this.", "There's your nemesis. Go and get them."],
 	"rival_lock": ["They've locked up! Go, go!", "Big lockup ahead. That's your chance."],
 	"hit_light": ["Bit of a tap there. Shake it off, you're fine.", "Easy! That's my paintwork you're leaning on.", "Felt that one from the garage. Still in one piece, crack on."],
 	"hit_heavy": ["Ouch! That one's coming out of the repair budget.", "That was a big one. Keep it off the walls, yeah?", "Careful! I'll be up all night fixing that."],
@@ -34,7 +38,7 @@ const LINES := {
 	"finish": ["That's the flag. Head up, we'll find more speed next time.", "Chequered flag. Back to the garage, I've got ideas.", "Done and dusted. We'll come back stronger."],
 }
 ## more important calls can come sooner after the last one
-const URGENT := ["rival_lock", "hit_heavy", "final_lap", "win", "podium", "finish", "start"]
+const URGENT := ["rival_lock", "hit_heavy", "final_lap", "win", "podium", "finish", "start", "nemesis"]
 
 var race
 var _card: Control
@@ -102,6 +106,10 @@ func event(kind: String, data = null) -> void:
 				_say("tour_start" if int(c.round) == 0 else "tour_last")
 			else:
 				_say("start")
+			# a nemesis on the grid (update 104): Dee says so once the start call is done
+			var rv = race.rivals if race and "rivals" in race else null
+			if rv and rv.nem != "" and rv._car_of(rv.nem) != null:
+				_say("nemesis_grid", rv.nem)
 		"lap":
 			var done: int = data.done      # laps done before this one
 			var laps: int = data.laps
@@ -172,9 +180,9 @@ func _process(delta: float) -> void:
 		gb = (float(st.progress) - float(race.state[behind].progress)) / v
 	if t > 15.0:
 		if ga < 0.8 and ga > 0.2 and _gap_ahead >= 1.2 and ahead != null and not race.state[ahead].finished:
-			_say("varga_ahead" if _is_varga(ahead) else "close_ahead", "%.1f s ahead" % ga)
+			_say("nemesis_ahead" if _is_nemesis(ahead) else ("varga_ahead" if _is_varga(ahead) else "close_ahead"), "%.1f s ahead" % ga)
 		if gb < 0.5 and _gap_behind >= 0.9 and behind != null:
-			_say("varga_behind" if _is_varga(behind) else "close_behind", "%.1f s behind" % gb)
+			_say("nemesis_behind" if _is_nemesis(behind) else ("varga_behind" if _is_varga(behind) else "close_behind"), "%.1f s behind" % gb)
 	if ga < 0.8 or ga > 1.2:
 		_gap_ahead = ga
 	if gb < 0.5 or gb > 0.9:
@@ -191,6 +199,21 @@ func _process(delta: float) -> void:
 	if race.tyres_on and not _tyres_said and race.player.tyre_wear > 0.55:
 		_tyres_said = true
 		_say("tyres")
+
+
+func _is_nemesis(c) -> bool:
+	return race.ais.has(c) and race.ais[c].hunting
+
+
+## Straight away, over anything Dee was saying: a new nemesis (update 104).
+func say_now(id: String, sub := "") -> void:
+	if not enabled or not LINES.has(id):
+		return
+	_queue.clear()
+	_used[id] = race.race_time
+	if _voice.playing:
+		_voice.stop()
+	_play(id, sub)
 
 
 func _is_varga(c) -> bool:

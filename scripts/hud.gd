@@ -638,7 +638,26 @@ func _draw_tags() -> void:
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0.04, 0.045, 0.06, 0.36 * a)
 		sb.set_corner_radius_all(int(h * 0.5))
+		# grudges (update 104): your nemesis wears a red tag and a NEMESIS label; a driver with a
+		# grudge against you gets an amber edge
+		var nem: bool = c.has_meta("nemesis")
+		if nem:
+			sb.bg_color = Color(0.55, 0.07, 0.04, 0.8 * a)
+		elif float(c.get_meta("grudge", 0.0)) >= 0.3:
+			sb.border_color = Color(UI.GOLD, 0.7 * a)
+			sb.set_border_width_all(2)
 		tags.draw_style_box(sb, r)
+		if nem:
+			# a solid red pill above the name, white letters, so it reads against any background
+			var ls := int(round(10.0 * k))
+			var lw := font.get_string_size("NEMESIS", HORIZONTAL_ALIGNMENT_LEFT, -1, ls).x
+			var lh := ls + 5.0
+			var lr := Rect2(sp.x - lw * 0.5 - 6.0, r.position.y - lh - 3.0, lw + 12.0, lh)
+			var lb := StyleBoxFlat.new()
+			lb.bg_color = Color(0.78, 0.1, 0.06, 0.92 * a)
+			lb.set_corner_radius_all(int(lh * 0.5))
+			tags.draw_style_box(lb, lr)
+			tags.draw_string(font, Vector2(lr.position.x + 6.0, lr.position.y + lh * 0.5 + ls * 0.36), "NEMESIS", HORIZONTAL_ALIGNMENT_LEFT, -1, ls, Color(1, 1, 1, a))
 		tags.draw_texture_rect(Emblems.tex(str(c.get_meta("emblem"))), Rect2(r.position + Vector2(1, 1), Vector2(es, es)), false, Color(1, 1, 1, 0.8 * a))
 		tags.draw_string(font, Vector2(r.position.x + es + 5.0, r.position.y + h * 0.5 + fs * 0.36), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85 * a))
 
