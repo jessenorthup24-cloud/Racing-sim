@@ -855,8 +855,12 @@ func _roof(g) -> void:
 		var p0: Vector3 = e[0]
 		var p1: Vector3 = e[1]
 		var sd: float = e[2]
-		var pts := PackedVector3Array([p0 + Vector3(sd * 0.02, 0, 0), p1 + Vector3(sd * 0.03, 0, 0)])
-		var prof := Geo.rrect(0.026, 0.022, 0.016, 2)
+		var pts := PackedVector3Array([p0 + Vector3(sd * 0.035, 0, 0), p1 + Vector3(sd * 0.045, 0, 0)])
+		# a broad, flat trim turned toward the cabin, like a real pillar cover, not a round bar
+		var prof := Geo.rrect(0.044, 0.016, 0.012, 2)
+		var turn := Transform2D(-sd * 0.45, Vector2.ZERO)
+		for i in prof.size():
+			prof[i] = turn * prof[i]
 		var fr := Geo.frames(pts, Vector3.UP)
 		g.sweep(pk, prof, fr, true, true, Vector2(2, 2))
 		# a grab handle and a tweeter on the pillar's foot
@@ -882,7 +886,8 @@ func _roof(g) -> void:
 		var bz := minf(_rzb - 0.1, eye.z + 0.7)
 		var b0 := Vector3(_cx + sd * _hw, _belt - 0.02, bz)
 		var b1 := Vector3(_cx + sd * (_hwr - 0.01), _ry - 0.06, bz + 0.05)
-		g.tube(pk, PackedVector3Array([b0, b1]), 0.04, 8, false)
+		var bprof := Geo.rrect(0.05, 0.022, 0.014, 2)
+		g.sweep(pk, bprof, Geo.frames(PackedVector3Array([b0, b1]), Vector3.BACK), true, false, Vector2(2, 2))
 		# a frame of the side window: a thin top rail from the A-pillar back
 		# sun visors (not in race cars)
 		if st.kind != "race":
@@ -959,11 +964,21 @@ func _cage(g) -> void:
 	g.tube(ck, PackedVector3Array([Vector3(xl + 0.02, _cy - 0.06, _cz + 0.12), Vector3(xr - 0.02, _cy - 0.06, _cz + 0.12)]), r * 0.9, 8, false)
 	g.tube(ck, PackedVector3Array([Vector3(xl, top - 0.06, hz), Vector3(xr, _F + 0.1, hz)]), r * 0.9, 8, false)
 	# padding on the bar beside the driver's head
-	var pad := Vector3(_cx + _side * (_hw - 0.07), eye.y - 0.02, eye.z - 0.1)
+	var pad := Vector3(_cx + _side * (_hw - 0.07), eye.y - 0.02, eye.z + 0.2)
 	g.box("rubber", Transform3D(Basis(), pad), Vector3(0.06, 0.07, 0.3), 0.03)
 	# a window net on the driver's side
 	var nx := _cx + _side * (_hw + 0.01)
-	_q(g, "grille", Vector3(nx, _ry - 0.1, eye.z - 0.35), Vector3(nx, _ry - 0.1, eye.z + 0.25), Vector3(nx, _belt, eye.z + 0.25), Vector3(nx, _belt, eye.z - 0.35), eye, Rect2(0, 0, 4, 3))
+	# woven straps rather than a fine mesh, which shimmers on a phone screen
+	var ny0 := _belt
+	var ny1 := _ry - 0.1
+	var nz0 := eye.z - 0.2
+	var nz1 := eye.z + 0.3
+	for i in 6:
+		var z := lerpf(nz0, nz1, i / 5.0)
+		g.box("rubber", Transform3D(Basis(), Vector3(nx, (ny0 + ny1) * 0.5, z)), Vector3(0.008, ny1 - ny0, 0.016), 0.003)
+	for i in 5:
+		var y := lerpf(ny0, ny1, i / 4.0)
+		g.box("rubber", Transform3D(Basis(), Vector3(nx - _side * 0.004, y, (nz0 + nz1) * 0.5)), Vector3(0.008, 0.016, nz1 - nz0), 0.003)
 	# a fire extinguisher by the passenger's seat
 	var fe := Vector3(_xp, _F + 0.12, _seat.z - 0.48)
 	g.tube("red", PackedVector3Array([fe + Vector3(-0.15, 0, 0), fe + Vector3(0.15, 0, 0)]), 0.045, 12, true, Vector3.UP)
@@ -1037,19 +1052,44 @@ func _wheel(g) -> void:
 		"eco", "truck", "ev":
 			sk = "plastic"
 		"wood":
-			sk = "chrome"
+			sk = "alu"   # brushed alloy reads better than chrome with no reflections
 	var spokes := [0.0, PI] if st.wheel != "truck" else [0.0, PI, -PI * 0.35, -PI * 0.65]
 	if st.wheel in ["flat", "sport", "eco", "ev", "wood"]:
 		spokes.append(-PI * 0.5)
 	if st.wheel == "rally":
 		spokes = [PI * 0.17, PI * 0.83, -PI * 0.5]
+	# (update 108) modern wheels: two lower spokes in a V, as most road cars have
+	if st.wheel in ["eco", "ev", "sport"]:
+		spokes = [0.0, PI, -PI * 0.36, -PI * 0.64]
+	var modern: bool = st.wheel in ["flat", "sport", "eco", "ev", "truck"]
 	for a: float in spokes:
 		var d := Vector3(cos(a), sin(a), 0)
 		var sl := R * (1.1 if st.wheel == "race" else 1.0) - rr
 		var c := d * (sl * 0.5 + 0.02)
-		var w := 0.03 if st.wheel != "wood" else 0.012
+		var w := 0.03 if st.wheel != "wood" else 0.026
+		var th := 0.012 if st.wheel != "wood" else 0.004
 		var dish := Vector3(0, 0, -0.03) if st.wheel == "rally" else Vector3.ZERO
-		g.box(sk, Transform3D(Basis(Vector3.BACK, a), c + dish * 0.5), Vector3(sl - 0.02, w, 0.012), 0.005)
+		var side_spoke := absf(sin(a)) < 0.1
+		if modern and side_spoke:
+			w = 0.046   # the side spokes carry the switches
+		elif modern and a < 0.0:
+			w = 0.022
+		g.box(sk, Transform3D(Basis(Vector3.BACK, a), c + dish * 0.5), Vector3(sl - 0.02, w, th), 0.005)
+		if st.wheel == "wood":
+			# a classic's drilled alloy spoke: a row of holes down each blade
+			for k in 4:
+				var hp := d * (0.05 + k * (sl - 0.075) / 3.6)
+				g.disc("black", Transform3D(Basis(Vector3.UP, PI), hp + Vector3(0, 0, th * 0.5 + 0.0008)), 0.0055 - k * 0.0006, 10)
+		elif modern and side_spoke and st.wheel != "flat":
+			# a glossy switch panel on each side spoke: four buttons with lit symbols
+			var pc := d * (R * 0.5) + Vector3(0, 0, 0.0075)
+			g.box("piano", Transform3D(Basis(), pc), Vector3(R * 0.34, 0.036, 0.004), 0.004)
+			for k in 4:
+				var bx := (k % 2) * 2.0 - 1.0
+				var by := (k / 2) * 2.0 - 1.0
+				var bp := pc + Vector3(bx * R * 0.075, by * 0.009, 0.0028)
+				g.box("black", Transform3D(Basis(), bp), Vector3(R * 0.12, 0.014, 0.003), 0.002)
+				g.box("lit", Transform3D(Basis(), bp + Vector3(0, 0, 0.0017)), Vector3(0.006, 0.0018, 0.0005))
 	# the hub: an airbag pad, or a carbon plate with buttons and a display
 	match st.wheel:
 		"race":
@@ -1072,16 +1112,29 @@ func _wheel(g) -> void:
 			hub_lcd.set_shader_parameter("accent", st.accent)
 			mats["hub_lcd"] = hub_lcd
 		_:
-			var hr := 0.062 if st.wheel != "truck" else 0.08
 			var hk := "plastic" if st.wheel in ["eco", "truck", "ev", "sport"] else ("leather" if st.wheel == "wood" else "carbon")
 			if st.wheel == "flat":
 				hk = "carbon"
-			g.lathe(hk, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, -0.01)), PackedVector2Array([
-				Vector2(hr, 0.0), Vector2(hr, 0.022), Vector2(hr * 0.8, 0.034), Vector2(0.001, 0.038)]), 20)
-			# a badge in the middle
 			var bm := "chrome" if st.wheel == "wood" else ("stitch" if st.kind == "lux" else "alu")
-			g.lathe(bm, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, 0.026)), PackedVector2Array([
-				Vector2(0.001, 0), Vector2(0.018, 0), Vector2(0.017, 0.003), Vector2(0.001, 0.004)]), 16)
+			if st.wheel == "wood":
+				# (update 108) a classic: a small chrome boss and horn push, so the dials show over it
+				g.lathe("chrome", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, -0.008)), PackedVector2Array([
+					Vector2(0.034, 0.0), Vector2(0.034, 0.01), Vector2(0.026, 0.022), Vector2(0.001, 0.026)]), 20)
+				g.lathe("black", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, 0.0185)), PackedVector2Array([
+					Vector2(0.001, 0), Vector2(0.021, 0), Vector2(0.02, 0.003), Vector2(0.001, 0.004)]), 16)
+				g.lathe(bm, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, 0, 0.0225)), PackedVector2Array([
+					Vector2(0.001, 0), Vector2(0.013, 0), Vector2(0.012, 0.002), Vector2(0.001, 0.003)]), 16)
+			else:
+				# (update 108) an airbag pad as in a modern car: wider than tall and set low in the
+				# wheel, so the dials show in the opening above it
+				var pw := R * (0.78 if st.wheel != "truck" else 0.9)
+				var ph := R * (0.58 if st.wheel != "truck" else 0.66)
+				var pad := Transform3D(Basis(), Vector3(0, -R * 0.1, 0.004))
+				g.box(hk, pad, Vector3(pw, ph, 0.034), 0.016)
+				g.box(hk, pad * Transform3D(Basis(), Vector3(0, -ph * 0.02, 0.016)), Vector3(pw * 0.86, ph * 0.8, 0.006), 0.012)
+				# a badge in the middle
+				g.lathe(bm, Transform3D(Basis(Vector3.RIGHT, PI * 0.5), pad.origin + Vector3(0, ph * 0.08, 0.019)), PackedVector2Array([
+					Vector2(0.001, 0), Vector2(0.015, 0), Vector2(0.014, 0.003), Vector2(0.001, 0.004)]), 16)
 			if st.wheel == "flat":
 				# exotics: the drive-mode dial on the lower spoke and lit buttons either side
 				g.lathe("red", Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(0, -R * 0.55, 0.006)), PackedVector2Array([
