@@ -1,6 +1,6 @@
 extends RefCounted
 ## Photo mode extras (update 58, Jesse's asks): spinning wheels blur the way a camera sees them,
-## the background and foreground soften around the car in focus, saved photos carry the Apex GT
+## the background and foreground soften around the car in focus, saved photos carry the ATR Motorsport
 ## logo in the corner, and on Android the photo goes into the gallery through the phone's own
 ## media store (the game may not write to the Pictures folder directly there).
 
@@ -307,13 +307,13 @@ static func focus(cam: Camera3D, car, level: int) -> void:
 	mat.set_shader_parameter("max_px", 5.0 if level == 1 else 10.0)
 
 
-## The Apex GT logo in the bottom right corner of a saved photo.
+## The ATR Motorsport logo in the bottom right corner of a saved photo.
 static func stamp_logo(img: Image) -> Image:
 	var out := img
 	if out.get_format() != Image.FORMAT_RGBA8:
 		out = img.duplicate()
 		out.convert(Image.FORMAT_RGBA8)
-	var tex: Texture2D = load("res://assets/ui/apexgt_logo_small.png")
+	var tex: Texture2D = load("res://assets/ui/atr_logo.png")
 	if tex == null:
 		return out
 	var logo := tex.get_image()
@@ -330,11 +330,11 @@ static func stamp_logo(img: Image) -> Image:
 	return out
 
 
-## Save a finished photo where the phone's gallery finds it, in Pictures/Apex GT. Returns the
+## Save a finished photo where the phone's gallery finds it, in Pictures/ATR Motorsport. Returns the
 ## path it went to, or "" when the phone wouldn't allow it (shared by replay and pause photo mode).
 static func save_image(img: Image) -> String:
 	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
-	var name := "ApexGT_%s.png" % stamp
+	var name := "ATR_%s.png" % stamp
 	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	if OS.get_name() == "Android" and OS.get_environment("APEX_PHOTO_LOCAL") == "":
 		# update 58: Android keeps the game out of Pictures, so hand the photo to the phone's
@@ -343,10 +343,10 @@ static func save_image(img: Image) -> String:
 		if err != "":
 			print("PHOTO android save failed: ", err)
 			return ""
-		return "Pictures/Apex GT".path_join(name)
+		return "Pictures/ATR Motorsport".path_join(name)
 	if dir == "" or OS.get_environment("APEX_PHOTO_LOCAL") != "":
 		dir = OS.get_user_data_dir()
-	dir = dir.path_join("Apex GT")
+	dir = dir.path_join("ATR Motorsport")
 	if not DirAccess.make_dir_recursive_absolute(dir) in [OK, ERR_ALREADY_EXISTS]:
 		return ""
 	var path := dir.path_join(name)
@@ -355,7 +355,7 @@ static func save_image(img: Image) -> String:
 	return ""
 
 
-## Android: put the photo in the gallery through the media store, in Pictures/Apex GT.
+## Android: put the photo in the gallery through the media store, in Pictures/ATR Motorsport.
 ## Returns "" on success, or what went wrong (for the log).
 static func save_android(png: PackedByteArray, name: String) -> String:
 	if not Engine.has_singleton("AndroidRuntime"):
@@ -377,7 +377,7 @@ static func save_android(png: PackedByteArray, name: String) -> String:
 		return "no values " + _exc()
 	cv.put("_display_name", name)
 	cv.put("mime_type", "image/png")
-	cv.put("relative_path", "Pictures/Apex GT")
+	cv.put("relative_path", "Pictures/ATR Motorsport")
 	var uri = resolver.insert(coll, cv)
 	if uri == null:
 		return "insert failed " + _exc()

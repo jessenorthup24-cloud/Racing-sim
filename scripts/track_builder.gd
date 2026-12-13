@@ -1059,14 +1059,21 @@ func _start_area() -> void:
 	var mid := p + r * (wr - wl) * 0.5 + Vector3(0, post_h - 0.6, 0)
 	var beam := _box(mid, Vector3(span, 1.4, 0.8), r.cross(Vector3.UP), mats.dark)
 	beam.transform.basis = Basis(r, Vector3.UP, r.cross(Vector3.UP).normalized())
-	var label := Label3D.new()
-	label.text = "APEX GT"
-	label.font_size = 160
-	label.pixel_size = 0.006
-	label.outline_size = 0
-	label.modulate = Color(0.95, 0.95, 0.95)
-	label.transform = Transform3D(Basis(r, Vector3.UP, -f), mid - f * 0.42 + Vector3(0, 0.15, 0))
-	add_child(label)
+	# the ATR Motorsport logo on the beam either side of the lights (build 110; was the words APEX GT)
+	var logo_tex: Texture2D = load("res://assets/ui/atr_logo.png")
+	var logo_w := minf(3.6, span * 0.5 - 2.6)
+	if logo_tex and logo_w > 1.2:
+		for side in [-1.0, 1.0]:
+			var label := Sprite3D.new()
+			label.texture = logo_tex
+			label.pixel_size = logo_w / float(logo_tex.get_width())
+			label.shaded = false
+			label.double_sided = false
+			label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+			label.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			label.modulate = Color(0.95, 0.95, 0.95)
+			label.transform = Transform3D(Basis(r, Vector3.UP, -f), mid + r * side * (2.3 + logo_w * 0.5) - f * 0.42)
+			add_child(label)
 	start_lamps.clear()
 	for k in 5:
 		var lamp_mat := StandardMaterial3D.new()

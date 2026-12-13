@@ -11,7 +11,7 @@ const CarGlow = preload("res://scripts/car_glow.gd")
 const CarRims = preload("res://scripts/car_rims.gd")
 const Toon = preload("res://scripts/toon.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.2.0"
+const VERSION := "0.3.0"
 const FPS := 30   # locked, evenly paced (update 77: not a setting any more)
 ## Layout revision of the circuits. Build 10 moved apart road sections that overlapped on these
 ## layouts, so lap records and ghosts set on the old shapes are dropped once.
@@ -707,7 +707,7 @@ func line_mode() -> String:
 # ------------------------------------------------------------------ backup codes
 ## The whole save as one line of text, to keep somewhere safe (a note, an email to yourself)
 ## and paste back on this or another phone. Settings stay with the phone.
-const CODE_TAG := "APEXGT1"
+const CODE_TAG := "APEXGT1"  # kept from the Apex GT days so old backup codes still restore
 
 
 func backup_code() -> String:
@@ -723,7 +723,7 @@ func backup_code() -> String:
 func read_backup(code: String) -> Dictionary:
 	var parts := code.strip_edges().replace("\n", "").replace(" ", "").split(".")
 	if parts.size() != 4 or parts[0] != CODE_TAG:
-		return {"ok": false, "why": "That is not an Apex GT backup code."}
+		return {"ok": false, "why": "That is not an ATR Motorsport backup code."}
 	var n := int(parts[1])
 	if n <= 0 or n > 8 * 1024 * 1024:
 		return {"ok": false, "why": "The backup code is damaged."}

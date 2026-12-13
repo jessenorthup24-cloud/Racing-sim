@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://csyx5pmbkkwef"
-path="res://.godot/imported/apexgt_logo_small.png-0cd434d7bc98b701c3302dfd234575c8.ctex"
+uid="uid://b8me310s7lliv"
+path="res://.godot/imported/atr_logo.png-7504baa8aed8894cfca09b8eebef4350.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/apexgt_logo_small.png"
-dest_files=["res://.godot/imported/apexgt_logo_small.png-0cd434d7bc98b701c3302dfd234575c8.ctex"]
+source_file="res://assets/ui/atr_logo.png"
+dest_files=["res://.godot/imported/atr_logo.png-7504baa8aed8894cfca09b8eebef4350.ctex"]
 
 [params]
 
@@ -21,7 +21,7 @@ compress/lossy_quality=0.7
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

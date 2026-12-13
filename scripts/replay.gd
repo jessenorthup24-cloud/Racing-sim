@@ -513,7 +513,7 @@ func _flash_hint(text: String) -> void:
 	tw.tween_property(_photo_hint, "modulate:a", 0.0, 0.6)
 
 
-## Save the shot without the button or the hint in it: into Pictures/Apex GT, where the phone's
+## Save the shot without the button or the hint in it: into Pictures/ATR Motorsport, where the phone's
 ## gallery finds it; if the phone won't allow that, say so (a screenshot still works).
 func _save_photo() -> void:
 	if not _photo:
@@ -535,7 +535,7 @@ func _save_photo() -> void:
 	_photo_hint.modulate.a = hint_a
 	last_photo = PhotoFx.save_image(img)
 	if last_photo != "":
-		_flash_hint("Saved to your gallery, in Pictures, Apex GT")
+		_flash_hint("Saved to your gallery, in Pictures, ATR Motorsport")
 	else:
 		_flash_hint("Your phone didn't let the game save there. Your phone's screenshot still works.")
 	print("PHOTO SAVED ", last_photo)
@@ -686,7 +686,7 @@ func export_video() -> void:
 			_flash_hint("Video stopped.")
 		elif where != "":
 			var fixed := (" %d frames had to be redrawn." % ve.blank) if ve.blank > 0 else ""
-			_flash_hint("Video saved to your gallery, in Movies, Apex GT (%d seconds).%s" % [int(ve.frames / VideoExport.RATE), fixed])
+			_flash_hint("Video saved to your gallery, in Movies, ATR Motorsport (%d seconds).%s" % [int(ve.frames / VideoExport.RATE), fixed])
 		else:
 			_flash_hint("The video didn't save (%s)." % ve.error.left(80))
 	ve.queue_free()

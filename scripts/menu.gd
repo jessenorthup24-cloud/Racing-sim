@@ -758,11 +758,11 @@ func _build_ui() -> void:
 	ui.add_child(nav_marker)
 	# top bar: the name on the left; level and credits on the right, as plain figures
 	var logo := TextureRect.new()
-	logo.texture = load("res://assets/ui/apexgt_logo_small.png")
+	logo.texture = load("res://assets/ui/atr_logo.png")
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
-	logo.size = Vector2(140, 45)
-	logo.position = Vector2(22, 18)
+	logo.size = Vector2(188, 62)
+	logo.position = Vector2(18, 14)
 	logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(logo)
 	header_logo = logo
@@ -836,7 +836,7 @@ func _title() -> bool:
 	root.theme = UI.theme()
 	layer.add_child(root)
 	var art := TextureRect.new()
-	art.texture = load("res://assets/ui/apexgt_splash.png")
+	art.texture = load("res://assets/ui/atr_keyart.png")
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1010,7 +1010,7 @@ func _update_card() -> void:
 			body = "You can keep playing while it downloads."
 		"ready":
 			title = "Update %d is ready" % b
-			body = "Restart Apex GT to start using it. Your progress is saved first."
+			body = "Restart ATR Motorsport to start using it. Your progress is saved first."
 		"failed":
 			title = "Update %d didn't download" % b
 			body = ota.last_status
@@ -4522,7 +4522,7 @@ func _page_settings() -> void:
 	var build: int = ota.running_build() if ota else 1
 	v.add_child(UI.label("Updates", 24, UI.TEXT, UI.display(600)))
 	var urow := UI.hbox(14)
-	var ul := UI.label("Apex GT %s, build %d. %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 14, UI.MUTED)
+	var ul := UI.label("ATR Motorsport (All Things Racing) %s, build %d. %s" % [GameS.VERSION, build, ota.last_status if ota else ""], 14, UI.MUTED)
 	ul.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ul.autowrap_mode = TextServer.AUTOWRAP_WORD
 	urow.add_child(ul)

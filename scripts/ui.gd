@@ -1,7 +1,7 @@
 extends RefCounted
 ## Shared look: fonts, colours, theme and small widget builders for the menus and HUD.
 
-# Apex GT: night-navy glass over the showroom, barrier-white text and main actions,
+# ATR Motorsport: night-navy glass over the showroom, barrier-white text and main actions,
 # and the logo's racing red used only for selection, progress and focus.
 const BG := Color("131722")
 const PANEL := Color(0.086, 0.1, 0.137, 0.95)

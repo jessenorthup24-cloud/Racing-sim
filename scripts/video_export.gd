@@ -6,7 +6,7 @@ extends Node
 ## through a small SubViewport whose shader turns the screen picture into the YUV layout the
 ## phone's video encoder takes (720p, the middle 16:9 of the screen). On Android the frames go
 ## to the phone's own H.264 encoder (MediaCodec) and into an MP4 (MediaMuxer), which is then
-## filed in the gallery under Movies/Apex GT through the media store, like the photos.
+## filed in the gallery under Movies/ATR Motorsport through the media store, like the photos.
 ## No sound: the game's audio isn't recorded.
 ##
 ## Anywhere else (the test machine) the frames are written raw to user://replay_test.yuv, so the
@@ -179,7 +179,7 @@ func open() -> bool:
 		error = "no buffer info " + _exc()
 		_close_codec()
 		return false
-	_file = OS.get_cache_dir().path_join("apexgt_replay.mp4")
+	_file = OS.get_cache_dir().path_join("atr_replay.mp4")
 	if FileAccess.file_exists(_file):
 		DirAccess.remove_absolute(_file)
 	var mm := JavaClassWrapper.wrap("android.media.MediaMuxer")
@@ -196,7 +196,7 @@ func open() -> bool:
 
 
 func _open_stage() -> void:
-	_stage_path = OS.get_cache_dir().path_join("apexgt_frame.yuv")
+	_stage_path = OS.get_cache_dir().path_join("atr_frame.yuv")
 	_stage = FileAccess.open(_stage_path, FileAccess.WRITE_READ)
 	if _stage == null:
 		return
@@ -392,12 +392,12 @@ func finish() -> String:
 		error = "empty video file"
 		return ""
 	var stamp := Time.get_datetime_string_from_system().replace(":", "").replace("-", "").replace("T", "_")
-	var name := "ApexGT_%s.mp4" % stamp
+	var name := "ATR_%s.mp4" % stamp
 	var e := _to_gallery(bytes, name)
 	if e != "":
 		error = e
 		return ""
-	path = "Movies/Apex GT".path_join(name)
+	path = "Movies/ATR Motorsport".path_join(name)
 	return path
 
 
@@ -485,7 +485,7 @@ func _to_gallery(bytes: PackedByteArray, name: String) -> String:
 	var cv = cv_c.ContentValues()
 	cv.put("_display_name", name)
 	cv.put("mime_type", "video/mp4")
-	cv.put("relative_path", "Movies/Apex GT")
+	cv.put("relative_path", "Movies/ATR Motorsport")
 	var uri = resolver.insert(coll, cv)
 	if uri == null:
 		return "insert failed " + _exc()

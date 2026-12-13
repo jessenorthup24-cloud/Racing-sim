@@ -356,7 +356,7 @@ func _show_loading() -> void:
 	loading.theme = UI.theme()
 	overlay.add_child(loading)
 	var art := TextureRect.new()
-	art.texture = load("res://assets/ui/apexgt_splash.png")
+	art.texture = load("res://assets/ui/atr_keyart.png")
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.set_anchors_preset(Control.PRESET_FULL_RECT)

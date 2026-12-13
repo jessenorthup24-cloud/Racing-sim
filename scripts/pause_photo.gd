@@ -221,7 +221,7 @@ func _save() -> void:
 	_hint.modulate.a = ha
 	last_photo = PhotoFx.save_image(img)
 	if last_photo != "":
-		_flash("Saved to your gallery, in Pictures, Apex GT")
+		_flash("Saved to your gallery, in Pictures, ATR Motorsport")
 	else:
 		_flash("Your phone didn't let the game save there. Your phone's screenshot still works.")
 	print("PHOTO SAVED ", last_photo)
