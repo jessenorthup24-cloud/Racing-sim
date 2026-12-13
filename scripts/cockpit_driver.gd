@@ -14,6 +14,7 @@ var cp = null                  # the cockpit
 var sk: Skeleton3D
 var mesh: MeshInstance3D
 var _rest := {}                # bone -> its posed local transform from the animation
+var _h0 := []                  # the hands' turn on a straight wheel (update 109)
 var _len := {}                 # arm -> [upper, lower] lengths
 var _mat: ShaderMaterial
 
@@ -212,15 +213,38 @@ func tick(_delta: float, ang: float) -> void:
 	var inv := _sk_xf().affine_inverse()
 	var wz: Vector3 = inv.basis * (cp.wheel_xf.basis.z)
 	var arms := [ARM_L, ARM_R]
+	if _h0.is_empty():
+		_h0 = _straight_hands(inv)
 	# the character's left arm takes the car's left grip (the character turned round: its left is the car's left)
 	for i in 2:
 		var arm: Array = arms[i]
 		for b in arm:
 			sk.set_bone_pose(b, _rest[b])
 		var t: Vector3 = inv * (grips[i] as Vector3)
-		# keep the fist's knuckles a little in front of the rim, on the driver's side
-		t -= wz.normalized() * 0.0
 		_reach(arm, t, i == 0)
+	# (update 109, Jesse: the hands should turn with the wheel) roll each hand round the column
+	# by as much as the rim has turned under it, from how it holds a straight wheel
+	var turned := clampf(ang, -1.9, 1.9)
+	var axis := wz.normalized()
+	for i in 2:
+		var hb: int = arms[i][2]
+		var want := Basis(axis, turned) * (_h0[i] as Basis)
+		var pg := _gp(sk.get_bone_parent(hb))
+		sk.set_bone_pose_rotation(hb, (pg.basis.orthonormalized().inverse() * want).get_rotation_quaternion())
+
+
+## The hands' turn (skeleton space) on a straight wheel, kept once: the wheel never moves in the car.
+func _straight_hands(inv: Transform3D) -> Array:
+	var grips: Array = cp.grip_points(0.0)
+	var arms := [ARM_L, ARM_R]
+	var out := []
+	for i in 2:
+		var arm: Array = arms[i]
+		for b in arm:
+			sk.set_bone_pose(b, _rest[b])
+		_reach(arm, inv * (grips[i] as Vector3), i == 0)
+		out.append(_gp(arm[2]).basis.orthonormalized())
+	return out
 
 
 func _reach(arm: Array, target: Vector3, left: bool) -> void:

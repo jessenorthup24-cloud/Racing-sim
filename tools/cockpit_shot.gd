@@ -129,7 +129,7 @@ func _run() -> void:
 			k.tick(1.0 / 30.0, [car])
 			await process_frame
 		cam.near = 0.03
-		cam.fov = 56.0
+		cam.fov = 48.0
 		cam.global_transform = car.model.global_transform * k.eye_xf()
 		await _shot("%s_%s_eye" % [id, tag])
 		# across the cabin from behind the passenger's shoulder

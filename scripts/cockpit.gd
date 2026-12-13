@@ -105,7 +105,7 @@ static func _merged(m: Mesh) -> ArrayMesh:
 func eye_xf() -> Transform3D:
 	# a look down onto the road and the dash, so the wheel and gauges fill the bottom of the
 	# narrower (update 107) view as they do from a real seat
-	return Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-9.0)), eye)
+	return Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-8.5)), eye)
 
 
 # --------------------------------------------------------------------- build

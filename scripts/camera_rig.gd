@@ -274,8 +274,9 @@ func _physics_process(delta: float) -> void:
 		global_transform = xf * Transform3D(Basis(), p)
 	var tf := 60.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 14.0
 	if mode == 4:
-		# the cockpit: a natural eye's view, not a fisheye (Jesse, update 107: no super wide fov)
-		tf = 56.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 4.0
+		# the cockpit: a natural eye's view, not a fisheye (Jesse, update 107: no super wide fov;
+		# update 109: tighter still, so the road through the windscreen reads)
+		tf = 48.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 3.0
 	elif mode >= 2:
 		tf += 8.0
 	if car.nos_t > 0.0:
