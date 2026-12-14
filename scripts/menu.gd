@@ -4038,6 +4038,12 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 	pdesc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pdesc.custom_minimum_size = Vector2(400, 0)
 	v.add_child(pdesc)
+	# what the preset changes on this car and what that does (build 125: each car has its own)
+	var pnote := UI.label(Perf.preset_note(id, cur) if cur > 0 else "", 13, UI.TEXT)
+	pnote.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pnote.custom_minimum_size = Vector2(400, 0)
+	pnote.visible = pnote.text != ""
+	v.add_child(pnote)
 	v.add_child(UI.spacer(0, 6))
 	_tune_slots(v, id)
 	v.add_child(UI.spacer(0, 6))
@@ -4066,6 +4072,7 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 			if game.save.owned[id].tune.has("preset") or pdesc.text != "Custom tune. Pick a preset to start again from one.":
 				game.save.owned[id].tune.erase("preset")
 				pdesc.text = "Custom tune. Pick a preset to start again from one."
+				pnote.visible = false
 				for b in pg.get_children():
 					UI.paint(b, false, UI.CTA, 9, Vector4(4, 4, 4, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
 			if key == "ride" and show_inst != null and is_instance_valid(show_inst) and show_id == id:

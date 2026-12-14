@@ -27,15 +27,47 @@ const UPGRADES := {
 	"gearbox": {"name": "Gearbox", "desc": "Faster shifts and closer ratios", "levels": ["Stock", "Street", "Sport", "Sequential"], "cost": [0.0, 0.04, 0.09, 0.15]},
 }
 
-## Tuning presets (build 15): each moves the sliders from the car's own stock values, so a preset
-## suits every car. "d" values are added to stock; plain values are set outright.
+## Tuning presets (build 15): Stock, Agile, Stable, Drift and Top speed. Since build 125 each car
+## has its own (data/presets.json, from tools/tune_presets.py): every slider worked out for that car
+## by driving it headless in a set of bends, lifts, flicks, slides and straights, so Agile really
+## rotates more on a heavy sedan and a light hatch alike without turning unruly, Stable is planted,
+## Drift holds long slides and Top speed gains top speed on that car's own gearing and wing. The
+## build 15 rules below are only the fallback for a car the file doesn't list.
+## "d" values are added to stock; plain values are set outright.
 const PRESETS := [
 	{"name": "Stock", "desc": "The car as it left the factory."},
 	{"name": "Agile", "desc": "Turns in sharper and rotates more through bends. Easier to slide, so go gently on the throttle.", "d": {"arb_f": -0.2, "arb_r": 0.1, "bias": -0.05, "steer": 4.0}, "diff_m": 0.6},
 	{"name": "Stable", "desc": "Planted and forgiving, with more traction out of bends. Slower to turn in.", "d": {"arb_f": 0.2, "arb_r": -0.25, "bias": 0.04}, "diff_add": 0.2, "aero": 1.25},
-	{"name": "Drift", "desc": "Loose rear, locked diff and full steering lock. Steer the slide with the throttle.", "set": {"arb_f": 0.15, "arb_r": 0.85, "diff": 1.0, "steer": 40.0, "bias": 0.55}, "final": 1.06},
-	{"name": "Top speed", "desc": "Taller gearing and less downforce for long straights. Biggest gain on cars with wings.", "final": 0.88, "aero": 0.7},
+	{"name": "Drift", "desc": "Loose rear, locked diff and lots of steering lock. Steer the slide with the throttle.", "set": {"arb_f": 0.15, "arb_r": 0.85, "diff": 1.0, "steer": 40.0, "bias": 0.55}, "final": 1.06},
+	{"name": "Top speed", "desc": "Gearing and downforce set for the most top speed on long straights.", "final": 0.88, "aero": 0.7},
 ]
+
+static var _car_presets := {}
+static var _car_presets_read := false
+
+
+## The effect alone, for the test drive pause panel ("Turns 12% further in bends.").
+static func preset_effect(car_id: String, i: int) -> String:
+	var c: Dictionary = car_presets().get(car_id, {})
+	return str(c.get(str(i), {}).get("effect", ""))
+
+
+## Each car's own presets (build 125): {car id: {"1": {"tune": {...}, "note": "..."}, ...}}.
+static func car_presets() -> Dictionary:
+	if not _car_presets_read:
+		_car_presets_read = true
+		var path := "res://data/presets.json"
+		if FileAccess.file_exists(path):
+			var d = JSON.parse_string(FileAccess.get_file_as_string(path))
+			if d is Dictionary:
+				_car_presets = d
+	return _car_presets
+
+
+## What a preset changes on this car and what it does, in a line, or "" (build 125).
+static func preset_note(car_id: String, i: int) -> String:
+	var c: Dictionary = car_presets().get(car_id, {})
+	return str(c.get(str(i), {}).get("note", ""))
 
 
 ## The tune a preset gives on this car (base spec). Keeps the car's ride height unless the preset sets one.
@@ -45,6 +77,15 @@ static func preset_tune(base: Dictionary, i: int, ride: float = 0.0) -> Dictiona
 	if i <= 0:
 		if absf(ride) > 0.0001:
 			t["ride"] = ride
+		return t
+	var own: Dictionary = car_presets().get(str(base.get("id", "")), {}).get(str(i), {})
+	if own.has("tune"):
+		for k in own.tune:
+			t[k] = float(own.tune[k])
+		if t.has("aero") and float(base.cl_a) <= 0.05:
+			t.erase("aero")
+		t["ride"] = ride
+		t["preset"] = float(i)
 		return t
 	var stock := {"arb_f": float(base.arb_f), "arb_r": float(base.arb_r), "bias": float(base.brake_bias), "steer": float(base.steer_lock)}
 	var lims := {"arb_f": [0.0, 1.0], "arb_r": [0.0, 1.0], "bias": [0.5, 0.78], "steer": [18.0, 40.0], "diff": [0.0, 1.0]}

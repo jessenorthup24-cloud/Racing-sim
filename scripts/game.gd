@@ -368,11 +368,32 @@ func load_game() -> void:
 		save.settings.quality = 2
 	save.version = VERSION
 	_one_time_refunds()
+	_refresh_presets()
 	if load_source in ["recovered", "backup"] or int(refund.total) > 0 or gift_note != "" or not merge_note.moved.is_empty() or not merge_note.refunded.is_empty():
 		save_game()
 
 
 var gift_note := ""   # a one-time refund paid on this launch, for the menu to say
+
+
+## Per-car presets (build 125): a car's tune, or a saved tune slot, that is still a plain preset
+## (no slider moved since) takes that preset as it now is for that car, so an update that re-tunes
+## a car's presets reaches tunes already picked. Custom tunes are left as they are; ride height,
+## which presets keep, stays as set.
+func _refresh_presets() -> void:
+	for id in save.owned.keys():
+		if not by_id.has(id) or not save.owned[id] is Dictionary:
+			continue
+		var e: Dictionary = save.owned[id]
+		var tune = e.get("tune", {})
+		if tune is Dictionary and tune.has("preset"):
+			e.tune = Perf.preset_tune(by_id[id], int(tune.preset), float(tune.get("ride", 0.0)))
+		var slots = e.get("tunes", [])
+		if slots is Array:
+			for k in slots.size():
+				var sl = slots[k]
+				if sl is Dictionary and sl.get("tune", null) is Dictionary and (sl.tune as Dictionary).has("preset"):
+					sl.tune = Perf.preset_tune(by_id[id], int(sl.tune.preset), float(sl.tune.get("ride", 0.0)))
 
 
 ## One-time refunds, each paid once per save (update 97): the Raiden Aero GT-R's upgrades, bought

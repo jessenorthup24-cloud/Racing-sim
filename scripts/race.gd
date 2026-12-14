@@ -151,6 +151,9 @@ func _ready() -> void:
 			cfg.field = game.opponents(cfg.car, nf, 0.92, 5)
 		if not game.owned(cfg.car):
 			game.save.owned[cfg.car] = {"upgrades": {}, "tune": {}, "damage": {}}
+		if OS.get_environment("APEX_PRESET") != "":
+			# a test race on one of the car's tuning presets (0 Stock .. 4 Top speed)
+			game.save.owned[cfg.car].tune = Perf.preset_tune(game.base(cfg.car), int(OS.get_environment("APEX_PRESET")), 0.0)
 		cfg.reward = 4000
 		cfg.weather = cfg.get("weather", "dry")
 		cfg.tyres = OS.get_environment("APEX_TYRES") != ""
@@ -3548,7 +3551,8 @@ func _test_presets() -> void:
 			game.go_scene("res://scenes/race.tscn"))
 		g.add_child(b)
 	v.add_child(g)
-	var dl := UI.label(Perf.PRESETS[cur].desc if cur >= 0 else "Your own tune from the garage.", 13, UI.MUTED)
+	var eff := Perf.preset_effect(cfg.car, cur) if cur > 0 else ""
+	var dl := UI.label((Perf.PRESETS[cur].desc + ("\nOn this car: " + eff[0].to_lower() + eff.substr(1) if eff != "" else "")) if cur >= 0 else "Your own tune from the garage.", 13, UI.MUTED)
 	dl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dl.custom_minimum_size = Vector2(320, 0)
 	v.add_child(dl)
