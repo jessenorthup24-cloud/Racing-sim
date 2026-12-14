@@ -227,6 +227,8 @@ var forest_count := 0                # a rally stage's forest (stage_dressing.gd
 var edge_trees := 0                  # its edge forest (the nature pack's trees by the road)
 var kept_edge: Array = []            # (tests) the edge forest's batches: [name, count]
 var edge_rocks := 0
+var solid_trunks := 0                # stage trees and rocks made solid (Dec 14: no walls on stages)
+var solid_rocks := 0
 var stage_road = null                # a rally stage's uneven surface (stage_road.gd)
 var stage_spots: Array = []          # a rally stage's spectator points (jumps, hairpins, timing)
 var crowd_spots := PackedVector3Array()  # update 63: where each spectator stands (crowd_fx reactions)
@@ -714,8 +716,10 @@ func _curbs() -> void:
 # ------------------------------------------------------------------ rally banks (update 112)
 ## A gravel stage has no barriers: past the grass verge an earth bank rises about a metre, with
 ## the forest behind it. A car that runs wide climbs the bank face and is stopped at its top,
-## so what stops you is what you see. The bank is solid grass (surface 2); a sheet along its
-## crest keeps a car from flying over into the trees.
+## so what stops you is what you see. The bank is solid grass (surface 2). Past it (Dec 14; Jesse:
+## "remove the invisible walls altogether. Unless they are about 50m outside of the track") a car
+## that clears the bank carries on into the forest: the trees and rocks are solid
+## (StageDressing._solid_props) and the only wall is _stage_boundary, 50 m out.
 var _bank_body: StaticBody3D
 
 ## The bank's face width and height at sample i on one side. Lower on the inside of tight bends,
@@ -767,8 +771,6 @@ func _banks() -> void:
 			var r1 := PackedVector3Array()
 			var r2 := PackedVector3Array()
 			var r3 := PackedVector3Array()
-			var cb := PackedVector3Array()
-			var ct := PackedVector3Array()
 			var v := PackedFloat32Array()
 			for k in cnt:
 				var i: int = track.idx(c0 + k)
@@ -784,23 +786,54 @@ func _banks() -> void:
 				r2.append(p + r * (w + face + 0.9) + Vector3(0, hb + 0.08, 0))
 				var gb := ground_h(p + r * (w + face + 4.5))
 				r3.append(p + r * (w + face + 4.5) + Vector3(0, minf(gb - p.y - 0.2, hb - 0.4), 0))
-				cb.append(p + r * (w + face + 0.5) + Vector3(0, -0.5, 0))
-				ct.append(p + r * (w + face + 0.5) + Vector3(0, hb + 2.0, 0))
 				v.append((c0 + k) * track.step)
 			var flip = side < 0
 			_add_mesh(_ribbon([r0, r1, r2, r3], PackedFloat32Array([0.0, 0.4, 0.6, 1.0]), v, PackedVector2Array(), flip), mats.bank, false, _bank_body)
-			var arr := _ribbon([cb, ct], PackedFloat32Array([0.0, 1.0]), v)
-			var cs := CollisionShape3D.new()
-			var sh := ConcavePolygonShape3D.new()
-			var faces := PackedVector3Array()
-			var vv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-			for q in arr[Mesh.ARRAY_INDEX]:
-				faces.append(vv[q])
-			sh.set_faces(faces)
-			sh.backface_collision = true
-			cs.shape = sh
-			_wall_body.add_child(cs)
 			c0 = c1
+	_stage_boundary()
+
+
+const STAGE_BOUND := 50.0
+## The one invisible wall on a stage: a tall sheet 50 m out from the bank on each side, only
+## where that line is 50 m from every stretch of road (between two switchbacks there is none,
+## and a car can tumble from one down onto the other). It stands from below the hillside to well
+## above it, so a car rolling down the slope is caught.
+func _stage_boundary() -> void:
+	var n: int = track.b1
+	for side in [-1.0, 1.0]:
+		var run_b := PackedVector3Array()
+		var run_t := PackedVector3Array()
+		var ks: Array = range(track.b0, n + 1, 3)
+		ks.append(-1)   # closes the last run
+		for k in ks:
+			var ok := false
+			var q := Vector3.ZERO
+			if k >= 0:
+				var i: int = track.idx(k)
+				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				var off: float = w + bank_shape(i, side).x + 0.9 + STAGE_BOUND
+				q = track.pts[i] + track.right[i] * side * off
+				var j: int = track.nearest(q, 6)
+				var d: float = Vector2(track.pts[j].x - q.x, track.pts[j].z - q.z).length() - track.half[j]
+				ok = d > STAGE_BOUND - 4.0
+				if ok:
+					q.y = ground_h(q)
+			if ok:
+				run_b.append(q + Vector3(0, -8.0, 0))
+				run_t.append(q + Vector3(0, 14.0, 0))
+				continue
+			if run_b.size() >= 2:
+				var faces := PackedVector3Array()
+				for m in run_b.size() - 1:
+					faces.append_array([run_b[m], run_t[m], run_t[m + 1], run_b[m], run_t[m + 1], run_b[m + 1]])
+				var sh := ConcavePolygonShape3D.new()
+				sh.set_faces(faces)
+				sh.backface_collision = true
+				var cs := CollisionShape3D.new()
+				cs.shape = sh
+				_wall_body.add_child(cs)
+			run_b = PackedVector3Array()
+			run_t = PackedVector3Array()
 
 
 # ------------------------------------------------------------------ walls

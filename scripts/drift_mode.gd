@@ -126,7 +126,7 @@ func lose(why: String) -> void:
 	if chain > 0.0 and pending() >= 20:
 		popup(why + ", chain lost", UI.BAD)
 		var sfx := get_node_or_null("/root/Sfx")
-		if sfx:
+		if sfx and why != "Contact":   # no chime on a crash (Dec 14, Jesse)
 			sfx.ui("racing", "position_lost", -10.0)
 	_reset_chain()
 

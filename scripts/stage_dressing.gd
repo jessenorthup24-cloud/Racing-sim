@@ -19,6 +19,9 @@ const DENSITY := [0.55, 0.8, 1.0]        # share of the forest drawn, by quality
 
 static var _mats := {}
 static var _clear: Array = []   # chevron boards and log piles: no edge trees in front of them
+static var _trunks: Array = []  # [foot, radius, height] of every tree near enough the road to hit
+const SOLID_REACH := 52.0       # trees and rocks this close to a road are solid (Dec 14: no walls)
+const SOLID_CELL := 64.0
 
 # the edge forest (Dec 14): the strip of forest next to the road, out to EDGE_BAND metres past the
 # bank's crest, is the Quaternius nature pack's trees and undergrowth (CC0), baked by
@@ -40,6 +43,7 @@ static func dress(b) -> Dictionary:
 	var mask := _road_mask(b)
 	var spots := _spectator_points(track)
 	_clear = []
+	_trunks = []
 	_forest(b, rng, mask, q, spots)
 	_rocks(b, rng, mask)
 	_edge_rocks(b, rng)
@@ -51,6 +55,7 @@ static func dress(b) -> Dictionary:
 	rng2.seed = hash(str(track.id).trim_suffix("_r") + "edge")
 	_edge_forest(b, rng2, q, spots)
 	_canopy_floor(b, mask)
+	_solid_props(b, mask)
 	return {"spots": spots}
 
 
@@ -304,6 +309,8 @@ static func _forest(b, rng: RandomNumberGenerator, mask: Dictionary, q: int, spo
 				var tint := Color(1, 1, 1).lerp(Color(0.82, 0.95, 0.9), rng.randf()) * rng.randf_range(0.82, 1.12)
 				tint.a = 1.0
 				_batch(groups, kind, xf, tint)
+				if prd < SOLID_REACH:
+					_trunks.append([p, {"pine": 0.26, "birch": 0.17, "snag": 0.22}[kind] * sc, {"pine": 2.6, "birch": 6.0, "snag": 8.0}[kind] * sc])
 				if kind != "snag":
 					var ft := tint * (Color(1.5, 1.35, 0.85) if kind == "birch" else Color(1, 1, 1))
 					ft.a = 1.0
@@ -358,13 +365,36 @@ static func _edge_rocks(b, rng: RandomNumberGenerator) -> void:
 	var sr = b.stage_road
 	if sr == null:
 		return
-	var body: StaticBody3D = b._static_body(0)
-	body.name = "EdgeRocks"
-	body.collision_layer = 2
 	var names := ["Rock_1", "Rock_2", "Rock_3"]
-	var r1 := {}
+	# Each rock as place() draws it at scale 1: its points, where its true foot centre sits
+	# (the FBX is turned on its side, so the prop's own "base" is off to one side and half way
+	# up), and its reach from that centre. Dec 14: the collider stood where the rock wasn't.
+	var shape := {}
 	for nm in names:
-		r1[nm] = maxf(b._prop_radius(nm, 1.0, true), 0.1)
+		var info: Dictionary = b._prop(nm)
+		if info.is_empty():
+			continue
+		var mxf: Transform3D = info.xf
+		var o: Vector3 = mxf.basis * info.base
+		var pts := PackedVector3Array()
+		var mn := Vector3(INF, INF, INF)
+		var mx := -mn
+		var mesh: Mesh = info.mesh
+		for si in mesh.get_surface_count():
+			for v in mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
+				var q: Vector3 = mxf.basis * v - o
+				pts.append(q)
+				mn = mn.min(q)
+				mx = mx.max(q)
+		var foot := Vector3((mn.x + mx.x) * 0.5, mn.y, (mn.z + mx.z) * 0.5)
+		var reach := 0.1
+		for i in pts.size():
+			pts[i] -= foot
+			reach = maxf(reach, Vector2(pts[i].x, pts[i].z).length())
+		shape[nm] = {"foot": foot, "pts": pts, "reach": reach}
+	if shape.is_empty():
+		return
+	names = shape.keys()
 	var made := 0
 	var s: float = b._s0() + 40.0
 	while s < b._s1() - 40.0:
@@ -398,18 +428,16 @@ static func _edge_rocks(b, rng: RandomNumberGenerator) -> void:
 		var p: Vector3 = track.pts[i] + track.right[i] * side * off
 		if not b._strip_clear(p, i):
 			continue
-		var nm: String = names[rng.randi() % 3]
+		var nm: String = names[rng.randi() % names.size()]
+		var sh: Dictionary = shape[nm]
+		var sc: float = rad / sh.reach
 		p.y = track.pts[i].y + sr.height(float(i), side * h) - 0.3
-		b.place(nm, p, Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)), rad / r1[nm], false)
-		# a squat post, not a ball: the body glances off it, and the wheels (which only feel
-		# layer 1) never climb onto it and leave the car perched with its wheels in the air
-		var cs := CollisionShape3D.new()
-		var cyl := CylinderShape3D.new()
-		cyl.radius = rad * 0.8
-		cyl.height = 1.4
-		cs.shape = cyl
-		cs.position = p + Vector3(0, 0.5, 0)
-		body.add_child(cs)
+		var facing := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1))
+		var z := facing.normalized() if facing.length() > 0.05 else Vector3.FORWARD
+		var turn := Basis(Vector3.UP.cross(z).normalized(), Vector3.UP, z)
+		# move the prop so the rock's own foot centre lands on p
+		b.place(nm, p - turn * (sh.foot * sc), z, sc, false)
+		# solid as drawn: _solid_props gives every rock its own hull
 		made += 1
 	b.edge_rocks = made
 
@@ -770,6 +798,7 @@ static func _edge_forest(b, rng: RandomNumberGenerator, q: int, spots: Array) ->
 					var tint := Color(1, 1, 1).lerp(Color(0.86, 0.96, 0.88), rng.randf()) * rng.randf_range(0.85, 1.1)
 					tint.a = 1.0
 					_batch(trees, kind, xf, tint, EDGE_CELL)
+					_trunks.append([p, (0.07 if kind.begins_with("Birch") else 0.09) * sc, 0.6 * sc])
 					made += 1
 			# undergrowth on the bank and among the trees
 			if rng.randf() < 0.3 * dens:
@@ -863,3 +892,67 @@ static func _canopy_floor(b, mask: Dictionary) -> void:
 		m.set_shader_parameter("canopy_tex", tex)
 		m.set_shader_parameter("canopy_rect", rect)
 		m.set_shader_parameter("has_canopy", 1.0)
+
+
+## Everything solid off a stage road (Dec 14; Jesse: "remove the invisible walls altogether ...
+## Part of the thrill of rally is have high speed wrecks and tumbles"): a car that leaves the
+## road meets the trees and rocks it can see. Each trunk is an upright cylinder and each rock
+## the hull of its own drawn mesh, out to SOLID_REACH from any road, in one body per 64 m cell.
+## Layer 2 only: the body hits them, the wheels (layer 1) never climb onto them.
+static func _solid_props(b, mask: Dictionary) -> void:
+	var cells := {}
+	var made := 0
+	for t in _trunks:
+		var foot: Vector3 = t[0]
+		var cyl := CylinderShape3D.new()
+		cyl.radius = maxf(float(t[1]), 0.1)
+		cyl.height = maxf(float(t[2]), 1.5) + 1.0
+		var cs := CollisionShape3D.new()
+		cs.shape = cyl
+		cs.position = foot + Vector3(0, cyl.height * 0.5 - 0.5, 0)
+		_solid_body(b, cells, foot).add_child(cs)
+		made += 1
+	var rocks := 0
+	var hulls := {}
+	for k in b._mm_groups:
+		if not (k as String).begins_with("Rock_"):
+			continue
+		var g: Dictionary = b._mm_groups[k]
+		var mesh: Mesh = g.mesh
+		if not hulls.has(mesh):
+			var pts := PackedVector3Array()
+			for si in mesh.get_surface_count():
+				pts.append_array(mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX])
+			hulls[mesh] = pts
+		for xf in g.xf:
+			var c: Vector3 = (xf as Transform3D).origin
+			if _road_dist(mask, c) > SOLID_REACH:
+				continue
+			var local := PackedVector3Array()
+			var ctr := Vector3.ZERO
+			for v in hulls[mesh]:
+				var w: Vector3 = (xf as Transform3D) * v
+				local.append(w)
+				ctr += w
+			ctr /= maxf(local.size(), 1)
+			for i in local.size():
+				local[i] -= ctr
+			var cvx := ConvexPolygonShape3D.new()
+			cvx.points = local
+			var cs := CollisionShape3D.new()
+			cs.shape = cvx
+			cs.position = ctr
+			_solid_body(b, cells, ctr).add_child(cs)
+			rocks += 1
+	b.solid_trunks = made
+	b.solid_rocks = rocks
+
+
+static func _solid_body(b, cells: Dictionary, p: Vector3) -> StaticBody3D:
+	var key := Vector2i(floori(p.x / SOLID_CELL), floori(p.z / SOLID_CELL))
+	if not cells.has(key):
+		var body: StaticBody3D = b._static_body(0)
+		body.name = "StageSolid"
+		body.collision_layer = 2
+		cells[key] = body
+	return cells[key]

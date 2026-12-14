@@ -37,6 +37,7 @@ var _voice: AudioStreamPlayer
 var _say: Array = []        # words waiting to be spoken
 var _clips := {}
 var _dust: GPUParticles3D
+var _haze: GPUParticles3D   # dust left hanging in the air behind the car (Dec 14)
 var _split_card: PanelContainer
 var _split_tw: Tween
 
@@ -384,6 +385,11 @@ func _process(delta: float) -> void:
 		s = 1e9
 	while _next < notes.size() and float(notes[_next].s1) < s:
 		_next += 1
+	# after a rewind the car is back behind notes already passed: pick them up again, so the
+	# co-driver calls the bend the car is now heading into
+	while _next > 0 and float(notes[_next - 1].s1) >= s:
+		_next -= 1
+		_called = mini(_called, _next - 1)
 	# the call comes earlier the faster the car goes
 	var ahead := clampf(player.speed_abs * 2.8 + 40.0, 70.0, 230.0)
 	var want := -1
@@ -447,7 +453,7 @@ func _speak_next() -> void:
 func _make_dust() -> void:
 	var p := GPUParticles3D.new()
 	var q: int = int(race._q)
-	p.amount = [16, 26, 36][clampi(q, 0, 2)]
+	p.amount = [22, 36, 50][clampi(q, 0, 2)]   # Dec 14: more dust (Jesse)
 	p.lifetime = 1.0
 	p.emitting = false
 	# a trail that keeps its shape behind the car at any speed, so the chase camera always sees it
@@ -486,14 +492,14 @@ func _make_dust() -> void:
 	var grad := Gradient.new()
 	grad.set_color(0, Color(dc, 0.0))
 	grad.set_color(1, Color(dc, 0.0))
-	grad.add_point(0.1, Color(dc, 0.42))
-	grad.add_point(0.55, Color(dc, 0.2))
+	grad.add_point(0.1, Color(dc, 0.5))
+	grad.add_point(0.55, Color(dc, 0.26))
 	var gt := GradientTexture1D.new()
 	gt.gradient = grad
 	pm.color_ramp = gt
 	p.process_material = pm
 	var qm := QuadMesh.new()
-	qm.size = Vector2(1.8, 1.8)
+	qm.size = Vector2(2.1, 2.1)
 	var m := StandardMaterial3D.new()
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -517,6 +523,72 @@ func _make_dust() -> void:
 	# wet gravel throws no dust
 	if race.wet:
 		_dust.amount = maxi(_dust.amount / 3, 6)
+	_make_haze(dc, m)
+
+
+## The cloud a rally car leaves behind it (Dec 14; Jesse: "make it kick more dust up behind the
+## tires and the dust sort of lingers"): world-space puffs that drift up and spread for a few
+## seconds where the car passed, so the road behind hangs in a brown haze. Few, big and faint,
+## to keep the overdraw low on a phone.
+func _make_haze(dc: Color, base_mat: StandardMaterial3D) -> void:
+	var p := GPUParticles3D.new()
+	var q: int = int(race._q)
+	p.amount = [14, 24, 36][clampi(q, 0, 2)]
+	p.lifetime = [3.0, 4.0, 5.0][clampi(q, 0, 2)]
+	p.emitting = false
+	p.local_coords = false
+	var pm := ParticleProcessMaterial.new()
+	var half := absf(float(player.wheels[2].pos.x))
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(maxf(half, 0.6) + 0.3, 0.2, 0.6)
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 60.0
+	pm.initial_velocity_min = 0.3
+	pm.initial_velocity_max = 1.2
+	pm.gravity = Vector3(0.25, 0.12, 0.1)   # a light drift on the air
+	pm.damping_min = 0.4
+	pm.damping_max = 0.8
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.angular_velocity_min = -8.0
+	pm.angular_velocity_max = 8.0
+	pm.anim_offset_max = 1.0
+	pm.scale_min = 0.9
+	pm.scale_max = 1.4
+	var cv := Curve.new()
+	cv.max_value = 4.0
+	cv.add_point(Vector2(0.0, 0.8))
+	cv.add_point(Vector2(0.3, 2.0))
+	cv.add_point(Vector2(1.0, 3.6))
+	var ct := CurveTexture.new()
+	ct.curve = cv
+	pm.scale_curve = ct
+	var grad := Gradient.new()
+	grad.set_color(0, Color(dc, 0.0))
+	grad.set_color(1, Color(dc, 0.0))
+	grad.add_point(0.08, Color(dc, 0.32))
+	grad.add_point(0.45, Color(dc, 0.2))
+	grad.add_point(0.8, Color(dc, 0.06))
+	var gt := GradientTexture1D.new()
+	gt.gradient = grad
+	pm.color_ramp = gt
+	p.process_material = pm
+	var qm := QuadMesh.new()
+	qm.size = Vector2(2.6, 2.6)
+	var m: StandardMaterial3D = base_mat.duplicate()
+	m.distance_fade_min_distance = 1.0
+	m.distance_fade_max_distance = 4.0
+	qm.material = m
+	p.draw_pass_1 = qm
+	p.position = Vector3(0, 0.4, float(player.wheels[2].pos.z) + 0.6)
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# the puffs stay where they were made while the car drives on: a box big enough that the
+	# cloud behind is never culled while the car is near it
+	p.visibility_aabb = AABB(Vector3(-160, -20, -160), Vector3(320, 60, 320))
+	if race.wet:
+		p.amount = maxi(p.amount / 3, 4)
+	player.add_child(p)
+	_haze = p
 
 
 func _dust_step() -> void:
@@ -527,3 +599,8 @@ func _dust_step() -> void:
 	_dust.emitting = on
 	if on:
 		_dust.amount_ratio = clampf(v / 30.0 * 0.7 + player.skid * 0.5, 0.25, 1.0) * (0.35 if race.wet else 1.0)
+	if _haze:
+		var hz: bool = on and v > 8.0
+		_haze.emitting = hz
+		if hz:
+			_haze.amount_ratio = clampf(v / 35.0 + player.skid * 0.4, 0.3, 1.0) * (0.3 if race.wet else 1.0)

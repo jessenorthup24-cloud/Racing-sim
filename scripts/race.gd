@@ -638,7 +638,8 @@ func _build() -> void:
 	replay.name = "Replay"
 	add_child(replay)
 	replay.setup(self)
-	if not cfg.mode in ["tt", "drift", "drag"]:
+	# rally stages rewind too (Dec 14; Jesse: "allow rewinds like in circuit races")
+	if not cfg.mode in ["tt", "drift", "drag"] or rally_mode != null:
 		rewind = preload("res://scripts/rewind.gd").new()
 		rewind.name = "Rewind"
 		add_child(rewind)

@@ -107,8 +107,10 @@ func penalty(kind: String, pts: int) -> void:
 	_pen_label = kind
 	_pen_t = 1.8
 	queue_redraw()
+	# no chime when a car hits something (Dec 14; Jesse: "remove the annoying wreck chime sound.
+	# It doesnt fit"): the crash itself is heard. A cut corner still gets its note.
 	var sfx := get_node_or_null("/root/Sfx")
-	if sfx:
+	if sfx and kind == "CORNER CUT":
 		sfx.ui("racing", "position_lost", -13.0, 0.85)
 
 
