@@ -6,6 +6,7 @@ const Sponsors = preload("res://scripts/sponsors.gd")
 const Shaders = preload("res://scripts/shaders.gd")
 const Toon = preload("res://scripts/toon.gd")
 const Crowd = preload("res://scripts/crowd.gd")
+const StageDressing = preload("res://scripts/stage_dressing.gd")
 
 const THEMES := {
 	"riviera": {
@@ -130,13 +131,13 @@ const THEMES := {
 	},
 	# Pinewood Pass (rally, update 112): a gravel road through a pine and birch forest on a bright morning
 	"forest": {
-		"sun": Vector2(38, 120), "sun_col": Color(1.0, 0.93, 0.8), "sun_e": 1.2, "night": false,
-		"sky_top": Color(0.2, 0.45, 0.82), "sky_hor": Color(0.8, 0.88, 0.94), "sky_bot": Color(0.36, 0.42, 0.34), "stars": 0.0, "glow": Color(0, 0, 0),
-		"amb": 0.66, "fog": Color(0.74, 0.82, 0.86), "fog_d": 0.0012, "exposure": 1.0,
-		"ground_a": Color(0.3, 0.42, 0.18), "ground_b": Color(0.24, 0.34, 0.14), "urban": 0.0,
+		"sun": Vector2(24, 115), "sun_col": Color(1.0, 0.88, 0.7), "sun_e": 1.25, "night": false,
+		"sky_top": Color(0.2, 0.43, 0.78), "sky_hor": Color(0.86, 0.87, 0.86), "sky_bot": Color(0.36, 0.42, 0.34), "stars": 0.0, "glow": Color(0.12, 0.08, 0.02),
+		"amb": 0.62, "fog": Color(0.7, 0.77, 0.8), "fog_d": 0.0013, "exposure": 1.02,
+		"ground_a": Color(0.27, 0.37, 0.16), "ground_b": Color(0.2, 0.3, 0.12), "urban": 0.0,
 		"bld": [Color(0.6, 0.42, 0.28)], "bld_h": Vector2(4, 6), "style": Vector2(0.0, 0.1), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": false,
-		"trees": ["PineTree_1", "PineTree_2", "PineTree_3", "PineTree_2", "BirchTree_1", "BirchTree_2"], "tree_gap": 7.0, "tree_s": 3.4,
-		"band1": Color(0.85, 0.2, 0.12), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 0.9,
+		"trees": ["PineTree_1", "PineTree_2", "PineTree_3", "PineTree_2", "BirchTree_1", "BirchTree_2"], "tree_gap": 24.0, "tree_s": 3.4,
+		"band1": Color(0.85, 0.2, 0.12), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 0.0,
 		"stone": Color(0.6, 0.58, 0.54),
 	},
 	# Dune Coast Dash (update 89): a warm evening on the coast, palm seafront, the lagoon, then sand dunes
@@ -221,6 +222,8 @@ var detail := 0                   # 0 = as Quality set it; each step up draws le
 var kept_crowd := PackedVector3Array()  # tools/test_crowd.gd: where each spectator stands
 const CHUNK := 64
 var crowd_count := 0
+var forest_count := 0                # a rally stage's forest (stage_dressing.gd)
+var stage_spots: Array = []          # a rally stage's spectator points (jumps, hairpins, timing)
 var crowd_spots := PackedVector3Array()  # update 63: where each spectator stands (crowd_fx reactions)
 var crowd_mat: ShaderMaterial            # the spectators' shared material (its burst uniform)
 var _spots := PackedVector3Array()  # where props stand, so spectators keep clear of them
@@ -278,7 +281,9 @@ func build(t, q: int = 2, at_time := "") -> void:
 		_buildings()
 		_trees_and_lamps()
 		_landmarks()
-		if not track.gravel:
+		if track.gravel:
+			stage_spots = StageDressing.dress(self).spots
+		else:
 			Sponsors.place(self)
 		crowd_count = Crowd.populate(self)
 	_flush_multimeshes()
@@ -321,7 +326,7 @@ func _materials() -> void:
 	mats.wall = _shader_mat(Shaders.WALL, {"band1": theme.band1, "band2": theme.band2, "night": nf})
 	mats.tecpro = _shader_mat(Shaders.WALL, {"tecpro": 1.0, "night": nf})
 	mats.fence = _shader_mat(Shaders.FENCE)
-	mats.ground = _shader_mat(Shaders.GROUND, {"col_a": theme.ground_a, "col_b": theme.ground_b, "urban": theme.urban})
+	mats.ground = _shader_mat(Shaders.GROUND, {"col_a": theme.ground_a, "col_b": theme.ground_b, "urban": theme.urban, "wild": 1.0 if track.gravel else 0.0})
 	mats.building = _shader_mat(Shaders.BUILDING, {"night": 1.0 if night else (0.35 if dusk else 0.0), "neon": theme.neon,
 		"sky_a": theme.sky_hor, "sky_b": theme.sky_top})
 	mats.roof = _shader_mat(Shaders.ROOF, {"col": theme.get("roof_col", Color(0.5, 0.3, 0.2))})
@@ -1648,7 +1653,7 @@ func _trees_and_lamps() -> void:
 			var pos: Vector3 = track.pts[i] + rdir * off
 			if not _clear(pos, -2.0) or is_water(pos) or not _behind_fence(pos, reach):
 				continue
-			pos.y = track.pts[i].y + 0.1
+			pos.y = ground_h(pos) if track.gravel else track.pts[i].y + 0.1
 			place(tname, pos, face, tsc)
 	# street lamps on both sides
 	if theme.lamp:
@@ -1711,7 +1716,7 @@ func _trees_and_lamps() -> void:
 			var bname: String = ["Bush_1", "Bush_2", "Flowers", "Plant_3"][rng.randi() % 4]
 			var breach := _prop_radius(bname, 1.6, true)
 			var pos: Vector3 = track.pts[i] + rdir * (wall + maxf(2.2, breach + 0.5))
-			pos.y = track.pts[i].y + 0.12
+			pos.y = ground_h(pos) if track.gravel else track.pts[i].y + 0.12
 			if _in_tunnel(i) or not _behind_fence(pos, breach) or not _strip_clear(pos, i):
 				continue
 			place(bname, pos, rdir, 1.6, false)
@@ -2006,7 +2011,8 @@ func _route_mark(m: Dictionary) -> void:
 			var a: int = int(m.s0_i)
 			var cnt: int = track.idx(int(m.s1_i) - a)
 			var names := ["PineTree_1", "PineTree_2", "PineTree_3"]
-			for k in 620:
+			# (Dec 13 rework: stage_dressing.gd now grows the forest; these few are the big hero pines)
+			for k in 160:
 				var i: int = track.idx(a + rng.randi() % maxi(cnt, 1))
 				var side := 1.0 if rng.randf() < 0.5 else -1.0
 				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]

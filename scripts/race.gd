@@ -29,7 +29,7 @@ const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
 const TT_GOLD := 1.035
-const RALLY_BASE := 1.045
+const RALLY_BASE := 1.135   # Dec 13 rework: looser, bumpier gravel (was 1.045)
 const RALLY_BRONZE := 1.15
 const RALLY_SILVER := 1.085
 const RALLY_GOLD := 1.035
@@ -70,6 +70,11 @@ var skids
 var _audio_t := 0.0
 var _wrong_t := 0.0
 var _stuck_t := 0.0
+var _flip_t := 0.0     # player on its roof or side, for the auto reset
+var _off_t := 0.0      # player far off a stage's road
+var _good_idx := -1    # last sample the player drove cleanly through, where a reset puts it
+var _reset_cool := 0.0
+var _reset_req := false
 var paused_ui: Control
 var _settings_seen := false   # the pause menu's settings were opened; apply them on resume
 var results_ui: Control
@@ -94,6 +99,8 @@ var _wlog: FileAccess
 var _wlog_on := OS.get_environment("APEX_WLOG") != ""
 var _ui_test_on := OS.get_environment("APEX_UI_TEST") != ""
 var _hitlog := OS.get_environment("APEX_HITLOG") != ""
+var _flip_at := float(OS.get_environment("APEX_FLIPT").get_slice(",", 0)) if OS.get_environment("APEX_FLIPT") != "" else -1.0
+var _flip_log := 0.0
 var _street_lights: Array = []
 var _street_t := 0.0
 var _ui_step := 0
@@ -1010,6 +1017,8 @@ var _hiccup := float(OS.get_environment("APEX_HICCUP")) if OS.get_environment("A
 func _physics_process(delta: float) -> void:
 	if phase == "loading":
 		return
+	if _flip_at >= 0.0 and phase == "racing":
+		_flip_test()
 	if _burn > 0.0 and phase == "racing":
 		# test hook (APEX_BURN=ms): stand in for a slower phone processor, per physics step
 		var t_end := Time.get_ticks_usec() + int(_burn * 1000.0)
@@ -1674,32 +1683,119 @@ func _positions() -> void:
 			hud.show_message("Wrong way", "", 1.6, UI.BAD)
 	else:
 		_wrong_t = maxf(0.0, _wrong_t)
-	if player.speed_abs < 1.0 or player.global_transform.basis.y.y < 0.4:
-		_stuck_t += get_physics_process_delta_time()
+	# stuck or on its roof: the timer runs down rather than snapping back to zero, so a car
+	# rocking on its roof or rolling down a bank still earns the reset button (Jesse, Dec 13:
+	# flipped on the rally stage and the reset didn't work)
+	var dt := get_physics_process_delta_time()
+	var up: float = player.global_transform.basis.y.y
+	if player.speed_abs < 1.0 or up < 0.4:
+		_stuck_t += dt
 	else:
-		_stuck_t = 0.0
+		_stuck_t = maxf(0.0, _stuck_t - dt * 2.0)
+	_reset_cool = maxf(0.0, _reset_cool - dt)
+	# remember the last spot the car was driving cleanly, upright and on the road
+	var lat: float = track.lateral(player.global_position, ps.idx)
+	if up > 0.92 and player.speed_abs > 3.0 and absf(lat) < float(track.half[ps.idx]) - 0.5 and _safe_spot(ps.idx):
+		_good_idx = ps.idx
+	# on its roof or side for a few seconds: put it back on the road without a tap
+	if phase == "racing" and not player_finished:
+		_flip_t = _flip_t + dt if up < 0.25 else 0.0
+		# a long way off the road on a stage, where the hillside can trap it
+		_off_t = _off_t + dt if (rally_mode and absf(lat) > float(track.half[ps.idx]) + 14.0 and player.speed_abs < 4.0) else 0.0
+		if _reset_req or _flip_t > 3.0 or _off_t > 4.0:
+			_do_reset()
+	_reset_req = false
+
+
+## Test hook (APEX_FLIPT=<race time>[,tap|auto]): rolls the player onto its roof at that time and
+## logs the recovery. "tap" holds the gas with one finger and taps reset with a second, as on a
+## phone; "auto" leaves it to the auto reset. Quits 9 s after the flip.
+func _flip_test() -> void:
+	var parts := OS.get_environment("APEX_FLIPT").split(",")
+	var t0 := float(parts[0])
+	var how := parts[1] if parts.size() > 1 else "tap"
+	if race_time >= t0 and _flip_log == 0.0:
+		ais.erase(player)
+		autopilot = false
+		var xf: Transform3D = player.global_transform
+		xf.basis = xf.basis.rotated(xf.basis.z.normalized(), PI)
+		xf.origin += Vector3.UP * 1.5
+		player.global_transform = xf
+		_flip_log = race_time
+		if how == "tap":
+			var g := InputEventScreenTouch.new()
+			g.index = 0
+			g.pressed = true
+			g.position = get_viewport().get_final_transform() * hud.pads["gas"].get_global_rect().get_center()
+			Input.parse_input_event(g)
+	elif _flip_log > 0.0:
+		var since := race_time - _flip_log
+		if fmod(since, 0.5) < get_physics_process_delta_time():
+			print("FLIP t %.1f up %.2f v %.1f stuck %.2f flip %.2f can %s idx %d good %d" % [since, player.global_transform.basis.y.y, player.speed_abs, _stuck_t, _flip_t, can_reset(), state[player].idx, _good_idx])
+		if how == "tap" and absf(since - 2.5) < get_physics_process_delta_time() * 0.5:
+			var r := InputEventScreenTouch.new()
+			r.index = 1
+			r.pressed = true
+			r.position = get_viewport().get_final_transform() * hud.reset_b.get_global_rect().get_center()
+			print("FLIP tap reset, visible %s" % hud.reset_b.is_visible_in_tree())
+			Input.parse_input_event(r)
+		if since > 9.0:
+			get_tree().quit()
+
+
+## A spot fit to put the car back down: not on a jump's run-up or landing.
+func _safe_spot(i: int) -> bool:
+	for j in track.jumps:
+		var a: int = int(j[0])
+		if absi(track.idx(i - a + track.n / 2) - track.n / 2) < int(ceil(45.0 / track.step)):
+			return false
+	return true
 
 
 func can_reset() -> bool:
+	if phase != "racing" or player_finished or _reset_cool > 0.0:
+		return false
 	if stunt:
-		return phase == "racing"   # always there in Stunt Park: back to the last flag on the climb
-	return phase == "racing" and _stuck_t > 1.5
+		return true   # always there in Stunt Park: back to the last flag on the climb
+	# on a stage the button stays up: off the road there is no barrier to stop a car getting stuck
+	return _stuck_t > 1.0 or rally_mode != null
 
 
+## Asked for from the reset button or the pad: done on the next physics step, since a pose set
+## from input handling, between steps, didn't stick on a car lying on its roof.
 func _reset_player() -> void:
-	if phase != "racing":
+	_reset_req = true
+
+
+func _do_reset() -> void:
+	_reset_req = false
+	if phase != "racing" or _reset_cool > 0.0:
 		return
 	if stunt:
 		player.reset_to(stunt.reset_pose(player))
 		_stuck_t = 0.0
+		_flip_t = 0.0
+		_reset_cool = 1.2
 		if skill:
 			skill.lose()
 		return
-	var i: int = track.idx(state[player].idx - 3)
-	player.reset_to(track.pose(i, track.line[i]))
+	var i: int = _good_idx
+	var cur: int = state[player].idx
+	# never further back than ~120 m, nor ahead of where the car is
+	var back: int = track.idx(cur - i)
+	if i < 0 or back > int(120.0 / track.step) or back < 0:
+		i = track.idx(cur - 3)
+		for k in 40:
+			if _safe_spot(i):
+				break
+			i = track.idx(i - 1)
+	player.reset_to(track.pose(i, clampf(track.line[i], -track.half[i] + 1.5, track.half[i] - 1.5), 0.6))
 	if skill:
 		skill.lose()
 	_stuck_t = 0.0
+	_flip_t = 0.0
+	_off_t = 0.0
+	_reset_cool = 1.2
 	if drift_mode:
 		drift_mode.lose("Reset")
 

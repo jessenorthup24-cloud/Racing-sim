@@ -369,7 +369,7 @@ func update(dt: float, cars: Array, race_on: bool) -> void:
 	# never ask for more angle than the front tyres can use at this speed
 	var spd := maxf(absf(v), 4.0)
 	var a_lat: float = car.spec.tire_mu * Perf.ARCADE_GRIP * G * (1.0 + 0.5 * AIR * car.spec.cl_a * spd * spd / (car.mass * G))
-	var peak: float = deg_to_rad(9.0 if not car.spec.race else 6.5) * car.slip_scale   # smaller in the rain (build 82)
+	var peak: float = deg_to_rad(9.0 if not car.spec.race else 6.5) * car.slip_scale * lerpf(1.0, car.GRAVEL_PEAK, car.on_gravel)   # smaller in the rain (build 82), wider on gravel
 	var lim := clampf(atan(wb * a_lat / (spd * spd)) + peak * AI_PEAK, deg_to_rad(2.5), lock)
 	# asking for more lock than the tyres have: the car is running wide, so lift and scrub speed
 	if absf(delta) > lim and v > 8.0:

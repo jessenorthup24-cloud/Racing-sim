@@ -246,7 +246,10 @@ func _build_top() -> void:
 	bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bar.alignment = BoxContainer.ALIGNMENT_END
 	root.add_child(bar)
-	reset_b = _icon_button("reset", func(): reset_pressed.emit())
+	reset_b = _icon_button("reset", func(): pass)
+	# heard as a touch in _input like the look-behind button: a GUI button only hears the first
+	# finger, so with a thumb still on the gas a tap on reset never arrived (Jesse, Dec 13)
+	reset_b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(reset_b)
 	pit_b = Button.new()
 	pit_b.text = "Pit"
@@ -946,7 +949,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
 			var p := _pad_at(event.position)
-			if mirror_b and mirror_b.is_visible_in_tree() and mirror_b.get_global_rect().grow(10).has_point(event.position):
+			if reset_b and reset_b.is_visible_in_tree() and reset_b.get_global_rect().grow(10).has_point(event.position):
+				touches[event.index] = "reset"
+				reset_pressed.emit()
+			elif mirror_b and mirror_b.is_visible_in_tree() and mirror_b.get_global_rect().grow(10).has_point(event.position):
 				touches[event.index] = "back"
 				look_back.emit(true)
 			elif p == "wheel":
@@ -982,7 +988,7 @@ func _input(event: InputEvent) -> void:
 		elif touches.has(event.index):
 			var p := _pad_at(event.position)
 			# allow sliding between the steer buttons and between the pedals
-			if p != "" and p != touches[event.index] and p in ["left", "right", "gas", "brake"] and touches[event.index] != "back":
+			if p != "" and p != touches[event.index] and p in ["left", "right", "gas", "brake"] and not touches[event.index] in ["back", "reset"]:
 				touches[event.index] = p
 				_refresh_pads()
 

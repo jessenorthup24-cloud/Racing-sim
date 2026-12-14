@@ -46,7 +46,7 @@ var _grid := {}
 
 
 ## How much of its tarmac grip a tyre has on the gravel (car.gd uses the same figure).
-const GRAVEL_GRIP := 0.74
+const GRAVEL_GRIP := 0.66
 
 
 static func load_track(track_id: String):

@@ -191,13 +191,23 @@ ROUTES = {
         ],                                                                                       # Flying finish: straight to 4400
         finish=4400.0,
         cps=[2160.0, 3420.0],
-        elev=[(-300, 12), (0, 12), (400, 14), (900, 17), (1250, 20), (1550, 17), (1750, 14), (2050, 27), (2120, 27),
-              (2330, 13), (2440, 13), (2600, 14), (2950, 16), (3200, 19), (3600, 21), (4000, 18), (4400, 22), (4700, 22)],
+        # (rework, Dec 13: Jesse found it flat) a real hill road: up a wooded hillside from the valley,
+        # along a ridge, down the switchbacks into the creek gorge, and out up the far side
+        elev=[(-300, 26), (0, 27), (150, 28), (400, 36), (700, 47), (955, 56), (1100, 61), (1350, 68), (1550, 64),
+              (1700, 70), (1770, 72), (1900, 62), (2050, 47), (2160, 35), (2260, 21), (2320, 11), (2330, 10), (2440, 10),
+              (2480, 11), (2600, 17), (2800, 28), (2950, 35), (3060, 39), (3200, 45), (3400, 49), (3600, 51), (3800, 47),
+              (4000, 41), (4200, 36), (4400, 33), (4700, 32)],
+        # the hillside across the road (metres from the start, rise per metre to the right of travel, fall
+        # per metre both ways from a ridge): a positive slope climbs away on the right and drops on the left
+        side=[(-300, 0.0, -0.12), (200, 0.0, -0.1), (330, 0.42, 0.0), (1000, 0.42, 0.0), (1120, 0.0, 0.2), (1700, 0.0, 0.2),
+              (1790, 0.0, 0.0), (2200, 0.0, -0.1), (2300, 0.0, -0.35), (2470, 0.0, -0.35), (2560, -0.38, 0.0),
+              (3150, -0.38, 0.0), (3260, 0.0, 0.1), (3780, 0.0, 0.1), (3880, 0.3, 0.0), (4700, 0.3, 0.0)],
+        terrain=dict(seed=7, hills=46.0, rim=40.0, creek=(2385, -2.4)),
         # (metres from the start line, height, run-up, drop): a kicker on the smoothed road, the drop
         # shorter than the run-up so the car leaves the ground at speed
         jumps=[(955, 1.5, 28, 15), (1350, 1.0, 30, 26), (1635, 1.7, 30, 15), (3060, 2.3, 34, 17), (3950, 0.9, 30, 24)],
-        deck=[(2330, 2440, 6.0)],
-        water=[(2335, 2435, 0)],
+        deck=[(2330, 2440, -2.0)],
+        water=[],
         tunnels=[],
         marks=[dict(type='pines', s0=-250, s1=4650), dict(type='bridge', s0=2330, s1=2440), dict(type='lodge', s=4530, side=1)],
     ),
@@ -251,6 +261,88 @@ def mirror_segs(segs):
     return out
 
 
+def waves(Q, seed, wavelength, count=24):
+    """Smooth rolling noise in world space, about -1..1: a sum of plane waves in random directions."""
+    rng = np.random.default_rng(seed)
+    out = np.zeros(len(Q))
+    for _ in range(count):
+        a = rng.uniform(0, 2 * math.pi)
+        k = 2 * math.pi / (wavelength * rng.uniform(0.7, 1.4))
+        out += np.sin((Q[:, 0] * math.cos(a) + Q[:, 1] * math.sin(a)) * k + rng.uniform(0, 2 * math.pi))
+    return out / math.sqrt(count / 2)
+
+
+def terrain_ground(Q, P2, Yg, half, sr, tang, side, TR, dist_g, nidx):
+    """Hill country round a stage (rework, Dec 13): the road is cut into the hillside, the ground
+    climbs away on one side and drops on the other (or falls both ways off a ridge, or rises both
+    ways in a gorge), rolling hills further out rising to a rim, a creek in the gorge under the
+    bridge, and a flat shoulder and banks either side of the road, so it always sits clear."""
+    seed = TR.get('seed', 1)
+    gt = cKDTree(P2[:, [0, 2]])
+    # where each point sits against its nearest road sample: how far along, and how far to the right
+    rgt = np.stack([tang[nidx, 1], -tang[nidx, 0]], 1)                  # right of travel, (east, north)
+    rel = np.stack([Q[:, 0] - P2[nidx, 0], -(Q[:, 1] - P2[nidx, 2])], 1)
+    lat = (rel * rgt).sum(1)
+    sk = np.array([a for a, b, c in side], float)
+    sl = np.interp(sr[nidx], sk, [b for a, b, c in side])
+    cr = np.interp(sr[nidx], sk, [c for a, b, c in side])
+    # the road's own height near the point: a soft average over the road close by, so the slope
+    # between two switchbacks is one hillside and not a step
+    dk, ik = gt.query(Q, k=48, distance_upper_bound=320.0)
+    ok = np.isfinite(dk)
+    ik = np.where(ok, ik, 0)
+    wgt = np.where(ok, 1.0 / (dk + 6.0) ** 3, 0.0)
+    near_y = (wgt * Yg[ik]).sum(1) / np.maximum(wgt.sum(1), 1e-12)
+    wide = np.where(ok, 1.0 / (dk + 60.0) ** 2, 0.0)
+    region = (wide * Yg[ik]).sum(1) / np.maximum(wide.sum(1), 1e-12)
+    region = np.where(ok.any(1), region, Yg[nidx])
+    lc = 150.0 * np.tanh(lat / 150.0)
+    d = dist_g
+    # the hillside across the road counts near it only, fading out before two stretches of road
+    # far apart can disagree about which way it faces
+    near = near_y + (sl * lc - cr * np.abs(lc)) * np.exp(-(d / 110.0) ** 2)
+    hills = TR.get('hills', 40.0) * (0.6 * waves(Q, seed, 620, 40) + 0.3 * waves(Q, seed + 1, 230, 40) + 0.12 * waves(Q, seed + 2, 90, 40))
+    far = region + hills * np.clip((d - 40) / 380, 0, 1) ** 1.2
+    far += TR.get('rim', 30.0) * np.clip((d - 260) / 300, 0, 1) ** 1.5
+    wn = np.exp(-(d / 130.0) ** 2)
+    T = near * wn + far * (1 - wn)
+    T = np.maximum(T, -0.3)                      # no lakes but the creek
+    GH, GW = TR['shape']
+    T = gaussian_filter(T.reshape(GH, GW), 2.5).ravel()
+    # lumps and hollows on the forest floor
+    T += 1.4 * waves(Q, seed + 3, 34, 48) * np.clip((d - 14) / 30, 0, 1)
+    T = np.maximum(T, -0.3)
+    # the creek gorge: a winding stream through the bridge, the ground falling to it on both banks
+    cs, cy = TR.get('creek', (None, 0))
+    wat = np.zeros(len(Q), bool)
+    if cs is not None:
+        j = int(np.argmin(np.abs(sr - cs)))
+        f = np.array([tang[j, 0], tang[j, 1]])
+        n = np.array([f[1], -f[0]])
+        t = np.linspace(-900, 900, 1200)
+        cx = P2[j, 0] + n[0] * t + f[0] * 22 * np.sin(t / 95.0) * np.clip(np.abs(t) / 40, 0, 1)
+        cz = -P2[j, 2] + n[1] * t + f[1] * 22 * np.sin(t / 95.0) * np.clip(np.abs(t) / 40, 0, 1)
+        ct = cKDTree(np.stack([cx, -cz], 1))
+        dc, _ = ct.query(Q)
+        bank = cy + 0.4 + np.maximum(0.0, dc - 7.0) * 0.55
+        T = np.minimum(T, bank)
+        wat = dc < 6.5
+    # the road corridor: a flat shoulder to the banks, then a cutting up into the hill or an
+    # embankment down off it, never steeper than the road allows
+    K = min(160, len(P2))
+    dk, ik = gt.query(Q, k=K, distance_upper_bound=200.0)
+    ok = np.isfinite(dk)
+    ik = np.where(ok, ik, 0)
+    flat = half[ik] + 9.5
+    over = np.maximum(0.0, dk - flat)
+    upper = np.where(ok, Yg[ik] - 0.35 + over * 0.95, np.inf).min(1)
+    lower = np.where(ok, Yg[ik] - 0.35 - over * 0.8, -np.inf).max(1)
+    H = np.minimum(upper, np.maximum(lower, T))
+    if cs is not None:
+        H = np.where(wat & (H < cy + 1.5), np.minimum(H, cy), H)
+    return H
+
+
 def build(rid, R, reverse=False):
     segs = R['segs']
     total = sum(sg[1] if sg[0] == 'S' else sg[1] * math.radians(sg[2]) for sg in segs)
@@ -259,6 +351,7 @@ def build(rid, R, reverse=False):
     elev = R['elev']
     water = R['water']
     tunnels = R['tunnels']
+    side = list(R.get('side', []))     # cross slope of the hillside (terrain routes)
     deck = list(R.get('deck', []))     # (from, to, ground height): a raised road, the ground stays low under it
     bed = list(R.get('bed', []))       # (from, to, ground height): ground set to this over a sunken road (a tunnel under the bay)
     cps = list(R['cps'])
@@ -272,6 +365,7 @@ def build(rid, R, reverse=False):
         water = [(rs(b), rs(a), -side) for a, b, side in water]
         tunnels = [(rs(b), rs(a)) for a, b in tunnels]
         deck = [(rs(b), rs(a), g) for a, b, g in deck]
+        side = [(rs(s_), -sl, cr) for s_, sl, cr in reversed(side)]
         bed = [(rs(b), rs(a), g) for a, b, g in bed]
         cps = sorted(rs(c) for c in cps)
         # driven the other way a kicker's run-up and drop swap, so it still throws the car up
@@ -387,7 +481,7 @@ def build(rid, R, reverse=False):
     rmin = 1 / max(np.abs(curv[live]).max(), 1e-6)
     # ground: from built road only
     RES = 8.0
-    M = 340.0
+    M = 560.0 if R.get('terrain') else 340.0
     P2 = pts[L]
     gx0, gz0 = P2[:, 0].min() - M, P2[:, 2].min() - M
     GW = int((P2[:, 0].max() + M - gx0) / RES) + 1
@@ -426,6 +520,12 @@ def build(rid, R, reverse=False):
         wat = gaussian_filter(wat.reshape(GH, GW).astype(float), 4.0).ravel() > 0.5
     depth = np.clip((dist_g - 26) / 18, 0, 1) * 4.2
     Hg = np.where(wat, np.minimum(Hg, -depth), Hg)
+    if R.get('terrain'):
+        TR = dict(R['terrain'])
+        TR['shape'] = (GH, GW)
+        if reverse:
+            TR['creek'] = (finish - TR['creek'][0], TR['creek'][1])
+        Hg = terrain_ground(Q, P2, Yg, half[L], sr[L], tang[L], side, TR, dist_g, nidx)
     ground = dict(x0=round(float(gx0), 2), z0=round(float(gz0), 2), res=RES, w=GW, h=GH, data=[round(float(v), 2) for v in Hg])
     p2p = dict(pre=pre, end=end_i, finish=s2i(finish), cps=[s2i(c) for c in cps], route=round(finish, 1))
     for mk in marks:
@@ -437,7 +537,7 @@ def build(rid, R, reverse=False):
                 length=round(N * STEP, 1), count=N,
                 pts=[round(float(v), 2) for v in pts.flatten()], half=[round(float(v), 2) for v in half],
                 line=[round(float(v), 2) for v in off], curv=[round(float(v), 5) for v in curv],
-                curbs=curbs, tunnels=tun, water=('sea' if water else None), ground=ground, reverse=reverse,
+                curbs=curbs, tunnels=tun, water=('sea' if water or R.get('terrain', {}).get('creek') else None), ground=ground, reverse=reverse,
                 bounds=[float(P2[:, 0].min()), float(P2[:, 2].min()), float(P2[:, 0].max()), float(P2[:, 2].max())],
                 p2p=p2p, marks=marks)
     if R.get('surface'):

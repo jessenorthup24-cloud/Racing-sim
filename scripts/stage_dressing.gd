@@ -1,0 +1,543 @@
+extends RefCounted
+## Dressing for a gravel rally stage (rework, Dec 13; Jesse: "it looks lackluster compared to the
+## others and the terrain is boring and flat"). The hill country itself comes from the track file;
+## this fills it the way a forest stage looks: pines thick on the hillsides with a few birches in the
+## hollows, rock where the road is cut into the hill, a timber fence where the ground drops away,
+## chevron boards on the hairpins, taped-off spectator points with tents at the jumps and hairpins,
+## and log piles at the sawmill.
+##
+## The forest is thousands of trees, so they are home-made low-poly pines (about 60 triangles up
+## close and a 6-triangle cone further off) drawn in batches of nearby trees, each batch dropping to
+## the cheap cone past a distance set by the graphics quality.
+
+const Toon = preload("res://scripts/toon.gd")
+
+const CELL := 160.0                     # metres of ground per batch of trees
+const NEAR_END := [110.0, 160.0, 210.0]  # full pines out to here (by quality), cones beyond
+const FAR_END := [800.0, 1050.0, 1300.0]   # the far cones, by quality
+const DENSITY := [0.55, 0.8, 1.0]        # share of the forest drawn, by quality
+
+static var _mats := {}
+
+
+static func dress(b) -> Dictionary:
+	var track = b.track
+	var q: int = clampi(b.quality, 0, 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(track.id).trim_suffix("_r") + "stage")
+	var mask := _road_mask(b)
+	var spots := _spectator_points(track)
+	_forest(b, rng, mask, q, spots)
+	_rocks(b, rng, mask)
+	_fences(b)
+	_chevrons(b)
+	_spectator_dressing(b, rng, spots)
+	_sawmill(b, rng)
+	return {"spots": spots}
+
+
+# ------------------------------------------------------------------ road distance
+## Rough distance to the nearest road (any stretch), on the ground grid, out to 60 m.
+static func _road_mask(b) -> Dictionary:
+	var g: Dictionary = b.track_json_ground()
+	var res: float = g.res
+	var w: int = g.w
+	var h: int = g.h
+	var d := PackedFloat32Array()
+	d.resize(w * h)
+	d.fill(1e9)
+	var track = b.track
+	var reach := 60.0
+	var rc := int(ceil(reach / res))
+	for i in track.n:
+		if not track.live(i):
+			continue
+		var p: Vector3 = track.pts[i]
+		var ci := int(round((p.x - g.x0) / res))
+		var cj := int(round((p.z - g.z0) / res))
+		for jj in range(cj - rc, cj + rc + 1):
+			if jj < 0 or jj >= h:
+				continue
+			for ii in range(ci - rc, ci + rc + 1):
+				if ii < 0 or ii >= w:
+					continue
+				var dx: float = g.x0 + ii * res - p.x
+				var dz: float = g.z0 + jj * res - p.z
+				var dd: float = sqrt(dx * dx + dz * dz) - float(track.half[i])
+				var k := jj * w + ii
+				if dd < d[k]:
+					d[k] = dd
+	return {"d": d, "g": g}
+
+
+## Distance from p to the edge of the nearest road (rough, a few metres either way; 1e9 = far).
+static func _road_dist(mask: Dictionary, p: Vector3) -> float:
+	var g: Dictionary = mask.g
+	var ii := int(round((p.x - g.x0) / g.res))
+	var jj := int(round((p.z - g.z0) / g.res))
+	if ii < 0 or jj < 0 or ii >= g.w or jj >= g.h:
+		return 1e9
+	return mask.d[jj * g.w + ii]
+
+
+# ------------------------------------------------------------------ meshes
+static func _mat(key: String) -> StandardMaterial3D:
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = 1.0
+	Toon.std(m, false)
+	_mats[key] = m
+	return m
+
+
+static func _cone(st: SurfaceTool, base: Vector3, r: float, hgt: float, sides: int, col: Color, col_top: Color, cap: bool) -> void:
+	var tip := base + Vector3(0, hgt, 0)
+	for k in sides:
+		var a0 := TAU * k / sides
+		var a1 := TAU * (k + 1) / sides
+		var p0 := base + Vector3(cos(a0) * r, 0, sin(a0) * r)
+		var p1 := base + Vector3(cos(a1) * r, 0, sin(a1) * r)
+		st.set_color(col)
+		st.add_vertex(p0)
+		st.set_color(col_top)
+		st.add_vertex(tip)
+		st.set_color(col)
+		st.add_vertex(p1)
+		if cap:
+			st.set_color(col.darkened(0.35))
+			st.add_vertex(p0)
+			st.add_vertex(p1)
+			st.add_vertex(base)
+
+
+static func _cyl(st: SurfaceTool, base: Vector3, r: float, hgt: float, sides: int, col: Color) -> void:
+	st.set_color(col)
+	for k in sides:
+		var a0 := TAU * k / sides
+		var a1 := TAU * (k + 1) / sides
+		var p0 := base + Vector3(cos(a0) * r, 0, sin(a0) * r)
+		var p1 := base + Vector3(cos(a1) * r, 0, sin(a1) * r)
+		var u := Vector3(0, hgt, 0)
+		st.add_vertex(p0)
+		st.add_vertex(p1 + u)
+		st.add_vertex(p1)
+		st.add_vertex(p0)
+		st.add_vertex(p0 + u)
+		st.add_vertex(p1 + u)
+
+
+static func _finish(st: SurfaceTool) -> ArrayMesh:
+	st.generate_normals()
+	return st.commit()
+
+
+static var _meshes := {}
+static func mesh(kind: String) -> ArrayMesh:
+	if _meshes.has(kind):
+		return _meshes[kind]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var bark := Color(0.32, 0.22, 0.15)
+	var g0 := Color(0.13, 0.25, 0.12)
+	var g1 := Color(0.2, 0.36, 0.17)
+	match kind:
+		"pine":
+			# three tiers of branches on a short trunk, about 10 m tall at scale 1
+			_cyl(st, Vector3(0, -0.4, 0), 0.26, 2.6, 5, bark)
+			_cone(st, Vector3(0, 1.5, 0), 2.5, 3.9, 8, g0, g1, true)
+			_cone(st, Vector3(0, 4.0, 0), 1.95, 3.4, 8, g0.lerp(g1, 0.3), g1, true)
+			_cone(st, Vector3(0, 6.3, 0), 1.3, 3.6, 7, g0.lerp(g1, 0.5), g1.lightened(0.1), false)
+		"pine_far":
+			_cone(st, Vector3(0, 1.0, 0), 2.3, 8.9, 6, g0, g1, false)
+		"birch":
+			_cyl(st, Vector3(0, -0.4, 0), 0.17, 7.0, 6, Color(0.88, 0.86, 0.8))
+			var y0 := Color(0.42, 0.55, 0.2)
+			var y1 := Color(0.58, 0.66, 0.26)
+			_cone(st, Vector3(0, 3.2, 0), 1.9, 2.2, 7, y0, y1, true)
+			_cone(st, Vector3(0, 3.2, 0), 1.9, -0.9, 7, y0, y0.darkened(0.2), false)
+			_cone(st, Vector3(0, 5.0, 0), 1.6, 2.8, 7, y0.lerp(y1, 0.4), y1, true)
+		"birch_far":
+			_cyl(st, Vector3(0, -0.4, 0), 0.2, 4.0, 3, Color(0.85, 0.84, 0.78))
+			_cone(st, Vector3(0, 3.0, 0), 1.8, 4.6, 5, Color(0.42, 0.55, 0.2), Color(0.58, 0.66, 0.26), true)
+		"snag":
+			# a dead, bare pine standing among the live ones
+			_cyl(st, Vector3(0, -0.4, 0), 0.22, 9.0, 5, Color(0.42, 0.38, 0.34))
+			_cone(st, Vector3(0, 8.4, 0), 0.22, 1.4, 5, Color(0.42, 0.38, 0.34), Color(0.5, 0.46, 0.4), false)
+		"log":
+			_cyl(st, Vector3(0, 0, 0), 0.3, 1.0, 7, Color(0.5, 0.36, 0.22))
+	var m := _finish(st)
+	m.surface_set_material(0, _mat("veg"))
+	_meshes[kind] = m
+	return m
+
+
+# ------------------------------------------------------------------ batches
+## Trees in batches of nearby ones, each batch with its own centre so the view distance is
+## measured from the trees and not from the world's middle. Up close a batch is 160 m of
+## ground per kind of tree; the far cones of every kind share one batch per 480 m, so the whole
+## forest out to the far hills costs a few dozen draws.
+static func _batch(groups: Dictionary, key: String, xf: Transform3D, col: Color, cell := CELL) -> void:
+	var c := Vector2i(floori(xf.origin.x / cell), floori(xf.origin.z / cell))
+	var k := "%s|%d|%d" % [key, c.x, c.y]
+	if not groups.has(k):
+		groups[k] = {"kind": key, "xf": [], "col": []}
+	groups[k].xf.append(xf)
+	groups[k].col.append(col)
+
+
+static func _flush(b, groups: Dictionary, q: int) -> void:
+	var near_end: float = NEAR_END[q]
+	for k in groups:
+		var g: Dictionary = groups[k]
+		var centre := Vector3()
+		for x in g.xf:
+			centre += (x as Transform3D).origin
+		centre /= g.xf.size()
+		var kind: String = g.kind
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = mesh(kind)
+		mm.instance_count = g.xf.size()
+		for i in g.xf.size():
+			mm.set_instance_transform(i, (g.xf[i] as Transform3D).translated(-centre))
+			mm.set_instance_color(i, g.col[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.position = centre
+		mmi.name = "Forest_%s" % kind
+		mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		match kind:
+			"pine", "birch", "snag":
+				mmi.visibility_range_end = near_end
+				if q >= 2 and kind != "snag":
+					mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			"pine_far":
+				# the cones take over just inside where the full trees stop (they overlap a little)
+				mmi.visibility_range_begin = near_end - 30.0
+				mmi.visibility_range_end = FAR_END[q]
+			_:
+				mmi.visibility_range_end = 400.0
+		b.add_child(mmi)
+
+
+# ------------------------------------------------------------------ the forest
+static func _forest(b, rng: RandomNumberGenerator, mask: Dictionary, q: int, spots: Array) -> void:
+	var g: Dictionary = mask.g
+	var res: float = g.res
+	var w: int = g.w
+	var h: int = g.h
+	var data: Array = g.data
+	var groups := {}
+	var dens: float = DENSITY[q]
+	var made := 0
+	for j in range(1, h - 1):
+		for i in range(1, w - 1):
+			var y: float = data[j * w + i]
+			if y < -0.8:
+				continue
+			var rd: float = mask.d[j * w + i]
+			var x: float = g.x0 + i * res
+			var z: float = g.z0 + j * res
+			# clearings and thick stands: a slow patchwork over the hills
+			var patch := 0.5 + 0.35 * sin(x * 0.011 + sin(z * 0.007) * 2.0) * sin(z * 0.013 - x * 0.004) + 0.25 * sin(x * 0.031 + z * 0.027)
+			var slope := absf(data[j * w + i + 1] - data[j * w + i - 1]) + absf(data[(j + 1) * w + i] - data[(j - 1) * w + i])
+			slope /= 2.0 * res
+			# thick along the road (the stage runs through the trees), on the hills a patchwork
+			var want := 0.0
+			if rd < 7.0:
+				continue
+			elif rd < 70.0:
+				want = 1.5 * clampf((rd - 7.0) / 6.0, 0.0, 1.0)
+			else:
+				want = 1.2 * clampf(patch, 0.12, 1.0)
+			want *= clampf(1.25 - slope * 0.6, 0.2, 1.0) * dens
+			var cnt := int(want) + (1 if rng.randf() < want - int(want) else 0)
+			for c in cnt:
+				var p := Vector3(x + rng.randf_range(-res * 0.5, res * 0.5), 0, z + rng.randf_range(-res * 0.5, res * 0.5))
+				if _road_dist(mask, p) < 7.5:
+					continue
+				var near_spot := false
+				for s in spots:
+					if (s.pos as Vector3).distance_to(p) < s.r + 6.0:
+						near_spot = true
+						break
+				if near_spot:
+					continue
+				p.y = b.ground_h(p)
+				if p.y < -0.8:
+					continue
+				var low := clampf((30.0 - p.y) / 30.0, 0.0, 1.0)   # birches in the low, damp ground
+				var kind := "pine"
+				var roll := rng.randf()
+				if roll < 0.08 + 0.22 * low:
+					kind = "birch"
+				elif roll < 0.1 + 0.22 * low:
+					kind = "snag"
+				var sc := rng.randf_range(0.85, 1.75)
+				if kind == "birch":
+					sc = rng.randf_range(0.9, 1.4)
+				var yaw := rng.randf() * TAU
+				var lean := Basis(Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized(), rng.randf_range(0.0, 0.05))
+				var xf := Transform3D(lean * Basis(Vector3.UP, yaw).scaled(Vector3(sc * rng.randf_range(0.9, 1.1), sc, sc * rng.randf_range(0.9, 1.1))), p)
+				var tint := Color(1, 1, 1).lerp(Color(0.82, 0.95, 0.9), rng.randf()) * rng.randf_range(0.82, 1.12)
+				tint.a = 1.0
+				_batch(groups, kind, xf, tint)
+				if kind != "snag":
+					var ft := tint * (Color(1.5, 1.35, 0.85) if kind == "birch" else Color(1, 1, 1))
+					ft.a = 1.0
+					_batch(groups, "pine_far", xf, ft, CELL * 3.0)
+				made += 1
+	_flush(b, groups, q)
+	b.forest_count = made
+
+
+# ------------------------------------------------------------------ rock, fences, boards
+## Rock showing where the road is cut into the hill, and boulders out on the slopes.
+static func _rocks(b, rng: RandomNumberGenerator, mask: Dictionary) -> void:
+	var track = b.track
+	var s: float = b._s0()
+	while s < b._s1():
+		var i: int = track.at_dist(s)
+		s += rng.randf_range(5.0, 11.0)
+		for side in [-1.0, 1.0]:
+			var r: Vector3 = track.right[i] * side
+			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+			var off: float = wall + rng.randf_range(4.5, 9.0)
+			var p: Vector3 = track.pts[i] + r * off
+			var gy: float = b.ground_h(p)
+			var rise: float = gy - track.pts[i].y
+			if rise < 1.6 or rng.randf() < 0.35 or _road_dist(mask, p) < 4.0:
+				continue
+			# a cutting: grey rock bedded into the bank, bigger the higher the cut
+			p.y = gy - rng.randf_range(0.6, 1.2)
+			b.place("Rock_%d" % rng.randi_range(1, 3), p, Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)), clampf(rise * 0.55, 1.6, 4.2) * rng.randf_range(0.8, 1.2), false)
+	# boulders and scrub scattered on the hillsides near the road
+	for k in 520:
+		var i: int = track.at_dist(rng.randf_range(b._s0(), b._s1()))
+		var side := 1.0 if rng.randf() < 0.5 else -1.0
+		var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+		var p: Vector3 = track.pts[i] + track.right[i] * side * (wall + rng.randf_range(6.0, 60.0))
+		if _road_dist(mask, p) < 6.0:
+			continue
+		p.y = b.ground_h(p)
+		if p.y < -0.8:
+			continue
+		if k % 3 == 0:
+			b.place("Rock_%d" % rng.randi_range(1, 3), p - Vector3(0, 0.4, 0), Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.2, 3.2), false)
+		else:
+			b.place(["Bush_1", "Bush_2", "Plant_1", "Grass"][k % 4], p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.2, 2.2), false)
+
+
+## A timber fence along the top of the bank wherever the ground falls away from the road.
+static func _fences(b) -> void:
+	var track = b.track
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.46, 0.34, 0.22)
+	wood.roughness = 1.0
+	Toon.std(wood, false)
+	var box: ArrayMesh = b.box_mesh()
+	for side in [-1.0, 1.0]:
+		var run := 0
+		var prev := Vector3.ZERO
+		var k: int = track.b0
+		while k < track.b1:
+			var i: int = track.idx(k)
+			k += 2
+			var r: Vector3 = track.right[i] * side
+			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+			var room: float = maxf(track.edge_cap(i, side) - wall, 0.6)
+			var face: float = minf(1.7, room * 0.7)
+			var hb: float = 1.05 * clampf(room / 2.4, 0.4, 1.0)
+			var top: Vector3 = track.pts[i] + r * (wall + face + 0.45) + Vector3(0, hb, 0)
+			var drop: float = track.pts[i].y - b.ground_h(track.pts[i] + r * (wall + 9.0))
+			if drop < 2.2 or not b._strip_clear(top, i):
+				run = 0
+				continue
+			var fb := Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i])
+			b._queue("fencepost", box, Transform3D(b._sb(fb, Vector3(0.14, 1.15, 0.14)), top + Vector3(0, 0.45, 0)), Color(), false, wood)
+			if run > 0:
+				var mid := (top + prev) * 0.5
+				var seg := top - prev
+				var len: float = seg.length()
+				if len < 6.0:
+					var z := seg.normalized()
+					var x := Vector3.UP.cross(z).normalized()
+					var yb := Basis(x, z.cross(x), z)
+					for hgt in [0.55, 0.95]:
+						b._queue("fencerail", box, Transform3D(b._sb(yb, Vector3(0.07, 0.12, len + 0.1)), mid + Vector3(0, hgt, 0)), Color(), false, wood)
+			prev = top
+			run += 1
+
+
+## Black and yellow chevron boards round the outside of the hairpins and the tightest bends.
+static func _chevrons(b) -> void:
+	var track = b.track
+	var mat: ShaderMaterial = b._shader_mat("""shader_type spatial;
+render_mode cull_disabled;
+void fragment(){
+	vec2 uv = UV;
+	float c = fract((uv.x * 3.0 + abs(uv.y - 0.5) * 2.2) );
+	float on = step(0.5, c);
+	float edge = step(0.06, uv.y) * step(uv.y, 0.94) * step(0.03, uv.x) * step(uv.x, 0.97);
+	ALBEDO = mix(vec3(0.05), mix(vec3(0.05), vec3(0.98, 0.78, 0.05), on), edge);
+	ROUGHNESS = 0.7;
+}""")
+	var post := StandardMaterial3D.new()
+	post.albedo_color = Color(0.3, 0.3, 0.3)
+	Toon.std(post, false)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	var box: ArrayMesh = b.box_mesh()
+	var i: int = track.b0
+	while i < track.b1:
+		var ii: int = track.idx(i)
+		var c: float = track.curv[ii]
+		if absf(c) < 1.0 / 32.0:
+			i += 1
+			continue
+		# the outside of the bend, a little past its middle, three boards facing the way in
+		var side := 1.0 if c > 0.0 else -1.0   # curv > 0 turns right: the outside is the left (-right)
+		side = -side
+		var j: int = i
+		while j < track.b1 and absf(track.curv[track.idx(j)]) >= 1.0 / 40.0:
+			j += 1
+		var mid: int = track.idx((i + j) / 2)
+		for n in [-2, 0, 2]:
+			var a: int = track.idx(mid + n * 3)
+			var r: Vector3 = track.right[a] * side
+			var wall: float = track.wall_r[a] if side > 0 else track.wall_l[a]
+			var p: Vector3 = track.pts[a] + r * (wall + 2.4)
+			if not b._strip_clear(p, a):
+				continue
+			p.y = maxf(b.ground_h(p), track.pts[a].y)
+			# facing back down the road toward the driver coming in
+			var face: Vector3 = -track.fwd[track.idx(mid - 18)]
+			var z := Vector3(face.x, 0, face.z).normalized()
+			var x := Vector3.UP.cross(z).normalized()
+			var flip := 1.0 if side * c < 0.0 else -1.0
+			b._queue("chevron", quad, Transform3D(Basis(x * 1.3 * flip, Vector3.UP * 0.9, z), p + Vector3(0, 1.4, 0)), Color(), false, mat)
+			b._queue("chevpost", box, Transform3D(b._sb(Basis(x, Vector3.UP, z), Vector3(0.08, 1.0, 0.08)), p + Vector3(0, 0.45, 0) - z * 0.05), Color(), false, post)
+		i = j + 20
+
+
+# ------------------------------------------------------------------ spectators
+## Where the crowds gather on a stage: at the jumps, the hairpins and the timing points, on the
+## higher side of the road where there is a view. Each is a centre, a radius and the side.
+static func _spectator_points(track) -> Array:
+	var out := []
+	var cand := []
+	for jmp in track.jumps:
+		cand.append(int(jmp[0]))
+	var i: int = track.b0
+	while i < track.b1:
+		var ii: int = track.idx(i)
+		if absf(track.curv[ii]) > 1.0 / 22.0:
+			var j: int = i
+			while j < track.b1 and absf(track.curv[track.idx(j)]) > 1.0 / 22.0:
+				j += 1
+			cand.append(track.idx((i + j) / 2))
+			i = j + 40
+		else:
+			i += 1
+	for cp in track.cps:
+		cand.append(int(cp))
+	for a in cand:
+		a = track.idx(a)
+		if not track.live(a):
+			continue
+		var p: Vector3 = track.pts[a]
+		var dup := false
+		for o in out:
+			if (o.pos as Vector3).distance_to(p) < 60.0:
+				dup = true
+		if dup:
+			continue
+		# the outside of a bend for a hairpin, otherwise the side the hill rises on
+		var c: float = track.curv[a]
+		var side := -1.0 if c > 0.0 else 1.0
+		out.append({"i": a, "pos": p, "r": 34.0, "side": side})
+	return out
+
+
+static func _spectator_dressing(b, rng: RandomNumberGenerator, spots: Array) -> void:
+	var track = b.track
+	var tape := StandardMaterial3D.new()
+	tape.albedo_color = Color(1, 1, 1)
+	var stripes: ShaderMaterial = b._shader_mat("""shader_type spatial;
+render_mode cull_disabled;
+varying vec3 wp;
+void vertex(){ wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment(){ float s = step(0.5, fract((wp.x + wp.z) * 1.6)); ALBEDO = mix(vec3(0.95), vec3(0.85, 0.08, 0.06), s); ROUGHNESS = 0.8; }""")
+	var stake := StandardMaterial3D.new()
+	stake.albedo_color = Color(0.4, 0.3, 0.2)
+	Toon.std(stake, false)
+	var box: ArrayMesh = b.box_mesh()
+	for sp in spots:
+		var a: int = sp.i
+		for side in [-1.0, 1.0]:
+			var prev := Vector3.ZERO
+			var have := false
+			for k in range(-14, 15, 2):
+				var i: int = track.idx(a + k)
+				var r: Vector3 = track.right[i] * side
+				var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+				var p: Vector3 = track.pts[i] + r * (wall + 3.2)
+				if not b._strip_clear(p, i):
+					have = false
+					continue
+				p.y = maxf(b.ground_h(p), track.pts[i].y + 0.5)
+				var top := p + Vector3(0, 0.95, 0)
+				b._queue("stake", box, Transform3D(b._sb(Basis(), Vector3(0.06, 1.0, 0.06)), p + Vector3(0, 0.45, 0)), Color(), false, stake)
+				if have and prev.distance_to(top) < 9.0:
+					var z := (top - prev).normalized()
+					var x := Vector3.UP.cross(z).normalized()
+					b._queue("tape", box, Transform3D(Basis(x * 0.02, z.cross(x) * 0.08, z * prev.distance_to(top)), (top + prev) * 0.5), Color(), false, stripes)
+				prev = top
+				have = true
+		# a tent and a flag or two up behind the crowd on the spectators' side
+		var side2: float = sp.side
+		var i2: int = track.idx(a + rng.randi_range(-6, 6))
+		var wall2: float = track.wall_r[i2] if side2 > 0 else track.wall_l[i2]
+		var tp: Vector3 = track.pts[i2] + track.right[i2] * side2 * (wall2 + 13.0)
+		if b._strip_clear(tp, i2):
+			tp.y = b.ground_h(tp)
+			b.place("tent", tp, -track.right[i2] * side2, 2.2)
+		var fp: Vector3 = track.pts[i2] + track.right[i2] * side2 * (wall2 + 7.0) + track.fwd[i2] * 9.0
+		if b._strip_clear(fp, i2):
+			fp.y = b.ground_h(fp)
+			b.place(["flagRed", "flagGreen", "bannerTowerRed"][rng.randi() % 3], fp, -track.right[i2] * side2, 2.0, false)
+
+
+## Log piles by the road at the sawmill.
+static func _sawmill(b, rng: RandomNumberGenerator) -> void:
+	var track = b.track
+	var at := -1.0
+	for m in track.marks:
+		if str(m.get("type", "")) == "sawmill":
+			at = float(m.s)
+	if at < 0.0:
+		return
+	var groups := {}
+	for pile in 6:
+		var i: int = track.at_dist(at + pile * 45.0 + rng.randf_range(-8, 8))
+		var side := 1.0 if pile % 2 == 0 else -1.0
+		var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+		var c: Vector3 = track.pts[i] + track.right[i] * side * (wall + 7.0)
+		if not b._strip_clear(c, i):
+			continue
+		c.y = b.ground_h(c)
+		var f: Vector3 = track.fwd[i]
+		var along := Basis(f.cross(Vector3.UP).normalized(), Vector3.UP, f)
+		# logs lying along the road, stacked in a pyramid
+		var lb := Basis(along.x, -along.z, along.y)   # cylinder axis (local y) laid along the road
+		var rows := 4
+		for row in rows:
+			for k in rows - row + 2:
+				var p := c + along.x * ((k - (rows - row + 1) * 0.5) * 0.62) + Vector3(0, 0.3 + row * 0.54, 0) - f * 4.0
+				_batch(groups, "log", Transform3D(lb.scaled(Vector3(1.0, 8.0, 1.0)), p), Color(1, 1, 1).darkened(rng.randf_range(0.0, 0.25)))
+	_flush(b, groups, clampi(b.quality, 0, 2))

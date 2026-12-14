@@ -196,6 +196,7 @@ shader_type spatial;
 uniform vec3 col_a : source_color = vec3(0.32, 0.42, 0.2);
 uniform vec3 col_b : source_color = vec3(0.24, 0.33, 0.15);
 uniform float urban = 0.0;
+uniform float wild = 0.0;
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // value noise read from the shared baked texture (build 16): one lookup instead of four sin()
@@ -208,6 +209,21 @@ void fragment() {
 	vec2 g = fract(wpos.xz / 4.0);
 	float joint = 1.0 - step(0.03, g.x) * step(0.03, g.y);
 	c = mix(c, c * 0.7, joint * urban);
+	if (wild > 0.0) {
+		// rally hill country (Dec 13 rework): needle litter under the trees, bare earth and rock
+		// on the steep cuttings and hillsides, so the slopes read as slopes and not a lawn
+		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float steep = 1.0 - wn.y;
+		float litter = smoothstep(0.42, 0.7, noise(wpos.xz * 0.11 + 7.0) * 0.7 + noise(wpos.xz * 0.9) * 0.3);
+		c = mix(c, vec3(0.27, 0.24, 0.15) * (0.85 + 0.3 * n), litter * 0.75 * wild);
+		float earth = smoothstep(0.12, 0.26, steep + (noise(wpos.xz * 0.7) - 0.5) * 0.12);
+		c = mix(c, vec3(0.42, 0.34, 0.23) * (0.8 + 0.4 * n), earth * wild);
+		float rock = smoothstep(0.3, 0.46, steep + (noise(wpos.xz * 0.5 + 3.0) - 0.5) * 0.18);
+		float strata = 0.85 + 0.15 * sin(wpos.y * 2.3 + noise(wpos.xz * 0.2) * 6.0);
+		c = mix(c, vec3(0.5, 0.49, 0.46) * strata * (0.85 + 0.3 * n), rock * wild);
+		// height tint: greener down in the creek, drier and paler up on the tops
+		c *= mix(vec3(1.0), mix(vec3(0.9, 1.0, 0.92), vec3(1.0, 0.98, 0.9), clamp(wpos.y / 120.0, 0.0, 1.0)), wild);
+	}
 	ALBEDO = c;
 	ROUGHNESS = 0.95;
 }

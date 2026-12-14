@@ -293,6 +293,8 @@ func _physics_process(delta: float) -> void:
 	fov = _fov
 	# shake: impacts, kerbs and a little at speed
 	var s := _shake + (0.02 if car.on_curb else 0.0) + clampf(spd - 55.0, 0.0, 40.0) * 0.0006
+	# loose gravel rattles the view too, more the rougher and faster it runs (Dec 13)
+	s += car.rough * car.on_gravel * (0.012 + clampf(spd / 30.0, 0.0, 1.0) * 0.022)
 	if mode == 4:
 		s *= 0.5
 	if s > 0.001:

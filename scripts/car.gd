@@ -125,10 +125,18 @@ var off_road := 0.0
 # tarmac grip a tyre has there. A gravel stage also widens the slip peak (slip_scale, set by the race),
 # so the car moves around under you and a slide builds slowly and holds.
 var on_gravel := 0.0
-var gravel_grip := 0.74
+var gravel_grip := 0.66
 var stage_gravel := false   # set by the race before the car's sounds are made
 const GRAVEL_SLIDE := 0.95   # grip kept past the peak on gravel (tarmac: 0.90, race tyres 0.86)
 const GRAVEL_ROLL := 0.016   # extra rolling drag on loose stones, a share of the wheel load
+# dirt feel (Jesse, Dec 13: "the dirt needs to feel like dirt, more slidey and bumpy than asphalt"):
+# on gravel the tyre reaches its peak at a bigger slip angle, so the car drifts wider and a slide
+# comes on gently and lasts, and the road itself is rough: a ripple of small bumps under each
+# wheel that the springs, the body, the camera and the phone's buzz all feel
+const GRAVEL_PEAK := 1.45     # slip at peak grip on gravel, against tarmac
+const GRAVEL_BUMP := 0.024    # metres, the bigger washboard ripple
+const GRAVEL_STONE := 0.009   # metres, the stones on top of it
+var rough := 0.0              # how hard the gravel is shaking the car just now, 0..1 (for the buzz)
 var grounded := 0
 var abs_active := false
 var tc_active := false
@@ -488,8 +496,17 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			4:
 				w.grip = gravel_grip
 				on_gravel += 0.25
+				w.comp = clampf(w.comp + _gravel_bump(w.hit), 0.0, w.travel + 0.05)
 			_:
 				w.grip = 1.0
+	if on_gravel > 0.0:
+		var dz := 0.0
+		for w in wheels:
+			if w.contact and w.surface == 4:
+				dz += absf(w.comp - w.comp_prev)
+		rough = lerpf(rough, clampf(dz / dt / 1.6, 0.0, 1.0), 0.15)
+	else:
+		rough = lerpf(rough, 0.0, 0.15)
 	# springs, dampers, bump stops, anti-roll bars
 	# a tall road car with a stiff rear bar lifts its inside rear wheel in a long bend and then
 	# slowly turns around on the one rear tyre left; real makers soften the rear on cars this
@@ -554,7 +571,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	var corner_k := 1.0
 	if drift <= 0.05 and in_handbrake < 0.3 and speed > 3.0:
 		var beta_c := absf(atan2(lv.dot(right), absf(speed)))
-		corner_k = 1.0 + CORNER_GRIP * _corner_scale * (1.0 - smoothstep(deg_to_rad(7.0), deg_to_rad(14.0), beta_c)) * (1.0 - 0.6 * on_gravel)
+		corner_k = 1.0 + CORNER_GRIP * _corner_scale * (1.0 - smoothstep(deg_to_rad(7.0), deg_to_rad(14.0), beta_c)) * (1.0 - on_gravel)
 	slip_max = 0.0
 	skid = 0.0
 	for w in wheels:
@@ -585,10 +602,12 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		var fx_acc := 0.0
 		var fy_acc := 0.0
 		var slide_w := slide if w.surface != 4 else GRAVEL_SLIDE
+		var peak_g := GRAVEL_PEAK if w.surface == 4 else 1.0
+		sy /= peak_g
 		var roll_k := 0.011 if w.surface != 4 else 0.011 + GRAVEL_ROLL
 		for s in sub:
 			var kap = (w.omega * w.radius - vx) / denom
-			var sx = kap / k_peak
+			var sx = kap / (k_peak * peak_g)
 			# combined slip on a squarer curve than a circle: braking or driving costs less cornering
 			# grip, so the car still turns while braking (arcade feel, build 12)
 			var ax := absf(sx)
@@ -605,7 +624,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			var fy := -fn * sy * (corner_k if w.front else 1.0 + (corner_k - 1.0) * CORNER_REAR)
 			fx -= signf(vx) * roll_k * w.fz * clampf(absf(vx), 0.0, 1.0)
 			# wheel dynamics, implicit in the tyre's local slip stiffness so low speeds stay stable
-			var slope = fmax * PI * 0.5 / k_peak * (cos(s_tot * PI * 0.5) if s_tot < 1.0 else 0.04)
+			var slope = fmax * PI * 0.5 / (k_peak * peak_g) * (cos(s_tot * PI * 0.5) if s_tot < 1.0 else 0.04)
 			var damp = 1.0 + h * slope * w.radius * w.radius / (w.inertia * denom)
 			var om = w.omega + (w.drive_t - fx * w.radius) / w.inertia * h / damp
 			var bd = w.brake_t / w.inertia * h
@@ -1116,7 +1135,7 @@ func _update_controls(dt: float) -> void:
 		# full input asks for roughly the peak-grip steering angle at this speed
 		var a_lat: float = spec.tire_mu * Perf.ARCADE_GRIP * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo * (1.0 + CORNER_GRIP * _corner_scale * ASSIST_CG) * lerpf(1.0, gravel_grip, on_gravel)
 		var geo := atan(wheelbase * a_lat / (speed_abs * speed_abs))
-		var peak := deg_to_rad(9.0 if not spec.race else 6.5) * slip_scale
+		var peak := deg_to_rad(9.0 if not spec.race else 6.5) * slip_scale * lerpf(1.0, GRAVEL_PEAK, on_gravel)
 		var lim_a := clampf(geo + peak * assist_peak, deg_to_rad(3.0), lock)
 		target = in_steer * lim_a / lock
 		# counter-steer help when the rear steps out
@@ -1584,6 +1603,15 @@ func set_tyre_state(a: Array) -> void:
 		collision_layer = 2
 		collision_mask = 1 | 2
 		_see_through(0.0)
+
+
+## Height of the loose road surface under a wheel, as extra spring compression: a washboard
+## ripple a couple of metres long with stones on top, fixed to the ground so it's the same each run.
+func _gravel_bump(p: Vector3) -> float:
+	var a := sin(p.x * 1.9 + sin(p.z * 0.7) * 2.0) * sin(p.z * 2.3 + p.x * 0.5)
+	var b := sin(p.x * 4.7 - p.z * 3.9) * sin(p.z * 5.9 + p.x * 1.7)
+	var lump := maxf(0.0, sin(p.x * 0.43 + p.z * 0.61) * sin(p.z * 0.37 - p.x * 0.29) - 0.55) * 2.2
+	return GRAVEL_BUMP * (a * (0.6 + lump)) + GRAVEL_STONE * b
 
 
 func reset_to(xf: Transform3D) -> void:

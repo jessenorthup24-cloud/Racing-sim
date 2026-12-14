@@ -93,6 +93,10 @@ func tick(delta: float, on: bool) -> void:
 			# light: short soft pulses, a little stronger and closer together the harder it slides
 			_buzz("slide", int(14 + 12 * slide), 0.16 + 0.22 * slide)
 			_next = lerpf(0.12, 0.075, slide)
+		elif car.on_gravel > 0.4 and v > 4.0 and car.grounded > 0 and car.rough > 0.08:
+			# loose road: an uneven rattle, stronger and quicker the rougher and faster it runs
+			_buzz("gravel", int(10 + 10 * car.rough), 0.14 + 0.3 * car.rough + clampf(v / 80.0, 0.0, 0.15))
+			_next = randf_range(0.05, 0.13) * lerpf(1.3, 0.7, clampf(v / 35.0, 0.0, 1.0))
 		else:
 			_next = 0.03
 

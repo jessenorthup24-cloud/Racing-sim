@@ -188,6 +188,13 @@ static func populate(b) -> int:
 							busy = maxf(busy, 0.8)
 				if hot[i]:
 					busy = maxf(busy, 0.7)
+				if track.gravel:
+					# a rally stage (Dec 13 rework): people gather behind the tape at the jumps, the
+					# hairpins and the timing points (stage_dressing.gd), and the forest between is empty
+					busy = 1.0 if (here > -120.0 and here < 60.0) else 0.0
+					for sp in b.stage_spots:
+						if (sp.pos as Vector3).distance_to(track.pts[i]) < 30.0:
+							busy = 1.0 if side == sp.side else 0.55
 			elif here < 160.0 or here > track.length - 120.0:
 				busy = 1.0
 			elif hot[i]:
@@ -195,20 +202,29 @@ static func populate(b) -> int:
 			if rng.randf() > busy:
 				continue
 			var vw: float = verge[i]
-			if vw < 1.7:
+			if vw < 1.7 and not track.gravel:
 				continue
 			var r: Vector3 = track.right[i] * side
 			var fwd: Vector3 = track.fwd[i]
 			var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
 			# one, sometimes two deep where the sidewalk allows
 			var rows := 2 if (vw > 3.2 and busy > 0.75) else 1
+			if track.gravel:
+				rows = 3 if busy > 0.75 else 1
 			for row in rows:
 				var off := w + 0.9 + row * 1.0 + rng.randf_range(0.0, 0.45)
-				if off > w + vw - 0.4:
+				if track.gravel:
+					off = w + 4.3 + row * 1.2 + rng.randf_range(0.0, 0.6)
+				elif off > w + vw - 0.4:
 					break
 				var pos: Vector3 = track.pts[i] + r * off + fwd * rng.randf_range(-0.6, 0.6)
 				pos.y = track.pts[i].y + 0.12
-				if not _behind_wall(track, pos, i) or _near(blocked, pos, 1.1) or b.is_water(pos) or not b._strip_clear(pos, i):
+				if track.gravel:
+					# on the bank behind the tape, standing on the hillside itself
+					pos.y = b.ground_h(pos) + 0.05
+					if pos.y < track.pts[i].y - 2.5 or pos.y > track.pts[i].y + 7.0 or b.is_water(pos) or not b._strip_clear(pos, i):
+						continue
+				elif not _behind_wall(track, pos, i) or _near(blocked, pos, 1.1) or b.is_water(pos) or not b._strip_clear(pos, i):
 					continue
 				# facing the road, turned a little this way or that
 				var face: Vector3 = (-r).rotated(Vector3.UP, rng.randf_range(-0.45, 0.45))
