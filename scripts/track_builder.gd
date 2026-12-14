@@ -224,6 +224,8 @@ var kept_crowd := PackedVector3Array()  # tools/test_crowd.gd: where each specta
 const CHUNK := 64
 var crowd_count := 0
 var forest_count := 0                # a rally stage's forest (stage_dressing.gd)
+var edge_trees := 0                  # its edge forest (the nature pack's trees by the road)
+var kept_edge: Array = []            # (tests) the edge forest's batches: [name, count]
 var edge_rocks := 0
 var stage_road = null                # a rally stage's uneven surface (stage_road.gd)
 var stage_spots: Array = []          # a rally stage's spectator points (jumps, hairpins, timing)
@@ -322,8 +324,10 @@ func _materials() -> void:
 	mats.runoff = _shader_mat(Shaders.ROAD, {"base_col": Color(0.24, 0.24, 0.24), "line_col": Color(0.24, 0.24, 0.24)})
 	if track.gravel:
 		mats.road = _shader_mat(Shaders.GRAVEL)
-		mats.runoff = _shader_mat(Shaders.VERGE, {"col_a": Color(theme.ground_a) * 1.05, "col_b": Color(0.44, 0.37, 0.25)})
-		mats.bank = _shader_mat(Shaders.GROUND, {"col_a": Color(theme.ground_a), "col_b": Color(0.36, 0.31, 0.2), "urban": 0.0})
+		# the verge a rougher, darker forest grass, and the bank the same forest floor as the woods
+		# behind it (Dec 14: the bright lawn made the stage look like a park road)
+		mats.runoff = _shader_mat(Shaders.VERGE, {"col_a": Color(theme.ground_a).darkened(0.18), "col_b": Color(0.42, 0.35, 0.24)})
+		mats.bank = _shader_mat(Shaders.GROUND, {"col_a": Color(theme.ground_a).darkened(0.1), "col_b": Color(0.36, 0.31, 0.2), "urban": 0.0, "wild": 1.0})
 	mats.curb = _shader_mat(Shaders.CURB)
 	mats.sidewalk = _shader_mat(Shaders.SIDEWALK, {"col": Color(0.62, 0.6, 0.57)})
 	mats.wall = _shader_mat(Shaders.WALL, {"band1": theme.band1, "band2": theme.band2, "night": nf})
@@ -713,6 +717,43 @@ func _curbs() -> void:
 ## so what stops you is what you see. The bank is solid grass (surface 2); a sheet along its
 ## crest keeps a car from flying over into the trees.
 var _bank_body: StaticBody3D
+
+## The bank's face width and height at sample i on one side. Lower on the inside of tight bends,
+## where it must not fold back on itself, and (Dec 14) wandering higher and lower along the road,
+## so it reads as ground the road was cut through and not a made embankment.
+func bank_shape(i: int, side: float) -> Vector2:
+	var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+	var room := maxf(track.edge_cap(i, side) - w, 0.6)
+	var s: float = float(i) * track.step
+	var wob := 0.5 + 0.3 * sin(s * 0.041 + side * 1.7) + 0.2 * sin(s * 0.137 + side * 4.1)
+	var hb := 1.05 * clampf(room / 2.4, 0.4, 1.0) * lerpf(0.6, 1.45, wob)
+	var face := minf(1.7 * lerpf(0.8, 1.2, wob), room * 0.7)
+	return Vector2(face, hb)
+
+
+## Height above the road's centre line of the ground beside a gravel stage, off metres to one side
+## of sample i: the verge, the bank face, its crest and the slope back down to the hillside.
+func stage_side_y(i: int, side: float, off: float) -> float:
+	var p: Vector3 = track.pts[i]
+	var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+	var h: float = track.half[i]
+	if off <= w:
+		var e: float = stage_road.height(float(i), side * h) if stage_road else 0.0
+		return p.y + lerpf(e, -0.12, clampf((off - h) / maxf(w - h, 0.1), 0.0, 1.0))
+	var bs := bank_shape(i, side)
+	var r: Vector3 = track.right[i] * side
+	if off <= w + bs.x:
+		return p.y + lerpf(-0.02, bs.y, (off - w) / bs.x)
+	if off <= w + bs.x + 0.9:
+		return p.y + lerpf(bs.y, bs.y + 0.08, (off - w - bs.x) / 0.9)
+	var far: float = w + bs.x + 4.5
+	var gb := ground_h(p + r * far)
+	var y3: float = minf(gb - p.y - 0.2, bs.y - 0.4)
+	if off <= far:
+		return p.y + lerpf(bs.y + 0.08, y3, (off - w - bs.x - 0.9) / 3.6)
+	return ground_h(p + r * off)
+
+
 func _banks() -> void:
 	_bank_body = _static_body(2)
 	_bank_body.name = "BankBody"
@@ -735,9 +776,9 @@ func _banks() -> void:
 				var r: Vector3 = track.right[i] * side
 				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
 				# lower on the inside of tight bends, where it must not fold back on itself
-				var room := maxf(track.edge_cap(i, side) - w, 0.6)
-				var hb := 1.05 * clampf(room / 2.4, 0.4, 1.0)
-				var face := minf(1.7, room * 0.7)
+				var bs := bank_shape(i, side)
+				var hb := bs.y
+				var face := bs.x
 				r0.append(p + r * w + Vector3(0, -0.02, 0))
 				r1.append(p + r * (w + face) + Vector3(0, hb, 0))
 				r2.append(p + r * (w + face + 0.9) + Vector3(0, hb + 0.08, 0))

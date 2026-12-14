@@ -18,6 +18,18 @@ const FAR_END := [800.0, 1050.0, 1300.0]   # the far cones, by quality
 const DENSITY := [0.55, 0.8, 1.0]        # share of the forest drawn, by quality
 
 static var _mats := {}
+static var _clear: Array = []   # chevron boards and log piles: no edge trees in front of them
+
+# the edge forest (Dec 14): the strip of forest next to the road, out to EDGE_BAND metres past the
+# bank's crest, is the Quaternius nature pack's trees and undergrowth (CC0), baked by
+# tools/bake_stage_props.gd into one-draw meshes with a simplified copy
+const EDGE_BAND := 10.0
+const EDGE_CELL := 96.0
+const EDGE_NEAR := [0.0, 55.0, 75.0]      # full-detail edge trees out to here (by quality)
+const EDGE_END := [85.0, 120.0, 150.0]    # all the edge trees, by quality
+const FLOOR_END := [50.0, 70.0, 90.0]     # the undergrowth
+const EDGE_DENS := [0.6, 0.85, 1.0]
+const EDGE_TREES := [["PineTree_3", 0.3, 2.6, 4.4], ["PineTree_2", 0.25, 2.4, 4.2], ["PineTree_5", 0.2, 3.0, 5.4], ["BirchTree_5", 0.15, 1.9, 2.8], ["CommonTree_Dead_3", 0.1, 2.6, 3.8]]
 
 
 static func dress(b) -> Dictionary:
@@ -27,6 +39,7 @@ static func dress(b) -> Dictionary:
 	rng.seed = hash(str(track.id).trim_suffix("_r") + "stage")
 	var mask := _road_mask(b)
 	var spots := _spectator_points(track)
+	_clear = []
 	_forest(b, rng, mask, q, spots)
 	_rocks(b, rng, mask)
 	_edge_rocks(b, rng)
@@ -34,6 +47,10 @@ static func dress(b) -> Dictionary:
 	_chevrons(b)
 	_spectator_dressing(b, rng, spots)
 	_sawmill(b, rng)
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = hash(str(track.id).trim_suffix("_r") + "edge")
+	_edge_forest(b, rng2, q, spots)
+	_canopy_floor(b, mask)
 	return {"spots": spots}
 
 
@@ -245,22 +262,21 @@ static func _forest(b, rng: RandomNumberGenerator, mask: Dictionary, q: int, spo
 			var x: float = g.x0 + i * res
 			var z: float = g.z0 + j * res
 			# clearings and thick stands: a slow patchwork over the hills
-			var patch := 0.5 + 0.35 * sin(x * 0.011 + sin(z * 0.007) * 2.0) * sin(z * 0.013 - x * 0.004) + 0.25 * sin(x * 0.031 + z * 0.027)
 			var slope := absf(data[j * w + i + 1] - data[j * w + i - 1]) + absf(data[(j + 1) * w + i] - data[(j - 1) * w + i])
 			slope /= 2.0 * res
-			# thick along the road (the stage runs through the trees), on the hills a patchwork
-			var want := 0.0
-			if rd < 7.0:
+			# one forest the road was cut through (Dec 14; Jesse: "a track built in the middle of a
+			# forest, not a forest built around a track"): as thick by the road as anywhere else,
+			# thinning only in the clearings and on the steep ground. The strip next to the road is
+			# the edge forest's (_edge_forest), from the pack's trees.
+			if rd < 4.0:
 				continue
-			elif rd < 70.0:
-				want = 1.5 * clampf((rd - 7.0) / 6.0, 0.0, 1.0)
-			else:
-				want = 1.2 * clampf(patch, 0.12, 1.0)
+			var want := 1.5 * canopy(x, z)
 			want *= clampf(1.25 - slope * 0.6, 0.2, 1.0) * dens
 			var cnt := int(want) + (1 if rng.randf() < want - int(want) else 0)
 			for c in cnt:
 				var p := Vector3(x + rng.randf_range(-res * 0.5, res * 0.5), 0, z + rng.randf_range(-res * 0.5, res * 0.5))
-				if _road_dist(mask, p) < 7.5:
+				var prd := _road_dist(mask, p)
+				if prd < 4.0 or (prd < 26.0 and _beyond_bank(b, p) < EDGE_BAND - 0.5):
 					continue
 				var near_spot := false
 				for s in spots:
@@ -408,6 +424,7 @@ static func _fences(b) -> void:
 	var box: ArrayMesh = b.box_mesh()
 	for side in [-1.0, 1.0]:
 		var run := 0
+		var gap := 0
 		var prev := Vector3.ZERO
 		var k: int = track.b0
 		while k < track.b1:
@@ -415,12 +432,21 @@ static func _fences(b) -> void:
 			k += 2
 			var r: Vector3 = track.right[i] * side
 			var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
-			var room: float = maxf(track.edge_cap(i, side) - wall, 0.6)
-			var face: float = minf(1.7, room * 0.7)
-			var hb: float = 1.05 * clampf(room / 2.4, 0.4, 1.0)
+			var bs: Vector2 = b.bank_shape(i, side)
+			var face: float = bs.x
+			var hb: float = bs.y
 			var top: Vector3 = track.pts[i] + r * (wall + face + 0.45) + Vector3(0, hb, 0)
 			var drop: float = track.pts[i].y - b.ground_h(track.pts[i] + r * (wall + 9.0))
-			if drop < 2.2 or not b._strip_clear(top, i):
+			# only where the ground really falls away (Dec 14: long fences made it look like a park)
+			if gap > 0:
+				gap -= 1
+				run = 0
+				continue
+			if drop < 7.0 or not b._strip_clear(top, i):
+				run = 0
+				continue
+			if run > 24:   # short runs with gaps, so a drop reads as a rough edge, not a paddock
+				gap = 30
 				run = 0
 				continue
 			var fb := Basis(track.fwd[i].cross(Vector3.UP).normalized(), Vector3.UP, track.fwd[i])
@@ -485,6 +511,7 @@ void fragment(){
 			var z := Vector3(face.x, 0, face.z).normalized()
 			var x := Vector3.UP.cross(z).normalized()
 			var flip := 1.0 if side * c < 0.0 else -1.0
+			_clear.append(p)
 			b._queue("chevron", quad, Transform3D(Basis(x * 1.3 * flip, Vector3.UP * 0.9, z), p + Vector3(0, 1.4, 0)), Color(), false, mat)
 			b._queue("chevpost", box, Transform3D(b._sb(Basis(x, Vector3.UP, z), Vector3(0.08, 1.0, 0.08)), p + Vector3(0, 0.45, 0) - z * 0.05), Color(), false, post)
 		i = j + 20
@@ -596,6 +623,7 @@ static func _sawmill(b, rng: RandomNumberGenerator) -> void:
 		if not b._strip_clear(c, i):
 			continue
 		c.y = b.ground_h(c)
+		_clear.append(c)
 		var f: Vector3 = track.fwd[i]
 		var along := Basis(f.cross(Vector3.UP).normalized(), Vector3.UP, f)
 		# logs lying along the road, stacked in a pyramid
@@ -606,3 +634,232 @@ static func _sawmill(b, rng: RandomNumberGenerator) -> void:
 				var p := c + along.x * ((k - (rows - row + 1) * 0.5) * 0.62) + Vector3(0, 0.3 + row * 0.54, 0) - f * 4.0
 				_batch(groups, "log", Transform3D(lb.scaled(Vector3(1.0, 8.0, 1.0)), p), Color(1, 1, 1).darkened(rng.randf_range(0.0, 0.25)))
 	_flush(b, groups, clampi(b.quality, 0, 2))
+
+
+# ------------------------------------------------------------------ the edge forest (Dec 14)
+## How thick the forest stands at (x, z), 0..1: full forest with slow clearings, thickets and thinner
+## stands across the hills. The road is cut through it; nothing here knows where the road is.
+static func canopy(x: float, z: float) -> float:
+	var open := 0.5 + 0.5 * sin(x * 0.0093 + sin(z * 0.0061) * 2.3) * sin(z * 0.0117 - x * 0.0042 + 1.3)
+	var f := 1.0 - smoothstep(0.74, 0.92, open) * 0.85
+	f *= 0.7 + 0.3 * (0.5 + 0.5 * sin(x * 0.037 + z * 0.029 + sin(x * 0.011) * 3.0))
+	return f
+
+
+## Metres past the crest of the bank of the nearest road (negative: on the road, verge or bank).
+static func _beyond_bank(b, p: Vector3) -> float:
+	var track = b.track
+	var i: int = track.nearest(p, 4)
+	var lat: float = (p - track.pts[i]).dot(track.right[i])
+	var side := 1.0 if lat > 0.0 else -1.0
+	var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+	return absf(lat) - w - b.bank_shape(i, side).x - 0.9
+
+
+static var _stage_meshes := {}
+static var _reach := {}
+static func stage_mesh(kind: String) -> Mesh:
+	if _stage_meshes.has(kind):
+		return _stage_meshes[kind]
+	var m: ArrayMesh = (load("res://assets/props/stage/%s.res" % kind) as ArrayMesh).duplicate()
+	if not _mats.has("pack"):
+		var mat := StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo = true
+		mat.vertex_color_is_srgb = true
+		mat.roughness = 1.0
+		Toon.std(mat, false)
+		_mats["pack"] = mat
+	m.surface_set_material(0, _mats["pack"])
+	_stage_meshes[kind] = m
+	return m
+
+
+## How far the lowest 3.5 m of a piece at scale s reaches out from its trunk: low branches that
+## must not hang out over the verge where a car drives.
+static func _low_reach(kind: String, s: float) -> float:
+	if not _reach.has(kind):
+		# the widest the piece reaches below each tenth of its height
+		var m := stage_mesh(kind)
+		var top: float = maxf(m.get_aabb().end.y, 0.1)
+		var prof := PackedFloat32Array()
+		prof.resize(11)
+		prof.fill(0.0)
+		for v in m.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+			var k := clampi(int(ceil(v.y / top * 10.0)), 0, 10)
+			prof[k] = maxf(prof[k], Vector2(v.x, v.z).length())
+		for k in range(1, 11):
+			prof[k] = maxf(prof[k], prof[k - 1])
+		_reach[kind] = [top, prof]
+	var top2: float = _reach[kind][0]
+	var k2 := clampi(int(3.5 / s / top2 * 10.0), 0, 10)
+	return _reach[kind][1][k2] * s
+
+
+static func _edge_ok(b, p: Vector3, spots: Array, start_end: Array) -> bool:
+	for sp in spots:
+		if (sp.pos as Vector3).distance_to(p) < sp.r * 0.45:
+			return false
+	for c in _clear:
+		if (c as Vector3).distance_to(p) < 4.5:
+			return false
+	for e in start_end:
+		if (e as Vector3).distance_to(p) < 22.0:
+			return false
+	return true
+
+
+## The forest right beside the stage: trees from the crest of the bank back into the woods at no
+## set distance, as thick as the forest is there, the nearest ones leaning in over the verge; ferns,
+## bushes, mossy rocks and stumps on the bank and among the trees; fallen logs; and tufts of grass
+## along the verge. Nothing stands in a row.
+static func _edge_forest(b, rng: RandomNumberGenerator, q: int, spots: Array) -> void:
+	var track = b.track
+	var dens: float = EDGE_DENS[q]
+	var trees := {}
+	var under := {}
+	var taken := {}   # 2 m cells holding a trunk
+	var start_end := [track.pts[track.idx(track.b0)], track.pts[track.idx(track.b1 - 1)]]
+	var made := 0
+	var s: float = b._s0()
+	var s1: float = b._s1()
+	while s < s1:
+		var i: int = track.at_dist(s)
+		var f: Vector3 = track.fwd[i]
+		for side in [-1.0, 1.0]:
+			var r: Vector3 = track.right[i] * side
+			var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+			var h: float = track.half[i]
+			var bs: Vector2 = b.bank_shape(i, side)
+			var crest: float = w + bs.x + 0.9
+			var base: Vector3 = track.pts[i] + f * rng.randf_range(-0.5, 0.5)
+			# trees: about one per 30 square metres of full forest
+			var c0: Vector3 = base + r * (crest + 4.0)
+			var cv: float = maxf(canopy(c0.x, c0.z), 0.6)   # the woods close in at the road even in a clearing
+			if rng.randf() < EDGE_BAND / 30.0 * cv * dens:
+				var u := rng.randf()
+				var off: float = crest + 0.4 + EDGE_BAND * pow(u, 1.2)
+				var roll := rng.randf()
+				var kind: String = EDGE_TREES[0][0]
+				var sc := 1.0
+				var acc := 0.0
+				for t in EDGE_TREES:
+					acc += t[1]
+					if roll < acc:
+						kind = t[0]
+						sc = rng.randf_range(t[2], t[3])
+						break
+				# young trees among the old
+				if rng.randf() < 0.22 and kind.begins_with("Pine"):
+					sc *= rng.randf_range(0.4, 0.65)
+				# the lowest branches stay over the bank, not over the verge
+				var reach := _low_reach(kind, sc)
+				if off - reach < w + 0.6:
+					off = w + 0.6 + reach
+				var p: Vector3 = base + r * off
+				var key := Vector2i(floori(p.x / 2.2), floori(p.z / 2.2))
+				if not taken.has(key) and b._strip_clear(p, i) and _beyond_bank(b, p) > 0.2 and _edge_ok(b, p, spots, start_end):
+					taken[key] = true
+					var ii: int = track.nearest(p, 4)
+					var lat: float = (p - track.pts[ii]).dot(track.right[ii])
+					p.y = b.stage_side_y(ii, signf(lat), absf(lat)) - 0.15
+					# the nearest trees lean a little out over the road, the rest any way
+					var lean_dir: Vector3 = -r if off - crest < 3.0 else Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
+					var lean_ax: Vector3 = Vector3.UP.cross(lean_dir).normalized()
+					var lean := Basis(lean_ax, rng.randf_range(0.0, 0.1 if off - crest < 3.0 else 0.05))
+					var xf := Transform3D(lean * Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(sc, sc * rng.randf_range(0.9, 1.12), sc)), p)
+					var tint := Color(1, 1, 1).lerp(Color(0.86, 0.96, 0.88), rng.randf()) * rng.randf_range(0.85, 1.1)
+					tint.a = 1.0
+					_batch(trees, kind, xf, tint, EDGE_CELL)
+					made += 1
+			# undergrowth on the bank and among the trees
+			if rng.randf() < 0.3 * dens:
+				var off2: float = w + 0.4 + (crest - w + EDGE_BAND) * pow(rng.randf(), 1.4)
+				var p2: Vector3 = base + r * off2
+				if b._strip_clear(p2, i) and _edge_ok(b, p2, spots, start_end):
+					p2.y = b.stage_side_y(i, side, off2) - 0.05
+					var pick := rng.randf()
+					var kind2 := "clump_fern"
+					if pick < 0.22:
+						kind2 = "clump_bush"
+					elif pick < 0.38:
+						kind2 = "clump_rocks"
+					elif pick < 0.48:
+						kind2 = "clump_stump"
+					elif pick < 0.62:
+						kind2 = "clump_tuft"
+					var s2 := rng.randf_range(0.8, 1.5)
+					_batch(under, kind2, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s2), p2), Color(1, 1, 1) * rng.randf_range(0.85, 1.1), EDGE_CELL * 0.5)
+			# grass along the verge, thicker toward the bank
+			if rng.randf() < 0.14 * dens and w - h > 1.4:
+				var off3: float = lerpf(h + 1.0, w - 0.1, sqrt(rng.randf()))
+				var p3: Vector3 = base + r * off3
+				if b._strip_clear(p3, i):
+					p3.y = b.stage_side_y(i, side, off3) - 0.05
+					var s3 := rng.randf_range(0.5, 0.85)
+					_batch(under, "clump_tuft", Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s3, s3 * rng.randf_range(0.8, 1.2), s3)), p3), Color(1, 1, 1) * rng.randf_range(0.85, 1.1), EDGE_CELL * 0.5)
+			# a fallen tree now and then, lying where it came down
+			if rng.randf() < 0.025 * dens:
+				var off4: float = crest + rng.randf_range(0.5, EDGE_BAND)
+				var p4: Vector3 = base + r * off4
+				if b._strip_clear(p4, i) and _beyond_bank(b, p4) > 0.0 and _edge_ok(b, p4, spots, start_end):
+					p4.y = b.stage_side_y(i, side, off4) - 0.1
+					var yaw := atan2(f.x, f.z) + (rng.randf_range(-0.4, 0.4) if rng.randf() < 0.5 else rng.randf() * TAU)
+					var ls := rng.randf_range(1.3, 2.2)
+					var tilt := Basis(Vector3(f.z, 0, -f.x).normalized(), rng.randf_range(-0.08, 0.08))
+					_batch(under, "WoodLog_Moss", Transform3D(tilt * Basis(Vector3.UP, yaw).scaled(Vector3(ls * 0.9, ls * 0.9, ls)), p4), Color(1, 1, 1) * rng.randf_range(0.85, 1.05), EDGE_CELL * 0.5)
+		s += 1.0
+	# trees: full detail near, the simplified copy beyond (same batches, so never both)
+	var near: float = EDGE_NEAR[q]
+	for k in trees:
+		var g: Dictionary = trees[k]
+		if near > 0.0:
+			_flush_one(b, g, stage_mesh(g.kind), 0.0, near, q >= 2, "Edge_%s" % g.kind)
+		_flush_one(b, g, stage_mesh(g.kind + "_lo"), near, EDGE_END[q], q >= 2, "Edge_%s_lo" % g.kind)
+	for k in under:
+		var g: Dictionary = under[k]
+		_flush_one(b, g, stage_mesh(g.kind + "_lo"), 0.0, FLOOR_END[q], false, "Floor_%s" % g.kind)
+	b.edge_trees = made
+
+
+static func _flush_one(b, g: Dictionary, m: Mesh, begin: float, end: float, shadow: bool, nm: String) -> void:
+	var centre := Vector3()
+	for x in g.xf:
+		centre += (x as Transform3D).origin
+	centre /= g.xf.size()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = m
+	mm.instance_count = g.xf.size()
+	for i in g.xf.size():
+		mm.set_instance_transform(i, (g.xf[i] as Transform3D).translated(-centre))
+		mm.set_instance_color(i, g.col[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.position = centre
+	mmi.name = nm
+	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_begin = begin
+	mmi.visibility_range_end = end
+	b.add_child(mmi)
+	if b.keep_groups:
+		b.kept_edge.append([nm, g.xf.size()])
+
+
+## The forest floor: where the trees stand thick the ground under them is needles, moss and shade,
+## and grass grows only in the clearings (a texture of the forest's thickness for the ground shader).
+static func _canopy_floor(b, mask: Dictionary) -> void:
+	var g: Dictionary = mask.g
+	var img := Image.create(g.w, g.h, false, Image.FORMAT_L8)
+	for j in g.h:
+		for i in g.w:
+			var x: float = g.x0 + i * g.res
+			var z: float = g.z0 + j * g.res
+			img.set_pixel(i, j, Color(canopy(x, z), 0, 0))
+	var tex := ImageTexture.create_from_image(img)
+	var rect := Vector4(g.x0 - g.res * 0.5, g.z0 - g.res * 0.5, 1.0 / (g.w * g.res), 1.0 / (g.h * g.res))
+	for m in [b.mats.ground, b.mats.bank]:
+		m.set_shader_parameter("canopy_tex", tex)
+		m.set_shader_parameter("canopy_rect", rect)
+		m.set_shader_parameter("has_canopy", 1.0)

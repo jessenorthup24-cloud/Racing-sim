@@ -197,6 +197,10 @@ uniform vec3 col_a : source_color = vec3(0.32, 0.42, 0.2);
 uniform vec3 col_b : source_color = vec3(0.24, 0.33, 0.15);
 uniform float urban = 0.0;
 uniform float wild = 0.0;
+// a rally stage's forest floor (Dec 14): how thick the trees stand, over the ground grid
+uniform sampler2D canopy_tex : filter_linear, repeat_disable;
+uniform vec4 canopy_rect = vec4(0.0, 0.0, 1.0, 1.0);
+uniform float has_canopy = 0.0;
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // value noise read from the shared baked texture (build 16): one lookup instead of four sin()
@@ -216,6 +220,13 @@ void fragment() {
 		float steep = 1.0 - wn.y;
 		float litter = smoothstep(0.42, 0.7, noise(wpos.xz * 0.11 + 7.0) * 0.7 + noise(wpos.xz * 0.9) * 0.3);
 		c = mix(c, vec3(0.27, 0.24, 0.15) * (0.85 + 0.3 * n), litter * 0.75 * wild);
+		if (has_canopy > 0.0) {
+			// under the trees: needles, moss and shade; grass only out in the clearings
+			float cv = texture(canopy_tex, (wpos.xz - canopy_rect.xy) * canopy_rect.zw).r;
+			float moss = smoothstep(0.45, 0.72, noise(wpos.xz * 0.23 + 11.0) * 0.75 + noise(wpos.xz * 1.7) * 0.25);
+			vec3 fl = mix(vec3(0.25, 0.19, 0.12), vec3(0.19, 0.25, 0.11), moss) * (0.78 + 0.4 * n);
+			c = mix(c, fl, smoothstep(0.2, 0.65, cv) * 0.92);
+		}
 		float earth = smoothstep(0.12, 0.26, steep + (noise(wpos.xz * 0.7) - 0.5) * 0.12);
 		c = mix(c, vec3(0.42, 0.34, 0.23) * (0.8 + 0.4 * n), earth * wild);
 		float rock = smoothstep(0.3, 0.46, steep + (noise(wpos.xz * 0.5 + 3.0) - 0.5) * 0.18);

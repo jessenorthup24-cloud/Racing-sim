@@ -147,7 +147,7 @@ func step(dt: float) -> void:
 		var af := clampf((ang - DRIFT_MIN) / (DRIFT_FULL - DRIFT_MIN), 0.0, 1.0)
 		_score("DRIFT", DRIFT_RATE * af * (kmh / 100.0) * dt)
 		scored = true
-	elif kmh > LINE_KMH and car.off_road < 0.1 and race.track:
+	elif kmh > LINE_KMH and car.off_road < 0.1 and race.track and not race.track.gravel:   # a rally stage draws no line
 		# riding the racing line: close to the line's lateral offset at this point of the lap
 		var st: Dictionary = race.state.get(car, {})
 		var i: int = int(st.get("idx", 0))

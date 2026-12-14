@@ -510,7 +510,8 @@ func _build() -> void:
 			c.wear_per_m = lap_wear / track.length
 			if OS.get_environment("APEX_PITTEST") != "":
 				state[c].pit_at = 0.0
-	var lm: String = game.line_mode()
+	# a rally stage has no racing line: the co-driver's calls are the guide (Jesse, Dec 14)
+	var lm: String = "off" if track.gravel else game.line_mode()
 	if lm != "off":
 		rline = preload("res://scripts/racing_line.gd").new()
 		add_child(rline)
@@ -3502,7 +3503,7 @@ func _apply_live_settings() -> void:
 	if cam and cam.mode != int(game.setting("camera")):
 		cam.mode = int(game.setting("camera"))
 		cam.snap()
-	var lm: String = game.line_mode()
+	var lm: String = "off" if track.gravel else game.line_mode()
 	if rline and (lm == "off" or lm != rline.get_meta("mode", "")):
 		rline.queue_free()
 		rline = null
