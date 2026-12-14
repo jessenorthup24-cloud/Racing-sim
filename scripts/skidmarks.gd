@@ -5,6 +5,11 @@ const MAX := 1600
 var _next := 0
 var _count := 0
 var _last := {}  # [car, wheel index] -> Vector3
+## On a gravel stage (build 133): the marks are lines scuffed into the loose surface, laid only in a
+## real slide and only by the rear tyres. Before, all four tyres laid a dark strip whenever the
+## car moved on gravel (it is always slipping a little there), the front and rear strips stacked,
+## and the road behind the car read as a solid black shape.
+var gravel := false
 
 
 func _ready() -> void:
@@ -20,8 +25,9 @@ func _ready() -> void:
 	multimesh = mm
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color(0.03, 0.03, 0.03, 0.55)
-	if get_meta("gravel", false):
-		m.albedo_color = Color(0.2, 0.14, 0.09, 0.42)   # ruts in the gravel, not rubber (update 112)
+	gravel = get_meta("gravel", false)
+	if gravel:
+		m.albedo_color = Color(0.36, 0.27, 0.18, 0.2)   # scuffed gravel, a shade darker than the road
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.vertex_color_use_as_albedo = false
 	m.roughness = 0.9
@@ -35,6 +41,8 @@ func track_car(c) -> void:
 		var w = c.wheels[wi]
 		var key := str(c.get_instance_id()) + ":" + str(wi)
 		var sliding: bool = w.contact and c.skid > 0.35 and (absf(w.kappa) > 0.25 or absf(w.alpha) > 0.16)
+		if gravel:
+			sliding = wi >= 2 and w.contact and c.skid > 0.6 and (absf(w.kappa) > 0.4 or absf(w.alpha) > 0.25)
 		if not sliding:
 			_last.erase(key)
 			continue
@@ -52,7 +60,7 @@ func track_car(c) -> void:
 		var mid := (a + p) * 0.5
 		var z := d.normalized()
 		var x = w.normal.cross(z).normalized()
-		var b := Basis(x * w.width * 0.9, w.normal, z * d.length())
+		var b := Basis(x * w.width * (0.7 if gravel else 0.9), w.normal, z * d.length())
 		multimesh.set_instance_transform(_next, Transform3D(b, mid))
 		_next = (_next + 1) % MAX
 		_count = mini(_count + 1, MAX)

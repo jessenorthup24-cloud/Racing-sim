@@ -254,6 +254,12 @@ func build(t, q: int = 2, at_time := "") -> void:
 		theme.sun = Vector2(l.sun_el, theme.sun.y)
 	night = theme.night
 	dusk = theme.get("dusk", false)
+	if track.gravel and not night:
+		# a gravel stage (build 133): the sun higher in the sky than on the circuits. At the
+		# forest's 24 degree morning sun and the 5 degree dusk the chase camera looks into the sun
+		# for most of the stage, and the car's shadow ran metres back toward it as a solid black
+		# shape on the pale gravel.
+		theme.sun = Vector2(maxf(float(theme.sun.x), 18.0 if dusk else 42.0), theme.sun.y)
 	if night:
 		# after dark every circuit has its street lamps lit and floodlights up
 		theme.lamp = true
@@ -406,6 +412,9 @@ func _environment() -> void:
 	sun.light_color = theme.sun_col
 	sun.light_energy = theme.sun_e
 	sun.shadow_enabled = quality >= 1
+	if track.gravel:
+		# shade, not ink: on a bright gravel road a full toon shadow reads as a hole in the road
+		sun.shadow_opacity = 0.7
 	# high: two sharp cascades out to 120 m on a 4k map (build 23: four cascades drew every
 	# shadow caster four times, too much for a phone); medium: two cascades, 90 m on a 2k map
 	# update 51: High shares Medium's 2k map, with the near cascade pulled in to 17 m so shadows

@@ -2,7 +2,9 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 132 is 133.
+Next free build after 133 is 134. Build 133 is committed on branch claude/determined-fermi-o03ei4
+but not yet shipped as an OTA pack (no access to racing-sim-updates or the signing key from that
+session): export and ship it before 134.
 
 ## 1. Rally overhaul (top priority, Jesse 2026-12-14)
 
@@ -17,13 +19,15 @@ reverse) driven alone against rival times. What reads wrong in the stage shots
   stage_dressing.gd) narrow and twisty with blind crests and drops you drive on the co-driver's
   call. Keep the build 128 rules: no invisible walls except the boundary about 50 m out, trees and
   rocks solid exactly as drawn, wrecks and tumbles allowed.
-- Dust renders as a solid black shape under and behind the car in the after3 shots. Looks like
-  a bug in the build 128 dust/haze particles; fix first.
+- Done in build 133: the "solid black shape" behind the car was the car's own long sun shadow
+  (low sun ahead of the chase camera) plus over-dark gravel skid marks, not the dust. Check on
+  the phone that it is gone at day and dusk.
 - Gravel feel on screen: stones spraying from the wheels, visible ruts, gravel rattling under the
   car in the audio.
-- Co-driver: the voice already exists (assets/voice/codriver, Kokoro bm_george). Check it is
-  clearly audible in real play on the phone, call far enough ahead at speed, and lean on it over
-  the text card.
+- Co-driver: the voice already exists (assets/voice/codriver, Kokoro bm_george). Build 133 made
+  it louder (sfx setting + 3 dB) with the engines and music dipping under it. Still to check on
+  the phone: audible in real play, calls far enough ahead at speed (rally_mode._process ahead =
+  speed * 2.8 + 40 m), then lean on it over the text card.
 - Later ideas offered to Jesse, not yet picked: a multi-stage rally with damage carried between
   stages and a service stop, split times against rivals at checkpoints (rally_mode.gd already has
   splits), more stages (snow, tarmac, night with only headlights), damage that changes handling.

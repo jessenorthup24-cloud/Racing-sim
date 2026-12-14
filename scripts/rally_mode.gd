@@ -11,9 +11,11 @@ extends Node
 
 const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
+const CarAudio = preload("res://scripts/car_audio.gd")
 const VOICE_DIR := "res://assets/voice/codriver/"
 const DIST_WORDS := {50: "d50", 100: "d100", 150: "d150", 200: "d200", 250: "d250", 300: "d300"}
 const GRADE_WORDS := ["", "one", "two", "three", "four", "five", "six"]
+const ENG_DUCK := -5.0
 
 var race
 var track
@@ -39,6 +41,7 @@ var _clips := {}
 var _dust: GPUParticles3D
 var _haze: GPUParticles3D   # dust left hanging in the air behind the car (Dec 14)
 var _split_card: PanelContainer
+var _ducked := false
 var _split_tw: Tween
 
 
@@ -53,10 +56,17 @@ func setup(r, p, targets: Array, cum: PackedFloat32Array, event_id: String, cls_
 	_build_notes()
 	_voice = AudioStreamPlayer.new()
 	_voice.bus = "Master"
-	_voice.volume_db = -2.0
+	_voice.volume_db = _vol()
 	add_child(_voice)
 	_voice.finished.connect(_speak_next)
+	CarAudio.duck = 0.0
 	_make_dust()
+
+
+func _exit_tree() -> void:
+	# leave no dip behind for the next race
+	CarAudio.duck = 0.0
+	_duck(false)
 
 
 # ------------------------------------------------------------------ rivals
@@ -412,6 +422,27 @@ func _process(delta: float) -> void:
 				_card.modulate.a = 1.0
 				_arrow.queue_redraw()
 	_dust_step()
+	var eng := ENG_DUCK if _ducked else 0.0
+	if race.radio == null and CarAudio.duck != eng:
+		CarAudio.duck = move_toward(CarAudio.duck, eng, delta * 16.0)
+
+
+## The co-driver's level (build 133): the sound effects setting, 3 dB above the engines, as loud
+## as Dee on the radio. Before it was a fixed -2 dB that the engine and the gravel drowned out.
+func _vol() -> float:
+	var g = race.game if race else null
+	return linear_to_db(maxf(0.01, float(g.setting("sfx")) if g and g.setting("sfx") != null else 0.9)) + 3.0
+
+
+## While the co-driver talks the engines dip 5 dB and the music dips as under Dee's voice, and
+## they come back when the call ends.
+func _duck(on: bool) -> void:
+	if on == _ducked:
+		return
+	_ducked = on
+	var g = race.game if race else null
+	if g and g.music and not (not on and race.paused_ui):
+		g.music.duck(on)
 
 
 ## The co-driver calls a note, and the one straight after it when they run together.
@@ -443,8 +474,11 @@ func _speak_next() -> void:
 			_clips[path] = load(path) if ResourceLoader.exists(path) else null
 		if _clips[path] != null:
 			_voice.stream = _clips[path]
+			_voice.volume_db = _vol()
 			_voice.play()
+			_duck(true)
 			return
+	_duck(false)
 
 
 # ------------------------------------------------------------------ dust
