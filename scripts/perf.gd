@@ -27,7 +27,7 @@ const UPGRADES := {
 	"gearbox": {"name": "Gearbox", "desc": "Faster shifts and closer ratios", "levels": ["Stock", "Street", "Sport", "Sequential"], "cost": [0.0, 0.04, 0.09, 0.15]},
 }
 
-## Tuning presets (build 15): Stock, Agile, Stable, Drift and Top speed. Since build 125 each car
+## Tuning presets (build 15): Stock, Agile, Stable, Drift and Top speed, and Rally since build 131. Since build 125 each car
 ## has its own (data/presets.json, from tools/tune_presets.py): every slider worked out for that car
 ## by driving it headless in a set of bends, lifts, flicks, slides and straights, so Agile really
 ## rotates more on a heavy sedan and a light hatch alike without turning unruly, Stable is planted,
@@ -40,6 +40,8 @@ const PRESETS := [
 	{"name": "Stable", "desc": "Planted and forgiving, with more traction out of bends. Slower to turn in.", "d": {"arb_f": 0.2, "arb_r": -0.25, "bias": 0.04}, "diff_add": 0.2, "aero": 1.25},
 	{"name": "Drift", "desc": "Loose rear, locked diff and lots of steering lock. Steer the slide with the throttle.", "set": {"arb_f": 0.15, "arb_r": 0.85, "diff": 1.0, "steer": 40.0, "bias": 0.55}, "final": 1.06},
 	{"name": "Top speed", "desc": "Gearing and downforce set for the most top speed on long straights.", "final": 0.88, "aero": 0.7},
+	# build 131: for gravel stages, worked out per car on loose, bumpy dirt (tools/tune_rally.py)
+	{"name": "Rally", "desc": "For gravel stages: ride height, bars, diff and gearing worked out for this car on loose, bumpy dirt, to pull out of loose bends and stay steadier over bumps and crests.", "d": {"arb_f": -0.15, "arb_r": -0.15}, "diff_add": 0.3, "final": 1.04, "ride": 0.02},
 ]
 
 static var _car_presets := {}
@@ -84,7 +86,9 @@ static func preset_tune(base: Dictionary, i: int, ride: float = 0.0) -> Dictiona
 			t[k] = float(own.tune[k])
 		if t.has("aero") and float(base.cl_a) <= 0.05:
 			t.erase("aero")
-		t["ride"] = ride
+		if not own.tune.has("ride"):
+			t["ride"] = ride   # Rally sets its own ride height; the others keep the car's
+		t["ride"] = clampf(float(t["ride"]), -0.05, 0.05)
 		t["preset"] = float(i)
 		return t
 	var stock := {"arb_f": float(base.arb_f), "arb_r": float(base.arb_r), "bias": float(base.brake_bias), "steer": float(base.steer_lock)}

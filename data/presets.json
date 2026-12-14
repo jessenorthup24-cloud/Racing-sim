@@ -48,6 +48,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 226 km/h (+1).",
 "effect":"Top speed 226 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.57,
+"arb_r":0.47,
+"bias":0.64,
+"steer":35.7,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 49 to 57%, steering lock 33 to 36\u00b0, final drive x1.04. Pulls 23% harder out of slow gravel bends.",
+"effect":"Pulls 23% harder out of slow gravel bends."
 }
 },
 "Car_010":{
@@ -98,6 +111,19 @@
 },
 "note":"On this car: final drive x0.87. Top speed 228 km/h (+2).",
 "effect":"Top speed 228 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.64,
+"arb_r":0.34,
+"bias":0.625,
+"steer":35.0,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 56 to 64%. Pulls 8% harder out of slow gravel bends.",
+"effect":"Pulls 8% harder out of slow gravel bends."
 }
 },
 "Car_011":{
@@ -148,6 +174,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 158 km/h (+3).",
 "effect":"Top speed 158 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.58,
+"arb_r":0.47,
+"bias":0.622,
+"steer":37.0,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 50 to 58%, steering lock 34 to 37\u00b0, final drive x1.08. Pulls 18% harder out of slow gravel bends.",
+"effect":"Pulls 18% harder out of slow gravel bends."
 }
 },
 "Car_015":{
@@ -198,6 +237,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 210 km/h, already geared for it.",
 "effect":"Top speed 210 km/h, already geared for it."
+},
+"5":{
+"tune":{
+"arb_f":0.41,
+"arb_r":0.28,
+"bias":0.602,
+"steer":37.5,
+"diff":0.36,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: rear bar 36 to 28%, steering lock 34 to 38\u00b0, final drive x1.04. Gets thrown about 9% less over the bumps, pulls 8% harder out of slow gravel bends.",
+"effect":"Gets thrown about 9% less over the bumps, pulls 8% harder out of slow gravel bends."
 }
 },
 "Car_021":{
@@ -248,6 +300,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 185 km/h (+1).",
 "effect":"Top speed 185 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.49,
+"arb_r":0.29,
+"bias":0.604,
+"steer":38.0,
+"diff":0.41,
+"final":1.08,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 33 to 49%, rear bar 37 to 29%, steering lock 35 to 38\u00b0, final drive x1.08. Pulls 71% harder out of slow gravel bends, gets thrown about 17% less over the bumps, though it turns 9% less in gravel bends.",
+"effect":"Pulls 71% harder out of slow gravel bends, gets thrown about 17% less over the bumps, though it turns 9% less in gravel bends."
 }
 },
 "Car_023":{
@@ -298,6 +363,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 243 km/h (+4).",
 "effect":"Top speed 243 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.42,
+"arb_r":0.44,
+"bias":0.611,
+"steer":36.4,
+"diff":0.35,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 34 to 42%, diff lock 32 to 35%, steering lock 30 to 36\u00b0. Pulls 39% harder out of slow gravel bends.",
+"effect":"Pulls 39% harder out of slow gravel bends."
 }
 },
 "Car_025":{
@@ -348,6 +426,19 @@
 },
 "note":"On this car: final drive x0.86. Top speed 245 km/h (+6).",
 "effect":"Top speed 245 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.67,
+"arb_r":0.28,
+"bias":0.629,
+"steer":39.1,
+"diff":0.35,
+"final":1.0,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 59 to 67%, steering lock 33 to 39\u00b0. Pulls 15% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Pulls 15% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "Car_027":{
@@ -398,6 +489,19 @@
 },
 "note":"On this car: final drive x1.03. Top speed 289 km/h, already geared for it.",
 "effect":"Top speed 289 km/h, already geared for it."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.46,
+"bias":0.637,
+"steer":37.0,
+"diff":0.8,
+"final":1.0,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, diff lock 27 to 80%, steering lock 34 to 37\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_028":{
@@ -448,6 +552,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 232 km/h (+5).",
 "effect":"Top speed 232 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.232,
+"arb_r":0.3,
+"bias":0.639,
+"steer":33.7,
+"diff":0.5,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 31 to 23%, rear bar 40 to 30%, diff lock 36 to 50%, steering lock 31 to 34\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_029":{
@@ -498,6 +615,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 212 km/h (+1).",
 "effect":"Top speed 212 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.53,
+"arb_r":0.37,
+"bias":0.613,
+"steer":37.4,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 45 to 53%, steering lock 31 to 37\u00b0. Pulls 14% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Pulls 14% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "Car_030":{
@@ -548,6 +678,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 219 km/h (+4).",
 "effect":"Top speed 219 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.51,
+"arb_r":0.28,
+"bias":0.636,
+"steer":36.4,
+"diff":0.35,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 43 to 51%, diff lock 42 to 35%, steering lock 30 to 36\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_032":{
@@ -598,6 +741,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 244 km/h (+2).",
 "effect":"Top speed 244 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.63,
+"arb_r":0.42,
+"bias":0.601,
+"steer":33.2,
+"diff":0.35,
+"final":1.0,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 55 to 63%, diff lock 36 to 35%. Pulls 17% harder out of slow gravel bends.",
+"effect":"Pulls 17% harder out of slow gravel bends."
 }
 },
 "Car_034":{
@@ -648,6 +804,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 211 km/h, already geared for it.",
 "effect":"Top speed 211 km/h, already geared for it."
+},
+"5":{
+"tune":{
+"arb_f":0.49,
+"arb_r":0.32,
+"bias":0.601,
+"steer":36.5,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 33 to 49%, rear bar 40 to 32%, steering lock 30 to 36\u00b0, final drive x1.04. Pulls 95% harder out of slow gravel bends, gets thrown about 12% less over the bumps, though it turns 11% less in gravel bends.",
+"effect":"Pulls 95% harder out of slow gravel bends, gets thrown about 12% less over the bumps, though it turns 11% less in gravel bends."
 }
 },
 "Car_035":{
@@ -698,6 +867,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 221 km/h (+2).",
 "effect":"Top speed 221 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.43,
+"arb_r":0.24,
+"bias":0.632,
+"steer":33.9,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 35 to 43%, rear bar 32 to 24%, final drive x1.08. Pulls 58% harder out of slow gravel bends.",
+"effect":"Pulls 58% harder out of slow gravel bends."
 }
 },
 "Car_036":{
@@ -748,6 +930,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 215 km/h (+3).",
 "effect":"Top speed 215 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.59,
+"arb_r":0.47,
+"bias":0.631,
+"steer":37.7,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: rear bar 39 to 47%, steering lock 35 to 38\u00b0. Turns 4% further in gravel bends, hits its bump stops 3% less over rough gravel.",
+"effect":"Turns 4% further in gravel bends, hits its bump stops 3% less over rough gravel."
 }
 },
 "Car_038":{
@@ -798,6 +993,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 214 km/h (+3).",
 "effect":"Top speed 214 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.62,
+"arb_r":0.47,
+"bias":0.619,
+"steer":30.7,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 54 to 62%, final drive x1.08. Pulls 11% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel.",
+"effect":"Pulls 11% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel."
 }
 },
 "Car_039":{
@@ -848,6 +1056,19 @@
 },
 "note":"On this car: final drive x0.94. Top speed 180 km/h (+1).",
 "effect":"Top speed 180 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.53,
+"arb_r":0.45,
+"bias":0.626,
+"steer":38.7,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 45 to 53%, steering lock 33 to 39\u00b0. Pulls 29% harder out of slow gravel bends, hits its bump stops 3% less over rough gravel.",
+"effect":"Pulls 29% harder out of slow gravel bends, hits its bump stops 3% less over rough gravel."
 }
 },
 "Car_040":{
@@ -898,6 +1119,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 182 km/h (+2).",
 "effect":"Top speed 182 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.59,
+"arb_r":0.22,
+"bias":0.634,
+"steer":40.0,
+"diff":0.35,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 51 to 59%, steering lock 34 to 40\u00b0. Pulls 18% harder out of slow gravel bends.",
+"effect":"Pulls 18% harder out of slow gravel bends."
 }
 },
 "Car_041":{
@@ -948,6 +1182,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 236 km/h (+3).",
 "effect":"Top speed 236 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.42,
+"arb_r":0.31,
+"bias":0.62,
+"steer":35.6,
+"diff":0.35,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: diff lock 46 to 35%, final drive x1.08. Gets thrown about 20% less over the bumps, hits its bump stops 3% less over rough gravel.",
+"effect":"Gets thrown about 20% less over the bumps, hits its bump stops 3% less over rough gravel."
 }
 },
 "Car_044":{
@@ -1002,6 +1249,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 455 km/h (+21).",
 "effect":"Top speed 455 km/h (+21)."
+},
+"5":{
+"tune":{
+"arb_f":0.55,
+"arb_r":0.33,
+"bias":0.626,
+"steer":32.9,
+"diff":0.5,
+"final":1.04,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 47 to 55%, diff lock 42 to 50%, final drive x1.04. Gets thrown about 16% less over the bumps, pulls 10% harder out of slow gravel bends.",
+"effect":"Gets thrown about 16% less over the bumps, pulls 10% harder out of slow gravel bends."
 }
 },
 "Car_045":{
@@ -1056,6 +1317,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 421 km/h (+10).",
 "effect":"Top speed 421 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.493,
+"arb_r":0.077,
+"bias":0.623,
+"steer":33.8,
+"diff":0.56,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 55 to 49%, rear bar 21 to 8%. Pulls 12% harder out of slow gravel bends, gets thrown about 9% less over the bumps.",
+"effect":"Pulls 12% harder out of slow gravel bends, gets thrown about 9% less over the bumps."
 }
 },
 "Car_046":{
@@ -1110,6 +1385,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 325 km/h (+8).",
 "effect":"Top speed 325 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.34,
+"arb_r":0.28,
+"bias":0.607,
+"steer":37.9,
+"diff":0.5,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 37 to 50%, steering lock 32 to 38\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_047":{
@@ -1164,6 +1453,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 295 km/h (+7).",
 "effect":"Top speed 295 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.44,
+"arb_r":0.315,
+"bias":0.625,
+"steer":34.4,
+"diff":0.0,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 48 to 44%, rear bar 42 to 32%, final drive x1.04. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_048":{
@@ -1218,6 +1521,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 325 km/h (+7).",
 "effect":"Top speed 325 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.515,
+"arb_r":0.227,
+"bias":0.631,
+"steer":31.8,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 58 to 52%, rear bar 41 to 23%, diff lock 53 to 35%. Pulls 18% harder out of slow gravel bends.",
+"effect":"Pulls 18% harder out of slow gravel bends."
 }
 },
 "Car_049":{
@@ -1272,6 +1589,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 315 km/h (+4).",
 "effect":"Top speed 315 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.165,
+"arb_r":0.22,
+"bias":0.62,
+"steer":31.2,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 33 to 16%, rear bar 44 to 22%. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_050":{
@@ -1322,6 +1653,19 @@
 },
 "note":"On this car: final drive x0.86. Top speed 288 km/h (+6).",
 "effect":"Top speed 288 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.54,
+"arb_r":0.34,
+"bias":0.603,
+"steer":40.0,
+"diff":0.0,
+"final":1.04,
+"ride":0.05
+},
+"note":"On this car: ride height +50 mm, steering lock 35 to 40\u00b0, final drive x1.04. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_051":{
@@ -1376,6 +1720,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 320 km/h (+6).",
 "effect":"Top speed 320 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.2,
+"arb_r":0.0,
+"bias":0.619,
+"steer":40.0,
+"diff":0.25,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 40 to 20%, rear bar 28 to 0%, steering lock 34 to 40\u00b0. Pulls 22% harder out of slow gravel bends, though it turns 5% less in gravel bends.",
+"effect":"Pulls 22% harder out of slow gravel bends, though it turns 5% less in gravel bends."
 }
 },
 "Car_052":{
@@ -1430,6 +1788,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 328 km/h (+4).",
 "effect":"Top speed 328 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.62,
+"arb_r":0.48,
+"bias":0.619,
+"steer":34.9,
+"diff":0.5,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 54 to 62%, diff lock 48 to 50%. Gets thrown about 10% less over the bumps.",
+"effect":"Gets thrown about 10% less over the bumps."
 }
 },
 "Car_053":{
@@ -1484,6 +1856,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 319 km/h (+4).",
 "effect":"Top speed 319 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.33,
+"arb_r":0.21,
+"bias":0.634,
+"steer":33.0,
+"diff":0.0,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_054":{
@@ -1538,6 +1924,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 248 km/h (+4).",
 "effect":"Top speed 248 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.262,
+"arb_r":0.165,
+"bias":0.639,
+"steer":37.7,
+"diff":0.65,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 35 to 26%, rear bar 22 to 16%, diff lock 30 to 65%, steering lock 35 to 38\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_055":{
@@ -1588,6 +1988,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 263 km/h (+4).",
 "effect":"Top speed 263 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.17,
+"arb_r":0.245,
+"bias":0.617,
+"steer":30.0,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 34 to 17%, rear bar 49 to 24%. Pulls 5% harder out of slow gravel bends.",
+"effect":"Pulls 5% harder out of slow gravel bends."
 }
 },
 "Car_058":{
@@ -1638,6 +2051,19 @@
 },
 "note":"On this car: final drive x0.86. Top speed 177 km/h (+3).",
 "effect":"Top speed 177 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.34,
+"arb_r":0.39,
+"bias":0.636,
+"steer":36.1,
+"diff":0.2,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: rear bar 47 to 39%, diff lock 33 to 20%, steering lock 30 to 36\u00b0. Hits its bump stops 15% less over rough gravel, gets thrown about 12% less over the bumps.",
+"effect":"Hits its bump stops 15% less over rough gravel, gets thrown about 12% less over the bumps."
 }
 },
 "Car_059":{
@@ -1688,6 +2114,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 265 km/h (+2).",
 "effect":"Top speed 265 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.18,
+"arb_r":0.067,
+"bias":0.59,
+"steer":39.8,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 60 to 18%, rear bar 49 to 7%, steering lock 34 to 40\u00b0, brake bias 62 to 59% front, final drive x1.08. Gets thrown about 16% less over the bumps.",
+"effect":"Gets thrown about 16% less over the bumps."
 }
 },
 "Car_060":{
@@ -1742,6 +2181,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 332 km/h (+5).",
 "effect":"Top speed 332 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.329,
+"arb_r":0.28,
+"bias":0.609,
+"steer":32.0,
+"diff":0.36,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 47 to 33%, rear bar 40 to 28%. Gets thrown about 9% less over the bumps.",
+"effect":"Gets thrown about 9% less over the bumps."
 }
 },
 "Car_061":{
@@ -1792,6 +2245,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 232 km/h (+5).",
 "effect":"Top speed 232 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.28,
+"bias":0.636,
+"steer":38.1,
+"diff":0.0,
+"final":1.0,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 38 to 46%, steering lock 32 to 38\u00b0. Pulls 12% harder out of slow gravel bends.",
+"effect":"Pulls 12% harder out of slow gravel bends."
 }
 },
 "Car_062":{
@@ -1846,6 +2312,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 466 km/h (+16).",
 "effect":"Top speed 466 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.62,
+"arb_r":0.33,
+"bias":0.613,
+"steer":33.9,
+"diff":0.51,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 54 to 62%, steering lock 31 to 34\u00b0. Pulls 7% harder out of slow gravel bends.",
+"effect":"Pulls 7% harder out of slow gravel bends."
 }
 },
 "Car_063":{
@@ -1900,6 +2380,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 317 km/h (+4).",
 "effect":"Top speed 317 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.49,
+"arb_r":0.44,
+"bias":0.625,
+"steer":34.5,
+"diff":0.0,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 41 to 49%, steering lock 32 to 34\u00b0, final drive x1.04. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_065":{
@@ -1950,6 +2444,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 279 km/h (+3).",
 "effect":"Top speed 279 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.39,
+"bias":0.635,
+"steer":35.1,
+"diff":0.33,
+"final":1.0,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 38 to 46%, steering lock 32 to 35\u00b0. Pulls 10% harder out of slow gravel bends.",
+"effect":"Pulls 10% harder out of slow gravel bends."
 }
 },
 "Car_066":{
@@ -2000,6 +2507,19 @@
 },
 "note":"On this car: final drive x0.87. Top speed 278 km/h (+3).",
 "effect":"Top speed 278 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.51,
+"arb_r":0.22,
+"bias":0.621,
+"steer":40.0,
+"diff":0.3,
+"final":1.0,
+"ride":0.05
+},
+"note":"On this car: ride height +50 mm, steering lock 34 to 40\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_067":{
@@ -2050,6 +2570,19 @@
 },
 "note":"On this car: final drive x0.95. Top speed 166 km/h (+1).",
 "effect":"Top speed 166 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.27,
+"arb_r":0.04,
+"bias":0.615,
+"steer":40.0,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 38 to 27%, rear bar 24 to 4%, steering lock 34 to 40\u00b0, final drive x1.04. Pulls 16% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Pulls 16% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "Car_068":{
@@ -2104,6 +2637,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 352 km/h (+7).",
 "effect":"Top speed 352 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.365,
+"arb_r":0.095,
+"bias":0.62,
+"steer":40.0,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 57 to 36%, rear bar 35 to 10%, diff lock 50 to 35%, steering lock 34 to 40\u00b0, final drive x1.08. Gets thrown about 23% less over the bumps, pulls 15% harder out of slow gravel bends.",
+"effect":"Gets thrown about 23% less over the bumps, pulls 15% harder out of slow gravel bends."
 }
 },
 "Car_069":{
@@ -2154,6 +2701,19 @@
 },
 "note":"On this car: final drive x0.86. Top speed 272 km/h (+5).",
 "effect":"Top speed 272 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.58,
+"arb_r":0.23,
+"bias":0.583,
+"steer":40.0,
+"diff":0.39,
+"final":1.04,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, steering lock 36 to 40\u00b0, brake bias 61 to 58% front, final drive x1.04. Gets thrown about 15% less over the bumps.",
+"effect":"Gets thrown about 15% less over the bumps."
 }
 },
 "Car_070":{
@@ -2204,6 +2764,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 292 km/h (+3).",
 "effect":"Top speed 292 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.47,
+"arb_r":0.46,
+"bias":0.614,
+"steer":30.5,
+"diff":0.35,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 39 to 47%, diff lock 48 to 35%. Pulls 14% harder out of slow gravel bends, gets thrown about 11% less over the bumps.",
+"effect":"Pulls 14% harder out of slow gravel bends, gets thrown about 11% less over the bumps."
 }
 },
 "Car_071":{
@@ -2258,6 +2831,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 365 km/h (+1).",
 "effect":"Top speed 365 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.345,
+"arb_r":0.145,
+"bias":0.626,
+"steer":37.2,
+"diff":0.53,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 46 to 34%, rear bar 30 to 14%, steering lock 31 to 37\u00b0. Pulls 9% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel.",
+"effect":"Pulls 9% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel."
 }
 },
 "Car_072":{
@@ -2312,6 +2899,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 331 km/h (+4).",
 "effect":"Top speed 331 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.34,
+"arb_r":0.08,
+"bias":0.598,
+"steer":33.4,
+"diff":0.29,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 52 to 34%, rear bar 32 to 8%, brake bias 63 to 60% front. Pulls 14% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Pulls 14% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "Car_073":{
@@ -2362,6 +2963,19 @@
 },
 "note":"On this car: final drive x0.94. Top speed 183 km/h (+1).",
 "effect":"Top speed 183 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.242,
+"arb_r":0.064,
+"bias":0.618,
+"steer":39.3,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 54 to 24%, rear bar 48 to 6%, steering lock 33 to 39\u00b0, final drive x1.08. Gets thrown about 19% less over the bumps, pulls 16% harder out of slow gravel bends, though it turns 6% less in gravel bends.",
+"effect":"Gets thrown about 19% less over the bumps, pulls 16% harder out of slow gravel bends, though it turns 6% less in gravel bends."
 }
 },
 "Car_074":{
@@ -2416,6 +3030,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 444 km/h (+9).",
 "effect":"Top speed 444 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.255,
+"arb_r":0.367,
+"bias":0.634,
+"steer":33.2,
+"diff":0.8,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 34 to 26%, rear bar 49 to 37%, diff lock 46 to 80%. Gets thrown about 13% less over the bumps.",
+"effect":"Gets thrown about 13% less over the bumps."
 }
 },
 "Car_075":{
@@ -2470,6 +3098,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 321 km/h (+5).",
 "effect":"Top speed 321 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.38,
+"arb_r":0.25,
+"bias":0.604,
+"steer":33.4,
+"diff":0.0,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_076":{
@@ -2524,6 +3166,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 452 km/h (+16).",
 "effect":"Top speed 452 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.22,
+"arb_r":0.25,
+"bias":0.577,
+"steer":37.7,
+"diff":0.5,
+"final":1.04,
+"ride":0.03,
+"aero":1.0
+},
+"note":"On this car: ride height +30 mm, front bar 30 to 22%, diff lock 40 to 50%, steering lock 32 to 38\u00b0, brake bias 61 to 58% front, final drive x1.04. Gets thrown about 9% less over the bumps, hits its bump stops 6% less over rough gravel.",
+"effect":"Gets thrown about 9% less over the bumps, hits its bump stops 6% less over rough gravel."
 }
 },
 "Car_077":{
@@ -2578,6 +3234,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 331 km/h (+5).",
 "effect":"Top speed 331 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.247,
+"arb_r":0.262,
+"bias":0.583,
+"steer":30.8,
+"diff":0.5,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 33 to 25%, rear bar 35 to 26%, diff lock 39 to 50%, brake bias 61 to 58% front, final drive x1.04. Gets thrown about 11% less over the bumps, hits its bump stops 4% less over rough gravel.",
+"effect":"Gets thrown about 11% less over the bumps, hits its bump stops 4% less over rough gravel."
 }
 },
 "Car_078":{
@@ -2632,6 +3302,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 400 km/h (+11).",
 "effect":"Top speed 400 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.221,
+"arb_r":0.019,
+"bias":0.574,
+"steer":40.0,
+"diff":0.3,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 47 to 22%, rear bar 33 to 2%, steering lock 35 to 40\u00b0, brake bias 60 to 57% front. Pulls 10% harder out of slow gravel bends, gets thrown about 9% less over the bumps, though it turns 5% less in gravel bends.",
+"effect":"Pulls 10% harder out of slow gravel bends, gets thrown about 9% less over the bumps, though it turns 5% less in gravel bends."
 }
 },
 "Car_079":{
@@ -2686,6 +3370,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 384 km/h (+6).",
 "effect":"Top speed 384 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.56,
+"arb_r":0.22,
+"bias":0.6,
+"steer":36.4,
+"diff":0.27,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 48 to 56%, steering lock 30 to 36\u00b0. Gets thrown about 8% less over the bumps.",
+"effect":"Gets thrown about 8% less over the bumps."
 }
 },
 "Car_080":{
@@ -2736,6 +3434,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 276 km/h (+4).",
 "effect":"Top speed 276 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.38,
+"arb_r":0.28,
+"bias":0.604,
+"steer":33.0,
+"diff":0.25,
+"final":1.0,
+"ride":0.035
+},
+"note":"On this car: ride height +35 mm, front bar 30 to 38%, steering lock 30 to 33\u00b0. Pulls 22% harder out of slow gravel bends.",
+"effect":"Pulls 22% harder out of slow gravel bends."
 }
 },
 "Car_081":{
@@ -2790,6 +3501,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 359 km/h (+5).",
 "effect":"Top speed 359 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.53,
+"arb_r":0.35,
+"bias":0.627,
+"steer":33.5,
+"diff":0.65,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 35 to 65%, steering lock 30 to 34\u00b0, final drive x1.08. Gets thrown about 17% less over the bumps.",
+"effect":"Gets thrown about 17% less over the bumps."
 }
 },
 "Car_082":{
@@ -2844,6 +3569,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 352 km/h (+9).",
 "effect":"Top speed 352 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.114,
+"arb_r":0.114,
+"bias":0.625,
+"steer":40.0,
+"diff":0.65,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 38 to 11%, rear bar 38 to 11%, diff lock 44 to 65%, steering lock 35 to 40\u00b0. Gets thrown about 16% less over the bumps.",
+"effect":"Gets thrown about 16% less over the bumps."
 }
 },
 "Car_084":{
@@ -2898,6 +3637,20 @@
 },
 "note":"On this car: final drive x0.92, downforce 60%. Top speed 340 km/h (+5).",
 "effect":"Top speed 340 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.239,
+"arb_r":0.025,
+"bias":0.622,
+"steer":37.8,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 53 to 24%, rear bar 35 to 2%, diff lock 45 to 35%, steering lock 35 to 38\u00b0. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_085":{
@@ -2952,6 +3705,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 298 km/h (+4).",
 "effect":"Top speed 298 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.59,
+"arb_r":0.44,
+"bias":0.629,
+"steer":32.1,
+"diff":0.0,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_086":{
@@ -3006,6 +3773,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 451 km/h (+12).",
 "effect":"Top speed 451 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.59,
+"arb_r":0.33,
+"bias":0.572,
+"steer":33.7,
+"diff":0.4,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 51 to 59%, brake bias 60 to 57% front, final drive x1.04. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_087":{
@@ -3060,6 +3841,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 343 km/h (+10).",
 "effect":"Top speed 343 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.485,
+"arb_r":0.107,
+"bias":0.608,
+"steer":31.3,
+"diff":0.29,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 54 to 48%, rear bar 25 to 11%. Pulls 14% harder out of slow gravel bends.",
+"effect":"Pulls 14% harder out of slow gravel bends."
 }
 },
 "Car_088":{
@@ -3114,6 +3909,20 @@
 },
 "note":"On this car: final drive x0.94, downforce 60%. Top speed 286 km/h (+2).",
 "effect":"Top speed 286 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.53,
+"arb_r":0.39,
+"bias":0.636,
+"steer":30.3,
+"diff":0.57,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 45 to 53%. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_089":{
@@ -3164,6 +3973,19 @@
 },
 "note":"On this car: final drive x0.87. Top speed 274 km/h (+4).",
 "effect":"Top speed 274 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.273,
+"arb_r":0.252,
+"bias":0.616,
+"steer":35.5,
+"diff":0.47,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 39 to 27%, rear bar 36 to 25%, final drive x1.04. Pulls 7% harder out of slow gravel bends.",
+"effect":"Pulls 7% harder out of slow gravel bends."
 }
 },
 "Car_090":{
@@ -3218,6 +4040,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 405 km/h (+14).",
 "effect":"Top speed 405 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.367,
+"arb_r":0.277,
+"bias":0.638,
+"steer":31.5,
+"diff":0.8,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 49 to 37%, rear bar 37 to 28%, diff lock 52 to 80%. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_091":{
@@ -3272,6 +4108,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 319 km/h (+3).",
 "effect":"Top speed 319 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.478,
+"arb_r":0.197,
+"bias":0.595,
+"steer":37.6,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 53 to 48%, rear bar 37 to 20%, steering lock 32 to 38\u00b0, brake bias 62 to 60% front. Pulls 20% harder out of slow gravel bends, gets thrown about 12% less over the bumps, though it turns 5% less in gravel bends.",
+"effect":"Pulls 20% harder out of slow gravel bends, gets thrown about 12% less over the bumps, though it turns 5% less in gravel bends."
 }
 },
 "Car_092":{
@@ -3326,6 +4176,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 396 km/h (+11).",
 "effect":"Top speed 396 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.4,
+"arb_r":0.5,
+"bias":0.58,
+"steer":34.6,
+"diff":0.53,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, steering lock 32 to 35\u00b0, brake bias 61 to 58% front. Gets thrown about 11% less over the bumps.",
+"effect":"Gets thrown about 11% less over the bumps."
 }
 },
 "Car_094":{
@@ -3380,6 +4244,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 377 km/h (+9).",
 "effect":"Top speed 377 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.53,
+"arb_r":0.35,
+"bias":0.616,
+"steer":34.2,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 45 to 53%, rear bar 43 to 35%, diff lock 45 to 35%, steering lock 31 to 34\u00b0. Pulls 13% harder out of slow gravel bends, gets thrown about 9% less over the bumps, though it turns 5% less in gravel bends.",
+"effect":"Pulls 13% harder out of slow gravel bends, gets thrown about 9% less over the bumps, though it turns 5% less in gravel bends."
 }
 },
 "Car_095":{
@@ -3430,6 +4308,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 271 km/h (+3).",
 "effect":"Top speed 271 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.48,
+"bias":0.604,
+"steer":34.2,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 38 to 46%. Pulls 19% harder out of slow gravel bends.",
+"effect":"Pulls 19% harder out of slow gravel bends."
 }
 },
 "Car_096":{
@@ -3480,6 +4371,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 228 km/h (+2).",
 "effect":"Top speed 228 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.312,
+"arb_r":0.367,
+"bias":0.61,
+"steer":37.8,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: rear bar 49 to 37%, steering lock 32 to 38\u00b0. Pulls 54% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel, though it turns 5% less in gravel bends.",
+"effect":"Pulls 54% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel, though it turns 5% less in gravel bends."
 }
 },
 "Car_097":{
@@ -3534,6 +4438,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 466 km/h (+13).",
 "effect":"Top speed 466 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.38,
+"arb_r":0.27,
+"bias":0.601,
+"steer":34.2,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: diff lock 26 to 35%, steering lock 31 to 34\u00b0, final drive x1.08. Pulls 7% harder out of slow gravel bends.",
+"effect":"Pulls 7% harder out of slow gravel bends."
 }
 },
 "Car_098":{
@@ -3584,6 +4502,19 @@
 },
 "note":"On this car: final drive x0.87. Top speed 230 km/h (+3).",
 "effect":"Top speed 230 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.47,
+"arb_r":0.3,
+"bias":0.633,
+"steer":35.4,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 39 to 47%, steering lock 32 to 35\u00b0. Pulls 17% harder out of slow gravel bends.",
+"effect":"Pulls 17% harder out of slow gravel bends."
 }
 },
 "Car_099":{
@@ -3634,6 +4565,19 @@
 },
 "note":"On this car: final drive x1.03. Top speed 283 km/h (+1).",
 "effect":"Top speed 283 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.435,
+"arb_r":0.36,
+"bias":0.621,
+"steer":35.2,
+"diff":0.27,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 58 to 44%, rear bar 48 to 36%. Gets thrown about 9% less over the bumps.",
+"effect":"Gets thrown about 9% less over the bumps."
 }
 },
 "Car_100":{
@@ -3688,6 +4632,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 329 km/h (+3).",
 "effect":"Top speed 329 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.257,
+"arb_r":0.043,
+"bias":0.609,
+"steer":32.4,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 59 to 26%, rear bar 41 to 4%, diff lock 25 to 35%. Gets thrown about 9% less over the bumps, pulls 9% harder out of slow gravel bends.",
+"effect":"Gets thrown about 9% less over the bumps, pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_101":{
@@ -3742,6 +4700,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 424 km/h (+13).",
 "effect":"Top speed 424 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.5,
+"arb_r":0.45,
+"bias":0.637,
+"steer":35.9,
+"diff":0.5,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 38 to 50%, final drive x1.08. Gets thrown about 15% less over the bumps.",
+"effect":"Gets thrown about 15% less over the bumps."
 }
 },
 "Car_102":{
@@ -3796,6 +4768,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 315 km/h, already geared for it.",
 "effect":"Top speed 315 km/h, already geared for it."
+},
+"5":{
+"tune":{
+"arb_f":0.315,
+"arb_r":0.273,
+"bias":0.63,
+"steer":31.4,
+"diff":0.5,
+"final":1.04,
+"ride":0.03,
+"aero":1.0
+},
+"note":"On this car: ride height +30 mm, front bar 45 to 32%, rear bar 39 to 27%, diff lock 26 to 50%, final drive x1.04. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_103":{
@@ -3846,6 +4832,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 275 km/h (+3).",
 "effect":"Top speed 275 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.427,
+"arb_r":0.345,
+"bias":0.612,
+"steer":36.5,
+"diff":0.35,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 57 to 43%, rear bar 46 to 34%, diff lock 0 to 35%, steering lock 34 to 36\u00b0. Gets thrown about 13% less over the bumps.",
+"effect":"Gets thrown about 13% less over the bumps."
 }
 },
 "Car_104":{
@@ -3900,6 +4899,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 378 km/h (+6).",
 "effect":"Top speed 378 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.45,
+"arb_r":0.13,
+"bias":0.62,
+"steer":30.6,
+"diff":0.37,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 37 to 45%, rear bar 21 to 13%. Pulls 27% harder out of slow gravel bends, gets thrown about 21% less over the bumps, though it turns 7% less in gravel bends.",
+"effect":"Pulls 27% harder out of slow gravel bends, gets thrown about 21% less over the bumps, though it turns 7% less in gravel bends."
 }
 },
 "Car_105":{
@@ -3950,6 +4963,19 @@
 },
 "note":"On this car: final drive x0.94. Top speed 182 km/h (+2).",
 "effect":"Top speed 182 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.455,
+"arb_r":0.077,
+"bias":0.61,
+"steer":37.7,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 50 to 46%, rear bar 21 to 8%, steering lock 32 to 38\u00b0, final drive x1.08. Pulls 16% harder out of slow gravel bends, gets thrown about 8% less over the bumps.",
+"effect":"Pulls 16% harder out of slow gravel bends, gets thrown about 8% less over the bumps."
 }
 },
 "Car_106":{
@@ -4004,6 +5030,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 285 km/h (+6).",
 "effect":"Top speed 285 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.32,
+"arb_r":0.25,
+"bias":0.581,
+"steer":31.4,
+"diff":0.65,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 40 to 65%, brake bias 61 to 58% front. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_107":{
@@ -4054,6 +5094,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 257 km/h (+5).",
 "effect":"Top speed 257 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.455,
+"arb_r":0.345,
+"bias":0.615,
+"steer":39.3,
+"diff":0.35,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 50 to 46%, rear bar 46 to 34%, diff lock 39 to 35%, steering lock 33 to 39\u00b0, final drive x1.04. Gets thrown about 15% less over the bumps, pulls 11% harder out of slow gravel bends.",
+"effect":"Gets thrown about 15% less over the bumps, pulls 11% harder out of slow gravel bends."
 }
 },
 "Car_108":{
@@ -4108,6 +5161,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 396 km/h (+9).",
 "effect":"Top speed 396 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.232,
+"arb_r":0.158,
+"bias":0.634,
+"steer":38.0,
+"diff":0.5,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 31 to 23%, rear bar 21 to 16%, diff lock 60 to 50%, steering lock 32 to 38\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_109":{
@@ -4158,6 +5225,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 207 km/h (+1).",
 "effect":"Top speed 207 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.5,
+"arb_r":0.49,
+"bias":0.61,
+"steer":38.4,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 42 to 50%, steering lock 35 to 38\u00b0, final drive x1.08. Pulls 30% harder out of slow gravel bends.",
+"effect":"Pulls 30% harder out of slow gravel bends."
 }
 },
 "Car_110":{
@@ -4212,6 +5292,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 370 km/h (+10).",
 "effect":"Top speed 370 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.53,
+"arb_r":0.44,
+"bias":0.606,
+"steer":36.6,
+"diff":0.32,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, steering lock 34 to 37\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_111":{
@@ -4266,6 +5360,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 386 km/h (+9).",
 "effect":"Top speed 386 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.6,
+"arb_r":0.25,
+"bias":0.606,
+"steer":30.7,
+"diff":0.54,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm. Hits its bump stops 9% less over rough gravel.",
+"effect":"Hits its bump stops 9% less over rough gravel."
 }
 },
 "Car_114":{
@@ -4316,6 +5424,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 275 km/h (+1).",
 "effect":"Top speed 275 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.62,
+"arb_r":0.29,
+"bias":0.618,
+"steer":34.5,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 54 to 62%, steering lock 32 to 34\u00b0. Pulls 13% harder out of slow gravel bends.",
+"effect":"Pulls 13% harder out of slow gravel bends."
 }
 },
 "Car_115":{
@@ -4366,6 +5487,19 @@
 },
 "note":"On this car: final drive x0.95. Top speed 185 km/h (+1).",
 "effect":"Top speed 185 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.224,
+"arb_r":0.025,
+"bias":0.632,
+"steer":36.2,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 48 to 22%, rear bar 35 to 2%, steering lock 33 to 36\u00b0, final drive x1.04. Gets thrown about 22% less over the bumps, pulls 5% harder out of slow gravel bends.",
+"effect":"Gets thrown about 22% less over the bumps, pulls 5% harder out of slow gravel bends."
 }
 },
 "Car_117":{
@@ -4416,6 +5550,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 299 km/h (+5).",
 "effect":"Top speed 299 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.23,
+"arb_r":0.23,
+"bias":0.579,
+"steer":31.6,
+"diff":0.5,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 46 to 23%, rear bar 46 to 23%, diff lock 37 to 50%, brake bias 61 to 58% front, final drive x1.08. Gets thrown about 13% less over the bumps.",
+"effect":"Gets thrown about 13% less over the bumps."
 }
 },
 "Car_118":{
@@ -4466,6 +5613,19 @@
 },
 "note":"On this car: final drive x0.94. Top speed 174 km/h (+2).",
 "effect":"Top speed 174 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.43,
+"arb_r":0.11,
+"bias":0.63,
+"steer":34.2,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 54 to 43%, rear bar 38 to 11%, final drive x1.08. Pulls 30% harder out of slow gravel bends, gets thrown about 16% less over the bumps, though it turns 4% less in gravel bends.",
+"effect":"Pulls 30% harder out of slow gravel bends, gets thrown about 16% less over the bumps, though it turns 4% less in gravel bends."
 }
 },
 "Car_119":{
@@ -4520,6 +5680,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 469 km/h (+14).",
 "effect":"Top speed 469 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.47,
+"arb_r":0.38,
+"bias":0.632,
+"steer":33.4,
+"diff":0.5,
+"final":1.04,
+"ride":0.03,
+"aero":1.0
+},
+"note":"On this car: ride height +30 mm, front bar 39 to 47%, diff lock 45 to 50%, final drive x1.04. Pulls 10% harder out of slow gravel bends.",
+"effect":"Pulls 10% harder out of slow gravel bends."
 }
 },
 "Car_120":{
@@ -4574,6 +5748,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 412 km/h (+10).",
 "effect":"Top speed 412 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.458,
+"arb_r":0.273,
+"bias":0.618,
+"steer":34.6,
+"diff":0.65,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 54 to 46%, rear bar 39 to 27%, diff lock 52 to 65%, final drive x1.04. Gets thrown about 24% less over the bumps.",
+"effect":"Gets thrown about 24% less over the bumps."
 }
 },
 "Car_122":{
@@ -4628,6 +5816,20 @@
 },
 "note":"On this car: final drive x0.92, downforce 60%. Top speed 324 km/h (+3).",
 "effect":"Top speed 324 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.45,
+"arb_r":0.31,
+"bias":0.575,
+"steer":31.3,
+"diff":0.0,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, brake bias 60 to 57% front, final drive x1.08. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_123":{
@@ -4682,6 +5884,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 394 km/h (+8).",
 "effect":"Top speed 394 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.345,
+"arb_r":0.09,
+"bias":0.623,
+"steer":37.3,
+"diff":0.28,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 53 to 34%, rear bar 34 to 9%, steering lock 31 to 37\u00b0. Pulls 12% harder out of slow gravel bends.",
+"effect":"Pulls 12% harder out of slow gravel bends."
 }
 },
 "Car_124":{
@@ -4736,6 +5952,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 345 km/h (+8).",
 "effect":"Top speed 345 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.365,
+"arb_r":0.035,
+"bias":0.606,
+"steer":35.2,
+"diff":0.5,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 57 to 36%, rear bar 23 to 4%, steering lock 32 to 35\u00b0, final drive x1.08. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_125":{
@@ -4790,6 +6020,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 446 km/h (+12).",
 "effect":"Top speed 446 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.485,
+"arb_r":0.115,
+"bias":0.638,
+"steer":34.8,
+"diff":0.35,
+"final":1.08,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 54 to 48%, rear bar 26 to 12%, final drive x1.08. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_126":{
@@ -4844,6 +6088,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 308 km/h (+6).",
 "effect":"Top speed 308 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.56,
+"arb_r":0.26,
+"bias":0.609,
+"steer":33.2,
+"diff":0.0,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 48 to 56%, rear bar 34 to 26%, steering lock 30 to 33\u00b0, final drive x1.04. Pulls 29% harder out of slow gravel bends, though it turns 6% less in gravel bends.",
+"effect":"Pulls 29% harder out of slow gravel bends, though it turns 6% less in gravel bends."
 }
 },
 "Car_127":{
@@ -4898,6 +6156,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 350 km/h (+3).",
 "effect":"Top speed 350 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.3,
+"arb_r":0.09,
+"bias":0.632,
+"steer":34.5,
+"diff":0.36,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 44 to 30%, rear bar 34 to 9%, steering lock 32 to 34\u00b0. Pulls 20% harder out of slow gravel bends, gets thrown about 10% less over the bumps.",
+"effect":"Pulls 20% harder out of slow gravel bends, gets thrown about 10% less over the bumps."
 }
 },
 "Car_128":{
@@ -4952,6 +6224,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 338 km/h (+7).",
 "effect":"Top speed 338 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.224,
+"arb_r":0.0,
+"bias":0.611,
+"steer":38.8,
+"diff":0.5,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 48 to 22%, rear bar 23 to 0%, diff lock 31 to 50%, steering lock 36 to 39\u00b0, final drive x1.04. Gets thrown about 19% less over the bumps.",
+"effect":"Gets thrown about 19% less over the bumps."
 }
 },
 "Car_129":{
@@ -5006,6 +6292,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 369 km/h (+7).",
 "effect":"Top speed 369 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.285,
+"arb_r":0.13,
+"bias":0.615,
+"steer":38.5,
+"diff":0.46,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 57 to 28%, rear bar 26 to 13%, steering lock 32 to 38\u00b0. Gets thrown about 11% less over the bumps, hits its bump stops 9% less over rough gravel.",
+"effect":"Gets thrown about 11% less over the bumps, hits its bump stops 9% less over rough gravel."
 }
 },
 "Car_130":{
@@ -5060,6 +6360,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 441 km/h (+15).",
 "effect":"Top speed 441 km/h (+15)."
+},
+"5":{
+"tune":{
+"arb_f":0.33,
+"arb_r":0.32,
+"bias":0.577,
+"steer":32.1,
+"diff":0.8,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: diff lock 57 to 80%, brake bias 61 to 58% front, final drive x1.04. Hits its bump stops 8% less over rough gravel.",
+"effect":"Hits its bump stops 8% less over rough gravel."
 }
 },
 "Car_131":{
@@ -5110,6 +6424,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 236 km/h (+1).",
 "effect":"Top speed 236 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.41,
+"arb_r":0.33,
+"bias":0.611,
+"steer":31.5,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 33 to 41%, final drive x1.04. Pulls 27% harder out of slow gravel bends.",
+"effect":"Pulls 27% harder out of slow gravel bends."
 }
 },
 "Car_132":{
@@ -5164,6 +6491,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 333 km/h (+7).",
 "effect":"Top speed 333 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.66,
+"arb_r":0.4,
+"bias":0.631,
+"steer":40.0,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 58 to 66%, rear bar 48 to 40%, diff lock 57 to 35%, steering lock 35 to 40\u00b0, final drive x1.08. Gets thrown about 10% less over the bumps, pulls 5% harder out of slow gravel bends.",
+"effect":"Gets thrown about 10% less over the bumps, pulls 5% harder out of slow gravel bends."
 }
 },
 "Car_133":{
@@ -5218,6 +6559,20 @@
 },
 "note":"On this car: final drive x1.01, downforce 60%. Top speed 329 km/h (+1).",
 "effect":"Top speed 329 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.5,
+"arb_r":0.29,
+"bias":0.637,
+"steer":35.7,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 42 to 50%, diff lock 47 to 35%, steering lock 33 to 36\u00b0, final drive x1.08. Pulls 13% harder out of slow gravel bends.",
+"effect":"Pulls 13% harder out of slow gravel bends."
 }
 },
 "Car_134":{
@@ -5268,6 +6623,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 256 km/h (+3).",
 "effect":"Top speed 256 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.51,
+"arb_r":0.33,
+"bias":0.614,
+"steer":32.9,
+"diff":0.35,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: diff lock 56 to 35%, final drive x1.08. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_135":{
@@ -5322,6 +6690,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 337 km/h (+4).",
 "effect":"Top speed 337 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.54,
+"arb_r":0.25,
+"bias":0.636,
+"steer":34.5,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: rear bar 33 to 25%, diff lock 33 to 35%. Pulls 15% harder out of slow gravel bends.",
+"effect":"Pulls 15% harder out of slow gravel bends."
 }
 },
 "Car_136":{
@@ -5376,6 +6758,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 327 km/h (+6).",
 "effect":"Top speed 327 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.42,
+"arb_r":0.23,
+"bias":0.636,
+"steer":36.9,
+"diff":0.5,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, diff lock 55 to 50%, steering lock 31 to 37\u00b0. Hits its bump stops 6% less over rough gravel.",
+"effect":"Hits its bump stops 6% less over rough gravel."
 }
 },
 "Car_137":{
@@ -5430,6 +6826,20 @@
 },
 "note":"On this car: final drive x0.92, downforce 60%. Top speed 320 km/h (+3).",
 "effect":"Top speed 320 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.32,
+"arb_r":0.055,
+"bias":0.608,
+"steer":36.2,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 48 to 32%, rear bar 27 to 6%, diff lock 32 to 35%, steering lock 30 to 36\u00b0, brake bias 64 to 61% front, final drive x1.04. Gets thrown about 11% less over the bumps, pulls 9% harder out of slow gravel bends.",
+"effect":"Gets thrown about 11% less over the bumps, pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_138":{
@@ -5484,6 +6894,20 @@
 },
 "note":"On this car: final drive x0.93, downforce 60%. Top speed 293 km/h (+4).",
 "effect":"Top speed 293 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.33,
+"arb_r":0.123,
+"bias":0.635,
+"steer":39.6,
+"diff":0.0,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 44 to 33%, rear bar 27 to 12%, steering lock 34 to 40\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_139":{
@@ -5538,6 +6962,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 380 km/h (+7).",
 "effect":"Top speed 380 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.54,
+"arb_r":0.39,
+"bias":0.609,
+"steer":35.4,
+"diff":0.35,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 32 to 35%, steering lock 32 to 35\u00b0, brake bias 64 to 61% front. Gets thrown about 8% less over the bumps.",
+"effect":"Gets thrown about 8% less over the bumps."
 }
 },
 "Car_140":{
@@ -5588,6 +7026,19 @@
 },
 "note":"On this car: final drive x1.03. Top speed 323 km/h, already geared for it.",
 "effect":"Top speed 323 km/h, already geared for it."
+},
+"5":{
+"tune":{
+"arb_f":0.59,
+"arb_r":0.34,
+"bias":0.638,
+"steer":30.8,
+"diff":0.0,
+"final":1.04,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, final drive x1.04. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_141":{
@@ -5642,6 +7093,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 335 km/h (+2).",
 "effect":"Top speed 335 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.232,
+"arb_r":0.338,
+"bias":0.627,
+"steer":34.9,
+"diff":0.5,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 31 to 23%, rear bar 45 to 34%, diff lock 43 to 50%, final drive x1.08. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_142":{
@@ -5696,6 +7161,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 394 km/h (+9).",
 "effect":"Top speed 394 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.47,
+"arb_r":0.23,
+"bias":0.58,
+"steer":32.5,
+"diff":0.35,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 39 to 47%, diff lock 54 to 35%, brake bias 61 to 58% front, final drive x1.04. Gets thrown about 17% less over the bumps, pulls 10% harder out of slow gravel bends.",
+"effect":"Gets thrown about 17% less over the bumps, pulls 10% harder out of slow gravel bends."
 }
 },
 "Car_143":{
@@ -5750,6 +7229,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 353 km/h (+9).",
 "effect":"Top speed 353 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.55,
+"arb_r":0.26,
+"bias":0.612,
+"steer":37.0,
+"diff":0.5,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: rear bar 34 to 26%, diff lock 27 to 50%, steering lock 34 to 37\u00b0. Pulls 8% harder out of slow gravel bends.",
+"effect":"Pulls 8% harder out of slow gravel bends."
 }
 },
 "Car_146":{
@@ -5800,6 +7293,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 208 km/h (+3).",
 "effect":"Top speed 208 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.5,
+"arb_r":0.26,
+"bias":0.605,
+"steer":37.2,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: steering lock 31 to 37\u00b0, brake bias 64 to 60% front, final drive x1.08. Hits its bump stops 4% less over rough gravel.",
+"effect":"Hits its bump stops 4% less over rough gravel."
 }
 },
 "Car_147":{
@@ -5854,6 +7360,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 295 km/h (+5).",
 "effect":"Top speed 295 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.31,
+"arb_r":0.05,
+"bias":0.595,
+"steer":34.8,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 46 to 31%, rear bar 26 to 5%, diff lock 55 to 35%, brake bias 62 to 60% front, final drive x1.08. Gets thrown about 9% less over the bumps, pulls 7% harder out of slow gravel bends.",
+"effect":"Gets thrown about 9% less over the bumps, pulls 7% harder out of slow gravel bends."
 }
 },
 "Car_148":{
@@ -5908,6 +7428,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 354 km/h (+3).",
 "effect":"Top speed 354 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.58,
+"arb_r":0.37,
+"bias":0.601,
+"steer":31.4,
+"diff":0.5,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 50 to 58%, diff lock 47 to 50%. Pulls 14% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Pulls 14% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "Car_149":{
@@ -5958,6 +7492,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 242 km/h (+4).",
 "effect":"Top speed 242 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.57,
+"arb_r":0.45,
+"bias":0.597,
+"steer":34.2,
+"diff":0.28,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 49 to 57%, steering lock 31 to 34\u00b0, brake bias 63 to 60% front, final drive x1.08. Pulls 14% harder out of slow gravel bends, gets thrown about 10% less over the bumps.",
+"effect":"Pulls 14% harder out of slow gravel bends, gets thrown about 10% less over the bumps."
 }
 },
 "Car_150":{
@@ -6008,6 +7555,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 288 km/h (+3).",
 "effect":"Top speed 288 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.58,
+"arb_r":0.24,
+"bias":0.638,
+"steer":39.2,
+"diff":0.29,
+"final":1.0,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 50 to 58%, steering lock 33 to 39\u00b0. Pulls 12% harder out of slow gravel bends.",
+"effect":"Pulls 12% harder out of slow gravel bends."
 }
 },
 "Car_151":{
@@ -6062,6 +7622,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 329 km/h (+6).",
 "effect":"Top speed 329 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.41,
+"arb_r":0.5,
+"bias":0.628,
+"steer":37.9,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 33 to 41%, rear bar 42 to 50%, steering lock 35 to 38\u00b0. Hits its bump stops 4% less over rough gravel.",
+"effect":"Hits its bump stops 4% less over rough gravel."
 }
 },
 "Car_152":{
@@ -6116,6 +7690,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 334 km/h (+7).",
 "effect":"Top speed 334 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.43,
+"arb_r":0.24,
+"bias":0.627,
+"steer":37.0,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 35 to 43%, steering lock 34 to 37\u00b0. Pulls 14% harder out of slow gravel bends.",
+"effect":"Pulls 14% harder out of slow gravel bends."
 }
 },
 "Car_153":{
@@ -6170,6 +7758,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 411 km/h (+10).",
 "effect":"Top speed 411 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.43,
+"arb_r":0.32,
+"bias":0.601,
+"steer":31.7,
+"diff":0.35,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 35 to 43%, diff lock 36 to 35%. Gets thrown about 17% less over the bumps.",
+"effect":"Gets thrown about 17% less over the bumps."
 }
 },
 "Car_155":{
@@ -6224,6 +7826,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 260 km/h (+5).",
 "effect":"Top speed 260 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.305,
+"arb_r":0.09,
+"bias":0.607,
+"steer":32.5,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 45 to 30%, rear bar 34 to 9%, diff lock 33 to 35%, brake bias 64 to 61% front, final drive x1.08. Pulls 23% harder out of slow gravel bends, gets thrown about 13% less over the bumps, though it turns 5% less in gravel bends.",
+"effect":"Pulls 23% harder out of slow gravel bends, gets thrown about 13% less over the bumps, though it turns 5% less in gravel bends."
 }
 },
 "Car_156":{
@@ -6278,6 +7894,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 503 km/h (+17).",
 "effect":"Top speed 503 km/h (+17)."
+},
+"5":{
+"tune":{
+"arb_f":0.54,
+"arb_r":0.49,
+"bias":0.623,
+"steer":32.7,
+"diff":0.44,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"The stock setup already suits gravel best on this car, so Rally keeps it.",
+"effect":"The stock setup already suits gravel best on this car, so Rally keeps it."
 }
 },
 "Car_157":{
@@ -6332,6 +7962,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 394 km/h (+9).",
 "effect":"Top speed 394 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.4,
+"arb_r":0.32,
+"bias":0.616,
+"steer":36.9,
+"diff":0.35,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, rear bar 40 to 32%, diff lock 39 to 35%, steering lock 34 to 37\u00b0, final drive x1.04. Gets thrown about 16% less over the bumps, pulls 6% harder out of slow gravel bends.",
+"effect":"Gets thrown about 16% less over the bumps, pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_158":{
@@ -6386,6 +8030,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 286 km/h (+6).",
 "effect":"Top speed 286 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.39,
+"arb_r":0.26,
+"bias":0.611,
+"steer":38.6,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 31 to 39%, rear bar 34 to 26%, diff lock 51 to 35%, steering lock 33 to 39\u00b0. Pulls 52% harder out of slow gravel bends, gets thrown about 12% less over the bumps, though it turns 6% less in gravel bends.",
+"effect":"Pulls 52% harder out of slow gravel bends, gets thrown about 12% less over the bumps, though it turns 6% less in gravel bends."
 }
 },
 "Car_159":{
@@ -6440,6 +8098,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 329 km/h (+8).",
 "effect":"Top speed 329 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.64,
+"arb_r":0.46,
+"bias":0.6,
+"steer":36.9,
+"diff":0.65,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 56 to 64%, diff lock 26 to 65%, steering lock 34 to 37\u00b0. Pulls 20% harder out of slow gravel bends, hits its bump stops 3% less over rough gravel, though it turns 4% less in gravel bends.",
+"effect":"Pulls 20% harder out of slow gravel bends, hits its bump stops 3% less over rough gravel, though it turns 4% less in gravel bends."
 }
 },
 "Car_160":{
@@ -6490,6 +8162,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 294 km/h (+4).",
 "effect":"Top speed 294 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.328,
+"arb_r":0.077,
+"bias":0.631,
+"steer":33.0,
+"diff":0.42,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: rear bar 21 to 8%. Pulls 30% harder out of slow gravel bends, gets thrown about 10% less over the bumps, though it turns 6% less in gravel bends.",
+"effect":"Pulls 30% harder out of slow gravel bends, gets thrown about 10% less over the bumps, though it turns 6% less in gravel bends."
 }
 },
 "Car_161":{
@@ -6544,6 +8229,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 366 km/h (+5).",
 "effect":"Top speed 366 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.233,
+"arb_r":0.001,
+"bias":0.597,
+"steer":32.7,
+"diff":0.5,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 51 to 23%, rear bar 27 to 0%, diff lock 57 to 50%, brake bias 63 to 60% front. Gets thrown about 19% less over the bumps.",
+"effect":"Gets thrown about 19% less over the bumps."
 }
 },
 "Car_163":{
@@ -6598,6 +8297,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 387 km/h (+9).",
 "effect":"Top speed 387 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.49,
+"arb_r":0.23,
+"bias":0.609,
+"steer":31.5,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: diff lock 59 to 35%, brake bias 64 to 61% front, final drive x1.08. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_164":{
@@ -6652,6 +8365,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 362 km/h (+3).",
 "effect":"Top speed 362 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.22,
+"arb_r":0.24,
+"bias":0.601,
+"steer":31.8,
+"diff":0.65,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 44 to 22%, rear bar 48 to 24%, diff lock 44 to 65%, final drive x1.08. Gets thrown about 18% less over the bumps.",
+"effect":"Gets thrown about 18% less over the bumps."
 }
 },
 "Car_166":{
@@ -6702,6 +8429,19 @@
 },
 "note":"On this car: final drive x0.94. Top speed 194 km/h (+2).",
 "effect":"Top speed 194 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.368,
+"arb_r":0.227,
+"bias":0.624,
+"steer":37.6,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 49 to 37%, rear bar 41 to 23%, steering lock 35 to 38\u00b0, final drive x1.04. Pulls 10% harder out of slow gravel bends, hits its bump stops 8% less over rough gravel.",
+"effect":"Pulls 10% harder out of slow gravel bends, hits its bump stops 8% less over rough gravel."
 }
 },
 "Car_167":{
@@ -6756,6 +8496,20 @@
 },
 "note":"On this car: final drive x0.92, downforce 60%. Top speed 323 km/h (+3).",
 "effect":"Top speed 323 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.5,
+"arb_r":0.24,
+"bias":0.574,
+"steer":36.8,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: rear bar 32 to 24%, steering lock 31 to 37\u00b0, brake bias 60 to 57% front. Pulls 17% harder out of slow gravel bends.",
+"effect":"Pulls 17% harder out of slow gravel bends."
 }
 },
 "Car_168":{
@@ -6806,6 +8560,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 236 km/h (+2).",
 "effect":"Top speed 236 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.4,
+"arb_r":0.4,
+"bias":0.628,
+"steer":36.1,
+"diff":0.0,
+"final":1.0,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 32 to 40%, steering lock 30 to 36\u00b0. Gets thrown about 12% less over the bumps, pulls 12% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Gets thrown about 12% less over the bumps, pulls 12% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "Car_169":{
@@ -6860,6 +8627,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 360 km/h (+7).",
 "effect":"Top speed 360 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.56,
+"arb_r":0.31,
+"bias":0.604,
+"steer":30.5,
+"diff":0.26,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 48 to 56%, final drive x1.08. Pulls 13% harder out of slow gravel bends, gets thrown about 10% less over the bumps.",
+"effect":"Pulls 13% harder out of slow gravel bends, gets thrown about 10% less over the bumps."
 }
 },
 "Car_170":{
@@ -6910,6 +8691,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 228 km/h (+5).",
 "effect":"Top speed 228 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.47,
+"arb_r":0.39,
+"bias":0.635,
+"steer":30.9,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 39 to 47%. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_171":{
@@ -6964,6 +8758,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 369 km/h (+8).",
 "effect":"Top speed 369 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.5,
+"arb_r":0.41,
+"bias":0.596,
+"steer":35.4,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 42 to 50%, diff lock 50 to 35%, steering lock 32 to 35\u00b0, brake bias 63 to 60% front, final drive x1.04. Gets thrown about 16% less over the bumps, pulls 8% harder out of slow gravel bends.",
+"effect":"Gets thrown about 16% less over the bumps, pulls 8% harder out of slow gravel bends."
 }
 },
 "Car_172":{
@@ -7018,6 +8826,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 438 km/h (+9).",
 "effect":"Top speed 438 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.367,
+"arb_r":0.315,
+"bias":0.638,
+"steer":36.1,
+"diff":0.4,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 49 to 37%, rear bar 42 to 32%, steering lock 33 to 36\u00b0. Gets thrown about 17% less over the bumps.",
+"effect":"Gets thrown about 17% less over the bumps."
 }
 },
 "Car_173":{
@@ -7072,6 +8894,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 371 km/h (+6).",
 "effect":"Top speed 371 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.195,
+"arb_r":0.19,
+"bias":0.614,
+"steer":37.0,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 39 to 20%, rear bar 38 to 19%, steering lock 34 to 37\u00b0, final drive x1.04. Pulls 7% harder out of slow gravel bends.",
+"effect":"Pulls 7% harder out of slow gravel bends."
 }
 },
 "Car_174":{
@@ -7126,6 +8962,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 320 km/h (+4).",
 "effect":"Top speed 320 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.31,
+"arb_r":0.04,
+"bias":0.602,
+"steer":40.0,
+"diff":0.26,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 46 to 31%, rear bar 24 to 4%, steering lock 35 to 40\u00b0, brake bias 63 to 60% front, final drive x1.04. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_175":{
@@ -7180,6 +9030,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 331 km/h (+7).",
 "effect":"Top speed 331 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.5,
+"arb_r":0.23,
+"bias":0.635,
+"steer":35.7,
+"diff":0.44,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 42 to 50%, final drive x1.04. Pulls 22% harder out of slow gravel bends, hits its bump stops 3% less over rough gravel, though it turns 4% less in gravel bends.",
+"effect":"Pulls 22% harder out of slow gravel bends, hits its bump stops 3% less over rough gravel, though it turns 4% less in gravel bends."
 }
 },
 "Car_176":{
@@ -7234,6 +9098,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 329 km/h (+9).",
 "effect":"Top speed 329 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.23,
+"arb_r":0.0,
+"bias":0.581,
+"steer":38.9,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 50 to 23%, rear bar 27 to 0%, diff lock 41 to 35%, steering lock 36 to 39\u00b0, brake bias 61 to 58% front. Gets thrown about 9% less over the bumps, pulls 6% harder out of slow gravel bends.",
+"effect":"Gets thrown about 9% less over the bumps, pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_177":{
@@ -7288,6 +9166,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 299 km/h (+4).",
 "effect":"Top speed 299 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.65,
+"arb_r":0.31,
+"bias":0.606,
+"steer":31.8,
+"diff":0.0,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 57 to 65%, final drive x1.04. Pulls 12% harder out of slow gravel bends, gets thrown about 10% less over the bumps, though it turns 4% less in gravel bends.",
+"effect":"Pulls 12% harder out of slow gravel bends, gets thrown about 10% less over the bumps, though it turns 4% less in gravel bends."
 }
 },
 "Car_178":{
@@ -7338,6 +9230,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 303 km/h (+5).",
 "effect":"Top speed 303 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.239,
+"arb_r":0.0,
+"bias":0.612,
+"steer":36.8,
+"diff":0.34,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 53 to 24%, rear bar 32 to 0%, steering lock 34 to 37\u00b0. Gets thrown about 10% less over the bumps, pulls 6% harder out of slow gravel bends.",
+"effect":"Gets thrown about 10% less over the bumps, pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_179":{
@@ -7388,6 +9293,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 217 km/h (+2).",
 "effect":"Top speed 217 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.51,
+"arb_r":0.33,
+"bias":0.632,
+"steer":37.4,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 43 to 51%, rear bar 41 to 33%, steering lock 31 to 37\u00b0, final drive x1.04. Pulls 41% harder out of slow gravel bends, though it turns 7% less in gravel bends.",
+"effect":"Pulls 41% harder out of slow gravel bends, though it turns 7% less in gravel bends."
 }
 },
 "Car_180":{
@@ -7442,6 +9360,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 344 km/h (+4).",
 "effect":"Top speed 344 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.257,
+"arb_r":0.004,
+"bias":0.584,
+"steer":37.3,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 59 to 26%, rear bar 28 to 0%, diff lock 0 to 35%, steering lock 34 to 37\u00b0, brake bias 61 to 58% front, final drive x1.08. Gets thrown about 17% less over the bumps.",
+"effect":"Gets thrown about 17% less over the bumps."
 }
 },
 "Car_181":{
@@ -7496,6 +9428,20 @@
 },
 "note":"On this car: final drive x0.92, downforce 60%. Top speed 290 km/h (+4).",
 "effect":"Top speed 290 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.6,
+"arb_r":0.35,
+"bias":0.605,
+"steer":34.7,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 52 to 60%, rear bar 43 to 35%, steering lock 32 to 35\u00b0. Pulls 28% harder out of slow gravel bends, though it turns 6% less in gravel bends.",
+"effect":"Pulls 28% harder out of slow gravel bends, though it turns 6% less in gravel bends."
 }
 },
 "Car_182":{
@@ -7550,6 +9496,20 @@
 },
 "note":"On this car: final drive x0.92, downforce 60%. Top speed 329 km/h (+3).",
 "effect":"Top speed 329 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.232,
+"arb_r":0.247,
+"bias":0.58,
+"steer":39.9,
+"diff":0.8,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 31 to 23%, rear bar 33 to 25%, diff lock 37 to 80%, steering lock 34 to 40\u00b0, brake bias 61 to 58% front. Gets thrown about 10% less over the bumps.",
+"effect":"Gets thrown about 10% less over the bumps."
 }
 },
 "Car_183":{
@@ -7604,6 +9564,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 314 km/h (+5).",
 "effect":"Top speed 314 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.66,
+"arb_r":0.49,
+"bias":0.63,
+"steer":39.2,
+"diff":0.0,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 58 to 66%, steering lock 33 to 39\u00b0, final drive x1.04. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_184":{
@@ -7658,6 +9632,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 394 km/h (+10).",
 "effect":"Top speed 394 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.493,
+"arb_r":0.217,
+"bias":0.635,
+"steer":38.7,
+"diff":0.5,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 55 to 49%, rear bar 29 to 22%, diff lock 30 to 50%, steering lock 33 to 39\u00b0. Gets thrown about 10% less over the bumps.",
+"effect":"Gets thrown about 10% less over the bumps."
 }
 },
 "Car_185":{
@@ -7712,6 +9700,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 326 km/h (+6).",
 "effect":"Top speed 326 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.331,
+"arb_r":0.001,
+"bias":0.636,
+"steer":33.9,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 57 to 33%, rear bar 27 to 0%, diff lock 56 to 35%, steering lock 31 to 34\u00b0, final drive x1.04. Gets thrown about 13% less over the bumps, pulls 7% harder out of slow gravel bends.",
+"effect":"Gets thrown about 13% less over the bumps, pulls 7% harder out of slow gravel bends."
 }
 },
 "Car_186":{
@@ -7766,6 +9768,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 278 km/h (+4).",
 "effect":"Top speed 278 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.355,
+"arb_r":0.09,
+"bias":0.635,
+"steer":36.9,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 55 to 36%, rear bar 34 to 9%, diff lock 50 to 35%, steering lock 34 to 37\u00b0. Pulls 16% harder out of slow gravel bends, gets thrown about 14% less over the bumps.",
+"effect":"Pulls 16% harder out of slow gravel bends, gets thrown about 14% less over the bumps."
 }
 },
 "Car_187":{
@@ -7820,6 +9836,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 335 km/h (+6).",
 "effect":"Top speed 335 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.44,
+"arb_r":0.31,
+"bias":0.632,
+"steer":35.8,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 36 to 44%, diff lock 40 to 35%. Pulls 8% harder out of slow gravel bends.",
+"effect":"Pulls 8% harder out of slow gravel bends."
 }
 },
 "Car_188":{
@@ -7870,6 +9900,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 223 km/h (+2).",
 "effect":"Top speed 223 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.42,
+"arb_r":0.31,
+"bias":0.58,
+"steer":35.3,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 34 to 42%, steering lock 32 to 35\u00b0, brake bias 61 to 58% front, final drive x1.04. Pulls 26% harder out of slow gravel bends, gets thrown about 11% less over the bumps.",
+"effect":"Pulls 26% harder out of slow gravel bends, gets thrown about 11% less over the bumps."
 }
 },
 "Car_189":{
@@ -7920,6 +9963,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 221 km/h (+3).",
 "effect":"Top speed 221 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.43,
+"arb_r":0.42,
+"bias":0.639,
+"steer":32.9,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 35 to 43%, final drive x1.04. Pulls 22% harder out of slow gravel bends.",
+"effect":"Pulls 22% harder out of slow gravel bends."
 }
 },
 "Car_190":{
@@ -7974,6 +10030,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 287 km/h (+4).",
 "effect":"Top speed 287 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.28,
+"bias":0.627,
+"steer":30.1,
+"diff":0.8,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 35 to 80%. Gets thrown about 9% less over the bumps.",
+"effect":"Gets thrown about 9% less over the bumps."
 }
 },
 "Car_191":{
@@ -8028,6 +10098,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 397 km/h (+11).",
 "effect":"Top speed 397 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.175,
+"arb_r":0.235,
+"bias":0.613,
+"steer":31.4,
+"diff":0.28,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 35 to 18%, rear bar 47 to 24%. Gets thrown about 22% less over the bumps.",
+"effect":"Gets thrown about 22% less over the bumps."
 }
 },
 "Car_192":{
@@ -8082,6 +10166,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 416 km/h (+7).",
 "effect":"Top speed 416 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.55,
+"arb_r":0.39,
+"bias":0.63,
+"steer":38.1,
+"diff":0.5,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 26 to 50%, steering lock 35 to 38\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_193":{
@@ -8136,6 +10234,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 313 km/h (+4).",
 "effect":"Top speed 313 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.375,
+"arb_r":0.0,
+"bias":0.602,
+"steer":31.0,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 59 to 38%, rear bar 21 to 0%, brake bias 63 to 60% front. Gets thrown about 9% less over the bumps.",
+"effect":"Gets thrown about 9% less over the bumps."
 }
 },
 "Car_195":{
@@ -8190,6 +10302,20 @@
 },
 "note":"On this car: final drive x0.92, downforce 60%. Top speed 248 km/h (+3).",
 "effect":"Top speed 248 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.413,
+"arb_r":0.22,
+"bias":0.6,
+"steer":33.0,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 55 to 41%, rear bar 40 to 22%, diff lock 38 to 35%, brake bias 63 to 60% front. Pulls 7% harder out of slow gravel bends, hits its bump stops 5% less over rough gravel.",
+"effect":"Pulls 7% harder out of slow gravel bends, hits its bump stops 5% less over rough gravel."
 }
 },
 "Car_197":{
@@ -8240,6 +10366,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 224 km/h (+4).",
 "effect":"Top speed 224 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.47,
+"arb_r":0.41,
+"bias":0.575,
+"steer":39.9,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 39 to 47%, steering lock 34 to 40\u00b0, brake bias 60 to 57% front, final drive x1.08. Pulls 21% harder out of slow gravel bends, gets thrown about 11% less over the bumps.",
+"effect":"Pulls 21% harder out of slow gravel bends, gets thrown about 11% less over the bumps."
 }
 },
 "Car_198":{
@@ -8294,6 +10433,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 342 km/h (+1).",
 "effect":"Top speed 342 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.365,
+"arb_r":0.285,
+"bias":0.619,
+"steer":34.9,
+"diff":0.33,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 38 to 36%, rear bar 38 to 28%. Pulls 12% harder out of slow gravel bends.",
+"effect":"Pulls 12% harder out of slow gravel bends."
 }
 },
 "Car_201":{
@@ -8348,6 +10501,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 323 km/h (+5).",
 "effect":"Top speed 323 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.67,
+"arb_r":0.45,
+"bias":0.612,
+"steer":31.3,
+"diff":0.29,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 59 to 67%, final drive x1.04. Pulls 7% harder out of slow gravel bends.",
+"effect":"Pulls 7% harder out of slow gravel bends."
 }
 },
 "Car_202":{
@@ -8402,6 +10569,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 267 km/h (+5).",
 "effect":"Top speed 267 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.54,
+"arb_r":0.39,
+"bias":0.636,
+"steer":30.6,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 46 to 54%, rear bar 47 to 39%, diff lock 55 to 35%, final drive x1.04. Pulls 29% harder out of slow gravel bends, gets thrown about 24% less over the bumps, though it turns 5% less in gravel bends.",
+"effect":"Pulls 29% harder out of slow gravel bends, gets thrown about 24% less over the bumps, though it turns 5% less in gravel bends."
 }
 },
 "Car_203":{
@@ -8456,6 +10637,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 303 km/h (+5).",
 "effect":"Top speed 303 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.22,
+"bias":0.58,
+"steer":34.5,
+"diff":0.35,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 31 to 35%, brake bias 61 to 58% front, final drive x1.04. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_204":{
@@ -8510,6 +10705,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 363 km/h (+8).",
 "effect":"Top speed 363 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.36,
+"arb_r":0.29,
+"bias":0.571,
+"steer":36.4,
+"diff":0.47,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, steering lock 30 to 36\u00b0, brake bias 60 to 57% front. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_205":{
@@ -8564,6 +10773,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 390 km/h (+12).",
 "effect":"Top speed 390 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.41,
+"arb_r":0.34,
+"bias":0.628,
+"steer":31.7,
+"diff":0.5,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: diff lock 31 to 50%, final drive x1.04. Hits its bump stops 3% less over rough gravel.",
+"effect":"Hits its bump stops 3% less over rough gravel."
 }
 },
 "Car_206":{
@@ -8618,6 +10841,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 466 km/h (+10).",
 "effect":"Top speed 466 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.217,
+"arb_r":0.301,
+"bias":0.577,
+"steer":37.7,
+"diff":0.5,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 31 to 22%, rear bar 43 to 30%, diff lock 41 to 50%, steering lock 32 to 38\u00b0, brake bias 61 to 58% front, final drive x1.04. Gets thrown about 23% less over the bumps.",
+"effect":"Gets thrown about 23% less over the bumps."
 }
 },
 "Car_207":{
@@ -8672,6 +10909,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 393 km/h (+11).",
 "effect":"Top speed 393 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.52,
+"arb_r":0.21,
+"bias":0.582,
+"steer":37.8,
+"diff":0.5,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 35 to 50%, steering lock 32 to 38\u00b0, brake bias 61 to 58% front. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_208":{
@@ -8722,6 +10973,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 296 km/h (+3).",
 "effect":"Top speed 296 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.478,
+"arb_r":0.22,
+"bias":0.601,
+"steer":36.5,
+"diff":0.35,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 53 to 48%, rear bar 40 to 22%, steering lock 34 to 36\u00b0, final drive x1.08. Pulls 16% harder out of slow gravel bends, gets thrown about 8% less over the bumps, though it turns 5% less in gravel bends.",
+"effect":"Pulls 16% harder out of slow gravel bends, gets thrown about 8% less over the bumps, though it turns 5% less in gravel bends."
 }
 },
 "Car_209":{
@@ -8772,6 +11036,19 @@
 },
 "note":"On this car: final drive x0.86. Top speed 299 km/h (+6).",
 "effect":"Top speed 299 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.315,
+"arb_r":0.301,
+"bias":0.616,
+"steer":38.6,
+"diff":0.52,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 45 to 32%, rear bar 43 to 30%, steering lock 33 to 39\u00b0, final drive x1.04. Gets thrown about 15% less over the bumps.",
+"effect":"Gets thrown about 15% less over the bumps."
 }
 },
 "Car_210":{
@@ -8826,6 +11103,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 330 km/h (+6).",
 "effect":"Top speed 330 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.52,
+"arb_r":0.26,
+"bias":0.606,
+"steer":33.1,
+"diff":0.57,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"The stock setup already suits gravel best on this car, so Rally keeps it.",
+"effect":"The stock setup already suits gravel best on this car, so Rally keeps it."
 }
 },
 "Car_211":{
@@ -8880,6 +11171,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 310 km/h (+5).",
 "effect":"Top speed 310 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.49,
+"arb_r":0.47,
+"bias":0.638,
+"steer":32.0,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: diff lock 0 to 35%, final drive x1.04. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_214":{
@@ -8930,6 +11235,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 303 km/h (+1).",
 "effect":"Top speed 303 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.68,
+"arb_r":0.36,
+"bias":0.636,
+"steer":38.4,
+"diff":0.35,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 60 to 68%, rear bar 44 to 36%, diff lock 48 to 35%, steering lock 32 to 38\u00b0. Pulls 29% harder out of slow gravel bends, gets thrown about 10% less over the bumps, though it turns 5% less in gravel bends.",
+"effect":"Pulls 29% harder out of slow gravel bends, gets thrown about 10% less over the bumps, though it turns 5% less in gravel bends."
 }
 },
 "Car_216":{
@@ -8984,6 +11302,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 272 km/h (+3).",
 "effect":"Top speed 272 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.365,
+"arb_r":0.1,
+"bias":0.609,
+"steer":40.0,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 57 to 36%, rear bar 36 to 10%, diff lock 44 to 35%, steering lock 35 to 40\u00b0. Pulls 23% harder out of slow gravel bends.",
+"effect":"Pulls 23% harder out of slow gravel bends."
 }
 },
 "Car_217":{
@@ -9038,6 +11370,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 395 km/h (+10).",
 "effect":"Top speed 395 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.36,
+"arb_r":0.055,
+"bias":0.621,
+"steer":35.6,
+"diff":0.35,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 56 to 36%, rear bar 27 to 6%, diff lock 44 to 35%. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_220":{
@@ -9092,6 +11438,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 436 km/h (+8).",
 "effect":"Top speed 436 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.57,
+"arb_r":0.29,
+"bias":0.583,
+"steer":38.8,
+"diff":0.5,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: diff lock 45 to 50%, steering lock 33 to 39\u00b0, brake bias 61 to 58% front. Hits its bump stops 4% less over rough gravel.",
+"effect":"Hits its bump stops 4% less over rough gravel."
 }
 },
 "Car_221":{
@@ -9142,6 +11502,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 218 km/h (+4).",
 "effect":"Top speed 218 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.225,
+"arb_r":0.232,
+"bias":0.629,
+"steer":32.8,
+"diff":0.0,
+"final":1.0,
+"ride":0.05
+},
+"note":"On this car: ride height +50 mm, front bar 30 to 22%, rear bar 31 to 23%. Gets thrown about 16% less over the bumps.",
+"effect":"Gets thrown about 16% less over the bumps."
 }
 },
 "Car_222":{
@@ -9192,6 +11565,19 @@
 },
 "note":"On this car: final drive x0.87. Top speed 229 km/h (+4).",
 "effect":"Top speed 229 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.5,
+"arb_r":0.27,
+"bias":0.586,
+"steer":39.5,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 42 to 50%, steering lock 34 to 40\u00b0, brake bias 62 to 59% front, final drive x1.08. Pulls 14% harder out of slow gravel bends.",
+"effect":"Pulls 14% harder out of slow gravel bends."
 }
 },
 "Car_224":{
@@ -9242,6 +11628,19 @@
 },
 "note":"On this car: final drive x0.95. Top speed 183 km/h (+1).",
 "effect":"Top speed 183 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.45,
+"arb_r":0.2,
+"bias":0.625,
+"steer":30.5,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 37 to 45%, rear bar 36 to 20%. Pulls 61% harder out of slow gravel bends, though it turns 7% less in gravel bends.",
+"effect":"Pulls 61% harder out of slow gravel bends, though it turns 7% less in gravel bends."
 }
 },
 "Car_226":{
@@ -9296,6 +11695,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 358 km/h (+10).",
 "effect":"Top speed 358 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.338,
+"arb_r":0.315,
+"bias":0.639,
+"steer":38.2,
+"diff":0.5,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 45 to 34%, rear bar 42 to 32%, diff lock 25 to 50%, steering lock 32 to 38\u00b0. Gets thrown about 9% less over the bumps.",
+"effect":"Gets thrown about 9% less over the bumps."
 }
 },
 "Car_228":{
@@ -9346,6 +11759,19 @@
 },
 "note":"On this car: final drive x0.94. Top speed 223 km/h (+2).",
 "effect":"Top speed 223 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.388,
+"arb_r":0.235,
+"bias":0.613,
+"steer":33.9,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 41 to 39%, rear bar 42 to 24%. Pulls 47% harder out of slow gravel bends, gets thrown about 9% less over the bumps, though it turns 6% less in gravel bends.",
+"effect":"Pulls 47% harder out of slow gravel bends, gets thrown about 9% less over the bumps, though it turns 6% less in gravel bends."
 }
 },
 "Car_230":{
@@ -9400,6 +11826,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 325 km/h (+7).",
 "effect":"Top speed 325 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.4,
+"bias":0.589,
+"steer":35.6,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 38 to 46%, rear bar 48 to 40%, steering lock 33 to 36\u00b0, brake bias 62 to 59% front. Pulls 49% harder out of slow gravel bends, gets thrown about 9% less over the bumps, though it turns 6% less in gravel bends.",
+"effect":"Pulls 49% harder out of slow gravel bends, gets thrown about 9% less over the bumps, though it turns 6% less in gravel bends."
 }
 },
 "Car_231":{
@@ -9450,6 +11890,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 288 km/h (+2).",
 "effect":"Top speed 288 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.42,
+"arb_r":0.24,
+"bias":0.632,
+"steer":34.2,
+"diff":0.0,
+"final":1.04,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 34 to 42%, final drive x1.04. Pulls 13% harder out of slow gravel bends.",
+"effect":"Pulls 13% harder out of slow gravel bends."
 }
 },
 "Car_232":{
@@ -9500,6 +11953,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 265 km/h (+4).",
 "effect":"Top speed 265 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.54,
+"arb_r":0.46,
+"bias":0.639,
+"steer":33.9,
+"diff":0.42,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 46 to 54%, final drive x1.08. Pulls 25% harder out of slow gravel bends, hits its bump stops 3% less over rough gravel.",
+"effect":"Pulls 25% harder out of slow gravel bends, hits its bump stops 3% less over rough gravel."
 }
 },
 "Car_233":{
@@ -9550,6 +12016,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 275 km/h (+4).",
 "effect":"Top speed 275 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.39,
+"arb_r":0.242,
+"bias":0.603,
+"steer":37.2,
+"diff":0.0,
+"final":1.0,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 52 to 39%, rear bar 43 to 24%, steering lock 31 to 37\u00b0. Gets thrown about 13% less over the bumps, pulls 7% harder out of slow gravel bends.",
+"effect":"Gets thrown about 13% less over the bumps, pulls 7% harder out of slow gravel bends."
 }
 },
 "Car_234":{
@@ -9600,6 +12079,19 @@
 },
 "note":"On this car: final drive x0.98. Top speed 183 km/h, already geared for it.",
 "effect":"Top speed 183 km/h, already geared for it."
+},
+"5":{
+"tune":{
+"arb_f":0.44,
+"arb_r":0.307,
+"bias":0.624,
+"steer":39.8,
+"diff":0.35,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 48 to 44%, rear bar 41 to 31%, diff lock 37 to 35%, steering lock 34 to 40\u00b0, final drive x1.04. Gets thrown about 16% less over the bumps, pulls 13% harder out of slow gravel bends.",
+"effect":"Gets thrown about 16% less over the bumps, pulls 13% harder out of slow gravel bends."
 }
 },
 "Car_235":{
@@ -9654,6 +12146,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 378 km/h (+6).",
 "effect":"Top speed 378 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.171,
+"arb_r":0.15,
+"bias":0.618,
+"steer":34.5,
+"diff":0.41,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 57 to 17%, rear bar 50 to 15%. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_236":{
@@ -9708,6 +12214,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 311 km/h (+7).",
 "effect":"Top speed 311 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.57,
+"arb_r":0.21,
+"bias":0.609,
+"steer":33.8,
+"diff":0.0,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_238":{
@@ -9758,6 +12278,19 @@
 },
 "note":"On this car: final drive x0.85. Top speed 274 km/h (+7).",
 "effect":"Top speed 274 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.43,
+"bias":0.626,
+"steer":40.0,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 38 to 46%, steering lock 35 to 40\u00b0, final drive x1.08. Pulls 25% harder out of slow gravel bends, gets thrown about 15% less over the bumps.",
+"effect":"Pulls 25% harder out of slow gravel bends, gets thrown about 15% less over the bumps."
 }
 },
 "Car_239":{
@@ -9808,6 +12341,19 @@
 },
 "note":"On this car: final drive x0.85. Top speed 208 km/h (+5).",
 "effect":"Top speed 208 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.57,
+"arb_r":0.34,
+"bias":0.602,
+"steer":33.8,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 49 to 57%, brake bias 63 to 60% front, final drive x1.08. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_240":{
@@ -9858,6 +12404,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 220 km/h (+4).",
 "effect":"Top speed 220 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.55,
+"arb_r":0.32,
+"bias":0.606,
+"steer":35.9,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 47 to 55%, final drive x1.04. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_244":{
@@ -9908,6 +12467,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 213 km/h (+4).",
 "effect":"Top speed 213 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.54,
+"arb_r":0.35,
+"bias":0.614,
+"steer":35.2,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 46 to 54%, final drive x1.04. Pulls 6% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel.",
+"effect":"Pulls 6% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel."
 }
 },
 "Car_245":{
@@ -9962,6 +12534,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 399 km/h (+10).",
 "effect":"Top speed 399 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.4,
+"arb_r":0.27,
+"bias":0.627,
+"steer":38.8,
+"diff":0.35,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, diff lock 38 to 35%, steering lock 36 to 39\u00b0. Hits its bump stops 21% less over rough gravel, gets thrown about 11% less over the bumps.",
+"effect":"Hits its bump stops 21% less over rough gravel, gets thrown about 11% less over the bumps."
 }
 },
 "Car_246":{
@@ -10016,6 +12602,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 320 km/h (+4).",
 "effect":"Top speed 320 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.48,
+"arb_r":0.41,
+"bias":0.617,
+"steer":32.0,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 40 to 48%. Pulls 8% harder out of slow gravel bends.",
+"effect":"Pulls 8% harder out of slow gravel bends."
 }
 },
 "Car_247":{
@@ -10070,6 +12670,20 @@
 },
 "note":"On this car: final drive x0.89, downforce 60%. Top speed 336 km/h (+5).",
 "effect":"Top speed 336 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.64,
+"arb_r":0.23,
+"bias":0.612,
+"steer":36.3,
+"diff":0.0,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 56 to 64%, steering lock 30 to 36\u00b0. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_248":{
@@ -10120,6 +12734,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 241 km/h (+4).",
 "effect":"Top speed 241 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.53,
+"arb_r":0.37,
+"bias":0.639,
+"steer":32.3,
+"diff":0.31,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: rear bar 45 to 37%. Turns 8% further in gravel bends.",
+"effect":"Turns 8% further in gravel bends."
 }
 },
 "Car_249":{
@@ -10170,6 +12797,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 244 km/h (+4).",
 "effect":"Top speed 244 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.39,
+"arb_r":0.31,
+"bias":0.633,
+"steer":40.0,
+"diff":0.35,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 31 to 39%, rear bar 39 to 31%, diff lock 32 to 35%, steering lock 35 to 40\u00b0, final drive x1.08. Pulls 76% harder out of slow gravel bends, gets thrown about 16% less over the bumps, though it turns 7% less in gravel bends.",
+"effect":"Pulls 76% harder out of slow gravel bends, gets thrown about 16% less over the bumps, though it turns 7% less in gravel bends."
 }
 },
 "Car_250":{
@@ -10224,6 +12864,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 373 km/h (+7).",
 "effect":"Top speed 373 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.42,
+"arb_r":0.352,
+"bias":0.621,
+"steer":34.6,
+"diff":0.33,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 56 to 42%, rear bar 47 to 35%, steering lock 32 to 35\u00b0. Gets thrown about 18% less over the bumps.",
+"effect":"Gets thrown about 18% less over the bumps."
 }
 },
 "Car_251":{
@@ -10278,6 +12932,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 339 km/h (+8).",
 "effect":"Top speed 339 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.41,
+"arb_r":0.37,
+"bias":0.61,
+"steer":34.0,
+"diff":0.65,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, diff lock 37 to 65%. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "Car_252":{
@@ -10328,6 +12996,19 @@
 },
 "note":"On this car: final drive x1.01. Top speed 297 km/h (+1).",
 "effect":"Top speed 297 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.297,
+"arb_r":0.203,
+"bias":0.599,
+"steer":32.0,
+"diff":0.3,
+"final":1.04,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 31 to 30%, rear bar 29 to 20%, brake bias 63 to 60% front, final drive x1.04. Gets thrown about 25% less over the bumps, pulls 10% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Gets thrown about 25% less over the bumps, pulls 10% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "Car_253":{
@@ -10382,6 +13063,20 @@
 },
 "note":"On this car: final drive x0.90, downforce 60%. Top speed 293 km/h (+5).",
 "effect":"Top speed 293 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.195,
+"arb_r":0.23,
+"bias":0.572,
+"steer":33.4,
+"diff":0.65,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 39 to 20%, rear bar 46 to 23%, diff lock 50 to 65%, brake bias 60 to 57% front. Gets thrown about 21% less over the bumps.",
+"effect":"Gets thrown about 21% less over the bumps."
 }
 },
 "Car_255":{
@@ -10432,6 +13127,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 167 km/h (+3).",
 "effect":"Top speed 167 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.57,
+"arb_r":0.27,
+"bias":0.605,
+"steer":30.7,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 49 to 57%, final drive x1.08. Pulls 13% harder out of slow gravel bends.",
+"effect":"Pulls 13% harder out of slow gravel bends."
 }
 },
 "Car_256":{
@@ -10482,6 +13190,19 @@
 },
 "note":"On this car: final drive x0.92. Top speed 216 km/h (+3).",
 "effect":"Top speed 216 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.62,
+"arb_r":0.27,
+"bias":0.606,
+"steer":37.8,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 54 to 62%, steering lock 35 to 38\u00b0. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "Car_259":{
@@ -10532,6 +13253,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 174 km/h (+3).",
 "effect":"Top speed 174 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.54,
+"arb_r":0.32,
+"bias":0.612,
+"steer":38.1,
+"diff":0.0,
+"final":1.08,
+"ride":0.035
+},
+"note":"On this car: ride height +35 mm, steering lock 35 to 38\u00b0, final drive x1.08. Gets thrown about 11% less over the bumps.",
+"effect":"Gets thrown about 11% less over the bumps."
 }
 },
 "Car_260":{
@@ -10586,6 +13320,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 367 km/h (+6).",
 "effect":"Top speed 367 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.295,
+"arb_r":0.15,
+"bias":0.633,
+"steer":40.0,
+"diff":0.5,
+"final":1.08,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 43 to 30%, rear bar 30 to 15%, diff lock 59 to 50%, steering lock 35 to 40\u00b0, final drive x1.08. Gets thrown about 13% less over the bumps, hits its bump stops 5% less over rough gravel.",
+"effect":"Gets thrown about 13% less over the bumps, hits its bump stops 5% less over rough gravel."
 }
 },
 "Car_261":{
@@ -10636,6 +13384,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 238 km/h (+5).",
 "effect":"Top speed 238 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.43,
+"arb_r":0.31,
+"bias":0.608,
+"steer":36.2,
+"diff":0.0,
+"final":1.08,
+"ride":0.0
+},
+"note":"On this car: front bar 35 to 43%, steering lock 33 to 36\u00b0, brake bias 64 to 61% front, final drive x1.08. Hits its bump stops 15% less over rough gravel, pulls 9% harder out of slow gravel bends.",
+"effect":"Hits its bump stops 15% less over rough gravel, pulls 9% harder out of slow gravel bends."
 }
 },
 "Car_262":{
@@ -10686,6 +13447,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 293 km/h (+5).",
 "effect":"Top speed 293 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.48,
+"arb_r":0.41,
+"bias":0.59,
+"steer":40.0,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 40 to 48%, steering lock 35 to 40\u00b0, brake bias 62 to 59% front. Pulls 21% harder out of slow gravel bends.",
+"effect":"Pulls 21% harder out of slow gravel bends."
 }
 },
 "Car_263":{
@@ -10736,6 +13510,19 @@
 },
 "note":"On this car: final drive x0.94. Top speed 171 km/h (+1).",
 "effect":"Top speed 171 km/h (+1)."
+},
+"5":{
+"tune":{
+"arb_f":0.39,
+"arb_r":0.36,
+"bias":0.605,
+"steer":37.3,
+"diff":0.0,
+"final":1.0,
+"ride":0.0
+},
+"note":"On this car: front bar 31 to 39%, rear bar 44 to 36%, steering lock 31 to 37\u00b0. Pulls 101% harder out of slow gravel bends, though it turns 7% less in gravel bends.",
+"effect":"Pulls 101% harder out of slow gravel bends, though it turns 7% less in gravel bends."
 }
 },
 "Car_264":{
@@ -10786,6 +13573,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 250 km/h (+5).",
 "effect":"Top speed 250 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.65,
+"arb_r":0.37,
+"bias":0.578,
+"steer":31.8,
+"diff":0.35,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 57 to 65%, rear bar 45 to 37%, diff lock 59 to 35%, brake bias 61 to 58% front, final drive x1.04. Gets thrown about 32% less over the bumps, pulls 14% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Gets thrown about 32% less over the bumps, pulls 14% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "Car_265":{
@@ -10836,6 +13636,19 @@
 },
 "note":"On this car: final drive x0.90. Top speed 288 km/h (+5).",
 "effect":"Top speed 288 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.33,
+"arb_r":0.12,
+"bias":0.603,
+"steer":38.4,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 50 to 33%, rear bar 40 to 12%, steering lock 32 to 38\u00b0, final drive x1.04. Pulls 28% harder out of slow gravel bends, gets thrown about 16% less over the bumps, though it turns 6% less in gravel bends.",
+"effect":"Pulls 28% harder out of slow gravel bends, gets thrown about 16% less over the bumps, though it turns 6% less in gravel bends."
 }
 },
 "Car_267":{
@@ -10886,6 +13699,19 @@
 },
 "note":"On this car: final drive x0.95. Top speed 202 km/h (+2).",
 "effect":"Top speed 202 km/h (+2)."
+},
+"5":{
+"tune":{
+"arb_f":0.53,
+"arb_r":0.2,
+"bias":0.625,
+"steer":36.6,
+"diff":0.0,
+"final":1.04,
+"ride":0.0
+},
+"note":"On this car: front bar 45 to 53%, rear bar 28 to 20%, steering lock 34 to 37\u00b0, final drive x1.04. Pulls 86% harder out of slow gravel bends, hits its bump stops 21% less over rough gravel, though it turns 7% less in gravel bends.",
+"effect":"Pulls 86% harder out of slow gravel bends, hits its bump stops 21% less over rough gravel, though it turns 7% less in gravel bends."
 }
 },
 "Event_Hoon":{
@@ -10994,6 +13820,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 337 km/h (+28).",
 "effect":"Top speed 337 km/h (+28)."
+},
+"5":{
+"tune":{
+"arb_f":0.031,
+"arb_r":0.212,
+"bias":0.661,
+"steer":32.2,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 37 to 3%, rear bar 44 to 21%, diff lock 47 to 35%, steering lock 26 to 32\u00b0, final drive x1.04. Gets thrown about 29% less over the bumps, turns 5% further in gravel bends.",
+"effect":"Gets thrown about 29% less over the bumps, turns 5% further in gravel bends."
 }
 },
 "RaceCar_002":{
@@ -11048,6 +13888,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 337 km/h (+16).",
 "effect":"Top speed 337 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.46,
+"arb_r":0.26,
+"bias":0.67,
+"steer":30.1,
+"diff":0.32,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 38 to 46%, rear bar 34 to 26%, steering lock 24 to 30\u00b0, final drive x1.04. Pulls 22% harder out of slow gravel bends, gets thrown about 11% less over the bumps, though it turns 4% less in gravel bends.",
+"effect":"Pulls 22% harder out of slow gravel bends, gets thrown about 11% less over the bumps, though it turns 4% less in gravel bends."
 }
 },
 "RaceCar_003":{
@@ -11102,6 +13956,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 363 km/h (+20).",
 "effect":"Top speed 363 km/h (+20)."
+},
+"5":{
+"tune":{
+"arb_f":0.6,
+"arb_r":0.29,
+"bias":0.664,
+"steer":28.0,
+"diff":0.31,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, steering lock 25 to 28\u00b0. Hits its bump stops 17% less over rough gravel.",
+"effect":"Hits its bump stops 17% less over rough gravel."
 }
 },
 "RaceCar_005":{
@@ -11156,6 +14024,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 353 km/h (+18).",
 "effect":"Top speed 353 km/h (+18)."
+},
+"5":{
+"tune":{
+"arb_f":0.312,
+"arb_r":0.352,
+"bias":0.662,
+"steer":28.9,
+"diff":0.29,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, rear bar 47 to 35%, steering lock 23 to 29\u00b0. Gets thrown about 24% less over the bumps, hits its bump stops 3% less over rough gravel.",
+"effect":"Gets thrown about 24% less over the bumps, hits its bump stops 3% less over rough gravel."
 }
 },
 "RaceCar_006":{
@@ -11206,6 +14088,19 @@
 },
 "note":"On this car: final drive x0.89. Top speed 309 km/h (+3).",
 "effect":"Top speed 309 km/h (+3)."
+},
+"5":{
+"tune":{
+"arb_f":0.57,
+"arb_r":0.38,
+"bias":0.648,
+"steer":25.7,
+"diff":0.59,
+"final":1.04,
+"ride":0.03
+},
+"note":"On this car: ride height +30 mm, final drive x1.04. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "RaceCar_007":{
@@ -11256,6 +14151,19 @@
 },
 "note":"On this car: final drive x0.86. Top speed 307 km/h (+7).",
 "effect":"Top speed 307 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.403,
+"arb_r":0.247,
+"bias":0.647,
+"steer":29.6,
+"diff":0.35,
+"final":1.08,
+"ride":0.02
+},
+"note":"On this car: ride height +20 mm, front bar 43 to 40%, rear bar 33 to 25%, diff lock 51 to 35%, steering lock 27 to 30\u00b0, final drive x1.08. Gets thrown about 18% less over the bumps, pulls 9% harder out of slow gravel bends.",
+"effect":"Gets thrown about 18% less over the bumps, pulls 9% harder out of slow gravel bends."
 }
 },
 "RaceCar_010":{
@@ -11310,6 +14218,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 326 km/h (+28).",
 "effect":"Top speed 326 km/h (+28)."
+},
+"5":{
+"tune":{
+"arb_f":0.028,
+"arb_r":0.15,
+"bias":0.66,
+"steer":30.8,
+"diff":0.65,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 36 to 3%, rear bar 50 to 15%, diff lock 50 to 65%, steering lock 25 to 31\u00b0. Gets thrown about 9% less over the bumps.",
+"effect":"Gets thrown about 9% less over the bumps."
 }
 },
 "RaceCar_012":{
@@ -11364,6 +14286,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 357 km/h (+19).",
 "effect":"Top speed 357 km/h (+19)."
+},
+"5":{
+"tune":{
+"arb_f":0.257,
+"arb_r":0.0,
+"bias":0.644,
+"steer":32.0,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 59 to 26%, rear bar 46 to 0%, diff lock 45 to 35%, steering lock 26 to 32\u00b0, final drive x1.04. Gets thrown about 11% less over the bumps, pulls 7% harder out of slow gravel bends.",
+"effect":"Gets thrown about 11% less over the bumps, pulls 7% harder out of slow gravel bends."
 }
 },
 "RaceCar_013":{
@@ -11418,6 +14354,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 335 km/h (+13).",
 "effect":"Top speed 335 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.33,
+"arb_r":0.44,
+"bias":0.67,
+"steer":22.0,
+"diff":0.29,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm. Gets thrown about 15% less over the bumps.",
+"effect":"Gets thrown about 15% less over the bumps."
 }
 },
 "RaceCar_014":{
@@ -11472,6 +14422,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 245 km/h (+7).",
 "effect":"Top speed 245 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.31,
+"arb_r":0.44,
+"bias":0.653,
+"steer":24.9,
+"diff":0.34,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"The stock setup already suits gravel best on this car, so Rally keeps it.",
+"effect":"The stock setup already suits gravel best on this car, so Rally keeps it."
 }
 },
 "RaceCar_017":{
@@ -11526,6 +14490,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 339 km/h (+14).",
 "effect":"Top speed 339 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.221,
+"arb_r":0.025,
+"bias":0.658,
+"steer":26.3,
+"diff":0.34,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 47 to 22%, rear bar 35 to 2%, steering lock 23 to 26\u00b0, final drive x1.08. Gets thrown about 24% less over the bumps, pulls 9% harder out of slow gravel bends.",
+"effect":"Gets thrown about 24% less over the bumps, pulls 9% harder out of slow gravel bends."
 }
 },
 "RaceCar_018":{
@@ -11580,6 +14558,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 351 km/h (+7).",
 "effect":"Top speed 351 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.245,
+"arb_r":0.0,
+"bias":0.647,
+"steer":28.6,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 55 to 24%, rear bar 21 to 0%, diff lock 55 to 35%, steering lock 23 to 29\u00b0, brake bias 68 to 65% front. Turns 3% further in gravel bends.",
+"effect":"Turns 3% further in gravel bends."
 }
 },
 "RaceCar_021":{
@@ -11634,6 +14626,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 366 km/h (+15).",
 "effect":"Top speed 366 km/h (+15)."
+},
+"5":{
+"tune":{
+"arb_f":0.375,
+"arb_r":0.14,
+"bias":0.651,
+"steer":28.4,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 59 to 38%, rear bar 44 to 14%, diff lock 28 to 35%, steering lock 22 to 28\u00b0. Gets thrown about 16% less over the bumps.",
+"effect":"Gets thrown about 16% less over the bumps."
 }
 },
 "RaceCar_022":{
@@ -11688,6 +14694,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 264 km/h (+8).",
 "effect":"Top speed 264 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.028,
+"arb_r":0.36,
+"bias":0.639,
+"steer":32.7,
+"diff":0.5,
+"final":1.08,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 36 to 3%, rear bar 40 to 36%, diff lock 58 to 50%, steering lock 27 to 33\u00b0, brake bias 67 to 64% front, final drive x1.08. Turns 12% further in gravel bends, gets thrown about 11% less over the bumps.",
+"effect":"Turns 12% further in gravel bends, gets thrown about 11% less over the bumps."
 }
 },
 "RaceCar_023":{
@@ -11742,6 +14762,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 342 km/h (+18).",
 "effect":"Top speed 342 km/h (+18)."
+},
+"5":{
+"tune":{
+"arb_f":0.239,
+"arb_r":0.0,
+"bias":0.64,
+"steer":33.5,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 53 to 24%, rear bar 50 to 0%, diff lock 39 to 35%, steering lock 28 to 34\u00b0. Gets thrown about 36% less over the bumps, pulls 16% harder out of slow gravel bends, though it turns 4% less in gravel bends.",
+"effect":"Gets thrown about 36% less over the bumps, pulls 16% harder out of slow gravel bends, though it turns 4% less in gravel bends."
 }
 },
 "RaceCar_024":{
@@ -11796,6 +14830,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 343 km/h (+13).",
 "effect":"Top speed 343 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.259,
+"arb_r":0.322,
+"bias":0.66,
+"steer":25.1,
+"diff":0.5,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 37 to 26%, rear bar 46 to 32%, diff lock 34 to 50%, steering lock 22 to 25\u00b0. Gets thrown about 18% less over the bumps.",
+"effect":"Gets thrown about 18% less over the bumps."
 }
 },
 "RaceCar_025":{
@@ -11850,6 +14898,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 324 km/h (+14).",
 "effect":"Top speed 324 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.39,
+"arb_r":0.08,
+"bias":0.627,
+"steer":23.4,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: rear bar 24 to 8%, diff lock 54 to 35%, brake bias 66 to 63% front, final drive x1.08. Pulls 15% harder out of slow gravel bends, gets thrown about 9% less over the bumps.",
+"effect":"Pulls 15% harder out of slow gravel bends, gets thrown about 9% less over the bumps."
 }
 },
 "RaceCar_026":{
@@ -11904,6 +14966,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 337 km/h (+13).",
 "effect":"Top speed 337 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.093,
+"arb_r":0.105,
+"bias":0.666,
+"steer":33.7,
+"diff":0.65,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 31 to 9%, rear bar 35 to 10%, diff lock 48 to 65%, steering lock 28 to 34\u00b0, final drive x1.04. Gets thrown about 20% less over the bumps.",
+"effect":"Gets thrown about 20% less over the bumps."
 }
 },
 "RaceCar_027":{
@@ -11958,6 +15034,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 356 km/h (+21).",
 "effect":"Top speed 356 km/h (+21)."
+},
+"5":{
+"tune":{
+"arb_f":0.35,
+"arb_r":0.075,
+"bias":0.645,
+"steer":31.2,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 54 to 35%, rear bar 47 to 8%, diff lock 53 to 35%, steering lock 25 to 31\u00b0, final drive x1.04. Gets thrown about 23% less over the bumps, pulls 10% harder out of slow gravel bends.",
+"effect":"Gets thrown about 23% less over the bumps, pulls 10% harder out of slow gravel bends."
 }
 },
 "RaceCar_028":{
@@ -12012,6 +15102,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 314 km/h (+12).",
 "effect":"Top speed 314 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.418,
+"arb_r":0.115,
+"bias":0.651,
+"steer":28.4,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 45 to 42%, rear bar 26 to 12%, diff lock 49 to 35%, steering lock 22 to 28\u00b0, final drive x1.08. Pulls 21% harder out of slow gravel bends.",
+"effect":"Pulls 21% harder out of slow gravel bends."
 }
 },
 "RaceCar_030":{
@@ -12066,6 +15170,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 330 km/h (+19).",
 "effect":"Top speed 330 km/h (+19)."
+},
+"5":{
+"tune":{
+"arb_f":0.29,
+"arb_r":0.165,
+"bias":0.633,
+"steer":31.7,
+"diff":0.5,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 58 to 29%, rear bar 33 to 16%, steering lock 26 to 32\u00b0, brake bias 66 to 63% front, final drive x1.04. Gets thrown about 16% less over the bumps.",
+"effect":"Gets thrown about 16% less over the bumps."
 }
 },
 "RaceCar_031":{
@@ -12120,6 +15238,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 345 km/h (+10).",
 "effect":"Top speed 345 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.42,
+"arb_r":0.24,
+"bias":0.657,
+"steer":33.5,
+"diff":0.35,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 34 to 42%, rear bar 32 to 24%, diff lock 45 to 35%, steering lock 28 to 34\u00b0. Pulls 18% harder out of slow gravel bends.",
+"effect":"Pulls 18% harder out of slow gravel bends."
 }
 },
 "RaceCar_032":{
@@ -12174,6 +15306,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 327 km/h (+12).",
 "effect":"Top speed 327 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.463,
+"arb_r":0.265,
+"bias":0.674,
+"steer":29.4,
+"diff":0.35,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 51 to 46%, rear bar 46 to 26%, diff lock 43 to 35%, steering lock 26 to 29\u00b0. Pulls 23% harder out of slow gravel bends, gets thrown about 15% less over the bumps.",
+"effect":"Pulls 23% harder out of slow gravel bends, gets thrown about 15% less over the bumps."
 }
 },
 "RaceCar_033":{
@@ -12228,6 +15374,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 349 km/h (+19).",
 "effect":"Top speed 349 km/h (+19)."
+},
+"5":{
+"tune":{
+"arb_f":0.67,
+"arb_r":0.22,
+"bias":0.643,
+"steer":23.0,
+"diff":0.5,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 59 to 67%, rear bar 30 to 22%, diff lock 53 to 50%, final drive x1.04. Pulls 19% harder out of slow gravel bends.",
+"effect":"Pulls 19% harder out of slow gravel bends."
 }
 },
 "RaceCar_034":{
@@ -12282,6 +15442,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 361 km/h (+18).",
 "effect":"Top speed 361 km/h (+18)."
+},
+"5":{
+"tune":{
+"arb_f":0.168,
+"arb_r":0.087,
+"bias":0.649,
+"steer":29.0,
+"diff":0.35,
+"final":1.08,
+"ride":0.03,
+"aero":1.0
+},
+"note":"On this car: ride height +30 mm, front bar 56 to 17%, rear bar 29 to 9%, diff lock 51 to 35%, steering lock 26 to 29\u00b0, final drive x1.08. Gets thrown about 17% less over the bumps, turns 7% further in gravel bends.",
+"effect":"Gets thrown about 17% less over the bumps, turns 7% further in gravel bends."
 }
 },
 "RaceCar_035":{
@@ -12336,6 +15510,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 332 km/h (+12).",
 "effect":"Top speed 332 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.1,
+"arb_r":0.215,
+"bias":0.671,
+"steer":28.4,
+"diff":0.65,
+"final":1.04,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 36 to 10%, rear bar 27 to 22%, diff lock 49 to 65%, steering lock 22 to 28\u00b0, final drive x1.04. Gets thrown about 31% less over the bumps, turns 8% further in gravel bends.",
+"effect":"Gets thrown about 31% less over the bumps, turns 8% further in gravel bends."
 }
 },
 "RaceCar_037":{
@@ -12390,6 +15578,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 264 km/h (+7).",
 "effect":"Top speed 264 km/h (+7)."
+},
+"5":{
+"tune":{
+"arb_f":0.206,
+"arb_r":0.004,
+"bias":0.68,
+"steer":31.2,
+"diff":0.35,
+"final":1.08,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 42 to 21%, rear bar 28 to 0%, diff lock 41 to 35%, steering lock 25 to 31\u00b0, final drive x1.08. Gets thrown about 9% less over the bumps.",
+"effect":"Gets thrown about 9% less over the bumps."
 }
 },
 "RaceCar_038":{
@@ -12444,6 +15646,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 341 km/h (+11).",
 "effect":"Top speed 341 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.3,
+"arb_r":0.212,
+"bias":0.673,
+"steer":31.8,
+"diff":0.35,
+"final":1.04,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 40 to 30%, rear bar 39 to 21%, diff lock 38 to 35%, steering lock 26 to 32\u00b0, final drive x1.04. Gets thrown about 11% less over the bumps.",
+"effect":"Gets thrown about 11% less over the bumps."
 }
 },
 "RaceCar_039":{
@@ -12498,6 +15714,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 332 km/h (+11).",
 "effect":"Top speed 332 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.455,
+"arb_r":0.085,
+"bias":0.679,
+"steer":28.7,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 50 to 46%, rear bar 22 to 8%, diff lock 48 to 35%, steering lock 23 to 29\u00b0, final drive x1.04. Pulls 11% harder out of slow gravel bends.",
+"effect":"Pulls 11% harder out of slow gravel bends."
 }
 },
 "RaceCar_040":{
@@ -12552,6 +15782,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 339 km/h (+10).",
 "effect":"Top speed 339 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.425,
+"arb_r":0.077,
+"bias":0.655,
+"steer":30.1,
+"diff":0.5,
+"final":1.04,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 46 to 42%, rear bar 21 to 8%, diff lock 59 to 50%, steering lock 24 to 30\u00b0, final drive x1.04. Gets thrown about 34% less over the bumps, pulls 7% harder out of slow gravel bends.",
+"effect":"Gets thrown about 34% less over the bumps, pulls 7% harder out of slow gravel bends."
 }
 },
 "RaceCar_041":{
@@ -12606,6 +15850,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 378 km/h (+19).",
 "effect":"Top speed 378 km/h (+19)."
+},
+"5":{
+"tune":{
+"arb_f":0.37,
+"arb_r":0.403,
+"bias":0.651,
+"steer":33.3,
+"diff":0.65,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 60 to 37%, rear bar 43 to 40%, diff lock 29 to 65%, steering lock 27 to 33\u00b0. Gets thrown about 17% less over the bumps.",
+"effect":"Gets thrown about 17% less over the bumps."
 }
 },
 "RaceCar_042":{
@@ -12660,6 +15918,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 388 km/h (+24).",
 "effect":"Top speed 388 km/h (+24)."
+},
+"5":{
+"tune":{
+"arb_f":0.34,
+"arb_r":0.07,
+"bias":0.649,
+"steer":29.9,
+"diff":0.35,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 52 to 34%, rear bar 30 to 7%, diff lock 58 to 35%, steering lock 27 to 30\u00b0, final drive x1.04. Gets thrown about 20% less over the bumps.",
+"effect":"Gets thrown about 20% less over the bumps."
 }
 },
 "RaceCar_043":{
@@ -12714,6 +15986,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 333 km/h (+15).",
 "effect":"Top speed 333 km/h (+15)."
+},
+"5":{
+"tune":{
+"arb_f":0.052,
+"arb_r":0.093,
+"bias":0.679,
+"steer":29.3,
+"diff":0.65,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 44 to 5%, rear bar 31 to 9%, diff lock 26 to 65%, steering lock 23 to 29\u00b0. Gets thrown about 27% less over the bumps.",
+"effect":"Gets thrown about 27% less over the bumps."
 }
 },
 "RaceCar_044":{
@@ -12768,6 +16054,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 345 km/h (+12).",
 "effect":"Top speed 345 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.34,
+"arb_r":0.165,
+"bias":0.666,
+"steer":29.5,
+"diff":0.28,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 52 to 34%, rear bar 49 to 16%, steering lock 24 to 30\u00b0. Pulls 16% harder out of slow gravel bends, gets thrown about 14% less over the bumps, though it turns 4% less in gravel bends.",
+"effect":"Pulls 16% harder out of slow gravel bends, gets thrown about 14% less over the bumps, though it turns 4% less in gravel bends."
 }
 },
 "RaceCar_045":{
@@ -12822,6 +16122,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 332 km/h (+14).",
 "effect":"Top speed 332 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.235,
+"arb_r":0.175,
+"bias":0.671,
+"steer":29.1,
+"diff":0.5,
+"final":1.04,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 47 to 24%, rear bar 35 to 18%, diff lock 41 to 50%, steering lock 23 to 29\u00b0, final drive x1.04. Gets thrown about 15% less over the bumps.",
+"effect":"Gets thrown about 15% less over the bumps."
 }
 },
 "RaceCar_046":{
@@ -12876,6 +16190,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 373 km/h (+16).",
 "effect":"Top speed 373 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.28,
+"arb_r":0.055,
+"bias":0.653,
+"steer":29.3,
+"diff":0.5,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 40 to 28%, rear bar 27 to 6%, diff lock 40 to 50%, steering lock 26 to 29\u00b0. Gets thrown about 30% less over the bumps.",
+"effect":"Gets thrown about 30% less over the bumps."
 }
 },
 "RaceCar_047":{
@@ -12930,6 +16258,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 347 km/h (+11).",
 "effect":"Top speed 347 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.259,
+"arb_r":0.203,
+"bias":0.655,
+"steer":24.7,
+"diff":0.57,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 37 to 26%, rear bar 29 to 20%, final drive x1.04. Hits its bump stops 16% less over rough gravel, gets thrown about 10% less over the bumps.",
+"effect":"Hits its bump stops 16% less over rough gravel, gets thrown about 10% less over the bumps."
 }
 },
 "RaceCar_048":{
@@ -12984,6 +16326,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 337 km/h (+12).",
 "effect":"Top speed 337 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.085,
+"arb_r":0.188,
+"bias":0.674,
+"steer":23.3,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 55 to 8%, rear bar 36 to 19%, final drive x1.08. Turns 12% further in gravel bends, gets thrown about 10% less over the bumps.",
+"effect":"Turns 12% further in gravel bends, gets thrown about 10% less over the bumps."
 }
 },
 "RaceCar_049":{
@@ -13038,6 +16394,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 321 km/h (+13).",
 "effect":"Top speed 321 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.17,
+"arb_r":0.0,
+"bias":0.679,
+"steer":23.6,
+"diff":0.26,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 30 to 17%, rear bar 37 to 0%. Hits its bump stops 40% less over rough gravel, gets thrown about 29% less over the bumps, though it turns 7% less in gravel bends.",
+"effect":"Hits its bump stops 40% less over rough gravel, gets thrown about 29% less over the bumps, though it turns 7% less in gravel bends."
 }
 },
 "RaceCar_050":{
@@ -13092,6 +16462,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 374 km/h (+25).",
 "effect":"Top speed 374 km/h (+25)."
+},
+"5":{
+"tune":{
+"arb_f":0.448,
+"arb_r":0.07,
+"bias":0.661,
+"steer":22.3,
+"diff":0.46,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 49 to 45%, rear bar 20 to 7%. Pulls 16% harder out of slow gravel bends.",
+"effect":"Pulls 16% harder out of slow gravel bends."
 }
 },
 "RaceCar_051":{
@@ -13146,6 +16530,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 385 km/h (+27).",
 "effect":"Top speed 385 km/h (+27)."
+},
+"5":{
+"tune":{
+"arb_f":0.23,
+"arb_r":0.175,
+"bias":0.655,
+"steer":30.7,
+"diff":0.25,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 30 to 23%, rear bar 35 to 18%, steering lock 28 to 31\u00b0. Pulls 12% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel.",
+"effect":"Pulls 12% harder out of slow gravel bends, hits its bump stops 4% less over rough gravel."
 }
 },
 "RaceCar_053":{
@@ -13200,6 +16598,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 343 km/h (+17).",
 "effect":"Top speed 343 km/h (+17)."
+},
+"5":{
+"tune":{
+"arb_f":0.114,
+"arb_r":0.138,
+"bias":0.675,
+"steer":33.4,
+"diff":0.8,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 38 to 11%, rear bar 46 to 14%, diff lock 51 to 80%, steering lock 27 to 33\u00b0. Gets thrown about 9% less over the bumps.",
+"effect":"Gets thrown about 9% less over the bumps."
 }
 },
 "RaceCar_054":{
@@ -13254,6 +16666,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 340 km/h (+16).",
 "effect":"Top speed 340 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.194,
+"arb_r":0.031,
+"bias":0.647,
+"steer":29.2,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 38 to 19%, rear bar 37 to 3%, diff lock 53 to 35%, steering lock 26 to 29\u00b0, final drive x1.04. Gets thrown about 12% less over the bumps, pulls 9% harder out of slow gravel bends.",
+"effect":"Gets thrown about 12% less over the bumps, pulls 9% harder out of slow gravel bends."
 }
 },
 "RaceCar_055":{
@@ -13308,6 +16734,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 362 km/h (+22).",
 "effect":"Top speed 362 km/h (+22)."
+},
+"5":{
+"tune":{
+"arb_f":0.022,
+"arb_r":0.194,
+"bias":0.628,
+"steer":33.9,
+"diff":0.5,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 34 to 2%, rear bar 38 to 19%, diff lock 56 to 50%, steering lock 28 to 34\u00b0, brake bias 66 to 63% front. Gets thrown about 27% less over the bumps, turns 5% further in gravel bends.",
+"effect":"Gets thrown about 27% less over the bumps, turns 5% further in gravel bends."
 }
 },
 "RaceCar_056":{
@@ -13362,6 +16802,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 335 km/h (+12).",
 "effect":"Top speed 335 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.352,
+"arb_r":0.367,
+"bias":0.642,
+"steer":31.0,
+"diff":0.32,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 47 to 35%, rear bar 49 to 37%, steering lock 25 to 31\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "RaceCar_057":{
@@ -13416,6 +16870,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 338 km/h (+13).",
 "effect":"Top speed 338 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.493,
+"arb_r":0.212,
+"bias":0.613,
+"steer":28.4,
+"diff":0.39,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 55 to 49%, rear bar 39 to 21%, steering lock 22 to 28\u00b0, brake bias 64 to 61% front, final drive x1.08. Hits its bump stops 17% less over rough gravel, pulls 13% harder out of slow gravel bends.",
+"effect":"Hits its bump stops 17% less over rough gravel, pulls 13% harder out of slow gravel bends."
 }
 },
 "RaceCar_058":{
@@ -13470,6 +16938,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 337 km/h (+16).",
 "effect":"Top speed 337 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.153,
+"arb_r":0.055,
+"bias":0.664,
+"steer":33.5,
+"diff":0.35,
+"final":1.0,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 51 to 15%, rear bar 45 to 6%, diff lock 52 to 35%, steering lock 28 to 34\u00b0. Gets thrown about 11% less over the bumps.",
+"effect":"Gets thrown about 11% less over the bumps."
 }
 },
 "RaceCar_059":{
@@ -13524,6 +17006,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 344 km/h (+14).",
 "effect":"Top speed 344 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.15,
+"arb_r":0.072,
+"bias":0.678,
+"steer":31.5,
+"diff":0.8,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 50 to 15%, rear bar 24 to 7%, diff lock 58 to 80%, steering lock 26 to 32\u00b0. Gets thrown about 18% less over the bumps, turns 4% further in gravel bends.",
+"effect":"Gets thrown about 18% less over the bumps, turns 4% further in gravel bends."
 }
 },
 "RaceCar_060":{
@@ -13578,6 +17074,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 333 km/h (+14).",
 "effect":"Top speed 333 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.055,
+"arb_r":0.212,
+"bias":0.659,
+"steer":27.3,
+"diff":0.36,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 45 to 6%, rear bar 44 to 21%. Turns 6% further in gravel bends.",
+"effect":"Turns 6% further in gravel bends."
 }
 },
 "RaceCar_061":{
@@ -13632,6 +17142,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 345 km/h (+11).",
 "effect":"Top speed 345 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.105,
+"arb_r":0.114,
+"bias":0.641,
+"steer":22.9,
+"diff":0.3,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 35 to 10%, rear bar 38 to 11%. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "RaceCar_062":{
@@ -13686,6 +17210,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 336 km/h (+13).",
 "effect":"Top speed 336 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.287,
+"arb_r":0.346,
+"bias":0.662,
+"steer":32.5,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 41 to 29%, rear bar 38 to 35%, diff lock 60 to 35%, steering lock 26 to 32\u00b0, final drive x1.08. Turns 5% further in gravel bends.",
+"effect":"Turns 5% further in gravel bends."
 }
 },
 "RaceCar_063":{
@@ -13740,6 +17278,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 347 km/h (+12).",
 "effect":"Top speed 347 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.34,
+"arb_r":0.06,
+"bias":0.645,
+"steer":26.8,
+"diff":0.57,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 52 to 34%, rear bar 28 to 6%, steering lock 24 to 27\u00b0. Gets thrown about 12% less over the bumps, pulls 8% harder out of slow gravel bends.",
+"effect":"Gets thrown about 12% less over the bumps, pulls 8% harder out of slow gravel bends."
 }
 },
 "RaceCar_064":{
@@ -13794,6 +17346,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 335 km/h (+14).",
 "effect":"Top speed 335 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.111,
+"arb_r":0.028,
+"bias":0.673,
+"steer":27.2,
+"diff":0.31,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 37 to 11%, rear bar 36 to 3%, steering lock 24 to 27\u00b0, final drive x1.08. Pulls 7% harder out of slow gravel bends.",
+"effect":"Pulls 7% harder out of slow gravel bends."
 }
 },
 "RaceCar_065":{
@@ -13848,6 +17414,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 285 km/h (+8).",
 "effect":"Top speed 285 km/h (+8)."
+},
+"5":{
+"tune":{
+"arb_f":0.24,
+"arb_r":0.125,
+"bias":0.642,
+"steer":27.6,
+"diff":0.35,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 48 to 24%, rear bar 41 to 12%, diff lock 45 to 35%, final drive x1.08. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "RaceCar_068":{
@@ -13902,6 +17482,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 288 km/h (+10).",
 "effect":"Top speed 288 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.4,
+"arb_r":0.045,
+"bias":0.67,
+"steer":31.5,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 48 to 40%, rear bar 25 to 4%, diff lock 40 to 35%, steering lock 26 to 32\u00b0. Pulls 13% harder out of slow gravel bends, gets thrown about 12% less over the bumps.",
+"effect":"Pulls 13% harder out of slow gravel bends, gets thrown about 12% less over the bumps."
 }
 },
 "RaceCar_069":{
@@ -13956,6 +17550,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 334 km/h (+12).",
 "effect":"Top speed 334 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.4,
+"arb_r":0.4,
+"bias":0.677,
+"steer":32.1,
+"diff":0.35,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 32 to 40%, rear bar 48 to 40%, diff lock 45 to 35%, steering lock 26 to 32\u00b0, final drive x1.08. Gets thrown about 18% less over the bumps, pulls 11% harder out of slow gravel bends.",
+"effect":"Gets thrown about 18% less over the bumps, pulls 11% harder out of slow gravel bends."
 }
 },
 "RaceCar_070":{
@@ -14010,6 +17618,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 304 km/h (+6).",
 "effect":"Top speed 304 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.0,
+"arb_r":0.185,
+"bias":0.628,
+"steer":33.7,
+"diff":0.5,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 51 to 0%, rear bar 35 to 18%, diff lock 35 to 50%, steering lock 28 to 34\u00b0, brake bias 66 to 63% front, final drive x1.04. Turns 16% further in gravel bends, gets thrown about 12% less over the bumps.",
+"effect":"Turns 16% further in gravel bends, gets thrown about 12% less over the bumps."
 }
 },
 "RaceCar_071":{
@@ -14064,6 +17686,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 363 km/h (+14).",
 "effect":"Top speed 363 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.41,
+"arb_r":0.5,
+"bias":0.667,
+"steer":26.3,
+"diff":0.32,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 33 to 41%, steering lock 23 to 26\u00b0. Gets thrown about 24% less over the bumps.",
+"effect":"Gets thrown about 24% less over the bumps."
 }
 },
 "RaceCar_072":{
@@ -14118,6 +17754,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 356 km/h (+12).",
 "effect":"Top speed 356 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.364,
+"arb_r":0.224,
+"bias":0.664,
+"steer":24.2,
+"diff":0.5,
+"final":1.04,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 52 to 36%, rear bar 32 to 22%, diff lock 49 to 50%, final drive x1.04. Gets thrown about 26% less over the bumps.",
+"effect":"Gets thrown about 26% less over the bumps."
 }
 },
 "RaceCar_073":{
@@ -14172,6 +17822,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 344 km/h (+18).",
 "effect":"Top speed 344 km/h (+18)."
+},
+"5":{
+"tune":{
+"arb_f":0.174,
+"arb_r":0.022,
+"bias":0.668,
+"steer":24.0,
+"diff":0.35,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 58 to 17%, rear bar 34 to 2%, diff lock 46 to 35%, final drive x1.08. Pulls 5% harder out of slow gravel bends, turns 3% further in gravel bends.",
+"effect":"Pulls 5% harder out of slow gravel bends, turns 3% further in gravel bends."
 }
 },
 "RaceCar_074":{
@@ -14226,6 +17890,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 355 km/h (+12).",
 "effect":"Top speed 355 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.32,
+"arb_r":0.25,
+"bias":0.661,
+"steer":30.2,
+"diff":0.56,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: steering lock 27 to 30\u00b0, final drive x1.08. Pulls 6% harder out of slow gravel bends.",
+"effect":"Pulls 6% harder out of slow gravel bends."
 }
 },
 "RaceCar_075":{
@@ -14280,6 +17958,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 335 km/h (+14).",
 "effect":"Top speed 335 km/h (+14)."
+},
+"5":{
+"tune":{
+"arb_f":0.29,
+"arb_r":0.35,
+"bias":0.659,
+"steer":24.3,
+"diff":0.8,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 37 to 29%, rear bar 27 to 35%, diff lock 59 to 80%, final drive x1.04. Gets thrown about 25% less over the bumps.",
+"effect":"Gets thrown about 25% less over the bumps."
 }
 },
 "RaceCar_076":{
@@ -14334,6 +18026,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 323 km/h (+12).",
 "effect":"Top speed 323 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.32,
+"arb_r":0.055,
+"bias":0.667,
+"steer":30.4,
+"diff":0.5,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 48 to 32%, rear bar 27 to 6%, diff lock 57 to 50%, steering lock 24 to 30\u00b0, final drive x1.08. Gets thrown about 23% less over the bumps, pulls 10% harder out of slow gravel bends.",
+"effect":"Gets thrown about 23% less over the bumps, pulls 10% harder out of slow gravel bends."
 }
 },
 "RaceCar_077":{
@@ -14388,6 +18094,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 394 km/h (+21).",
 "effect":"Top speed 394 km/h (+21)."
+},
+"5":{
+"tune":{
+"arb_f":0.62,
+"arb_r":0.13,
+"bias":0.657,
+"steer":28.8,
+"diff":0.35,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 54 to 62%, rear bar 21 to 13%, diff lock 48 to 35%, steering lock 23 to 29\u00b0, final drive x1.04. Gets thrown about 18% less over the bumps, pulls 12% harder out of slow gravel bends.",
+"effect":"Gets thrown about 18% less over the bumps, pulls 12% harder out of slow gravel bends."
 }
 },
 "RaceCar_078":{
@@ -14442,6 +18162,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 325 km/h (+13).",
 "effect":"Top speed 325 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.59,
+"arb_r":0.32,
+"bias":0.655,
+"steer":30.1,
+"diff":0.5,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, rear bar 40 to 32%, diff lock 48 to 50%, steering lock 27 to 30\u00b0. Gets thrown about 12% less over the bumps, pulls 6% harder out of slow gravel bends.",
+"effect":"Gets thrown about 12% less over the bumps, pulls 6% harder out of slow gravel bends."
 }
 },
 "RaceCar_079":{
@@ -14496,6 +18230,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 291 km/h (+5).",
 "effect":"Top speed 291 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.255,
+"arb_r":0.27,
+"bias":0.661,
+"steer":23.5,
+"diff":0.4,
+"final":1.08,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 34 to 26%, rear bar 36 to 27%, final drive x1.08. Gets thrown about 12% less over the bumps, hits its bump stops 5% less over rough gravel.",
+"effect":"Gets thrown about 12% less over the bumps, hits its bump stops 5% less over rough gravel."
 }
 },
 "RaceCar_080":{
@@ -14550,6 +18298,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 349 km/h (+16).",
 "effect":"Top speed 349 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.49,
+"arb_r":0.13,
+"bias":0.629,
+"steer":29.4,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 41 to 49%, rear bar 21 to 13%, diff lock 58 to 35%, steering lock 23 to 29\u00b0, brake bias 66 to 63% front. Pulls 20% harder out of slow gravel bends, gets thrown about 11% less over the bumps.",
+"effect":"Pulls 20% harder out of slow gravel bends, gets thrown about 11% less over the bumps."
 }
 },
 "RaceCar_082":{
@@ -14604,6 +18366,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 356 km/h (+12).",
 "effect":"Top speed 356 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.105,
+"arb_r":0.135,
+"bias":0.658,
+"steer":32.1,
+"diff":0.5,
+"final":1.08,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 35 to 10%, rear bar 45 to 14%, diff lock 45 to 50%, steering lock 26 to 32\u00b0, final drive x1.08. Pulls 9% harder out of slow gravel bends.",
+"effect":"Pulls 9% harder out of slow gravel bends."
 }
 },
 "RaceCar_083":{
@@ -14658,6 +18434,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 337 km/h (+12).",
 "effect":"Top speed 337 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.019,
+"arb_r":0.161,
+"bias":0.655,
+"steer":25.6,
+"diff":0.65,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 33 to 2%, rear bar 27 to 16%, diff lock 47 to 65%, steering lock 23 to 26\u00b0. Gets thrown about 14% less over the bumps, turns 4% further in gravel bends.",
+"effect":"Gets thrown about 14% less over the bumps, turns 4% further in gravel bends."
 }
 },
 "RaceCar_084":{
@@ -14712,6 +18502,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 350 km/h (+13).",
 "effect":"Top speed 350 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.224,
+"arb_r":0.165,
+"bias":0.659,
+"steer":31.0,
+"diff":0.35,
+"final":1.08,
+"ride":0.05,
+"aero":1.0
+},
+"note":"On this car: ride height +50 mm, front bar 32 to 22%, rear bar 35 to 16%, diff lock 28 to 35%, steering lock 25 to 31\u00b0, final drive x1.08. Gets thrown about 26% less over the bumps, hits its bump stops 23% less over rough gravel.",
+"effect":"Gets thrown about 26% less over the bumps, hits its bump stops 23% less over rough gravel."
 }
 },
 "RaceCar_085":{
@@ -14766,6 +18570,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 341 km/h (+11).",
 "effect":"Top speed 341 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.295,
+"arb_r":0.09,
+"bias":0.641,
+"steer":27.8,
+"diff":0.35,
+"final":1.0,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 43 to 30%, rear bar 34 to 9%, diff lock 43 to 35%, steering lock 25 to 28\u00b0. Pulls 18% harder out of slow gravel bends, gets thrown about 17% less over the bumps.",
+"effect":"Pulls 18% harder out of slow gravel bends, gets thrown about 17% less over the bumps."
 }
 },
 "RaceCar_086":{
@@ -14820,6 +18638,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 275 km/h (+9).",
 "effect":"Top speed 275 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.59,
+"arb_r":0.33,
+"bias":0.676,
+"steer":25.1,
+"diff":0.32,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "RaceCar_087":{
@@ -14874,6 +18706,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 356 km/h (+12).",
 "effect":"Top speed 356 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.378,
+"arb_r":0.301,
+"bias":0.642,
+"steer":33.3,
+"diff":0.65,
+"final":1.04,
+"ride":0.03,
+"aero":1.0
+},
+"note":"On this car: ride height +30 mm, front bar 54 to 38%, rear bar 43 to 30%, diff lock 45 to 65%, steering lock 27 to 33\u00b0, final drive x1.04. Hits its bump stops 22% less over rough gravel, gets thrown about 16% less over the bumps.",
+"effect":"Hits its bump stops 22% less over rough gravel, gets thrown about 16% less over the bumps."
 }
 },
 "RaceCar_089":{
@@ -14928,6 +18774,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 339 km/h (+12).",
 "effect":"Top speed 339 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.224,
+"arb_r":0.055,
+"bias":0.649,
+"steer":30.9,
+"diff":0.35,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 48 to 22%, rear bar 45 to 6%, diff lock 48 to 35%, steering lock 28 to 31\u00b0, final drive x1.04. Gets thrown about 22% less over the bumps, hits its bump stops 14% less over rough gravel.",
+"effect":"Gets thrown about 22% less over the bumps, hits its bump stops 14% less over rough gravel."
 }
 },
 "RaceCar_090":{
@@ -14982,6 +18842,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 341 km/h (+16).",
 "effect":"Top speed 341 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.235,
+"arb_r":0.13,
+"bias":0.649,
+"steer":29.4,
+"diff":0.36,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 47 to 24%, rear bar 42 to 13%, steering lock 23 to 29\u00b0, final drive x1.08. Hits its bump stops 27% less over rough gravel, gets thrown about 15% less over the bumps.",
+"effect":"Hits its bump stops 27% less over rough gravel, gets thrown about 15% less over the bumps."
 }
 },
 "RaceCar_091":{
@@ -15036,6 +18910,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 281 km/h (+9).",
 "effect":"Top speed 281 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.52,
+"arb_r":0.39,
+"bias":0.667,
+"steer":25.9,
+"diff":0.42,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 60 to 52%, rear bar 31 to 39%. Hits its bump stops 13% less over rough gravel, turns 5% further in gravel bends.",
+"effect":"Hits its bump stops 13% less over rough gravel, turns 5% further in gravel bends."
 }
 },
 "RaceCar_093":{
@@ -15090,6 +18978,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 357 km/h (+13).",
 "effect":"Top speed 357 km/h (+13)."
+},
+"5":{
+"tune":{
+"arb_f":0.44,
+"arb_r":0.32,
+"bias":0.66,
+"steer":29.9,
+"diff":0.28,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 36 to 44%, rear bar 40 to 32%, steering lock 24 to 30\u00b0. Pulls 17% harder out of slow gravel bends, though it turns 5% less in gravel bends.",
+"effect":"Pulls 17% harder out of slow gravel bends, though it turns 5% less in gravel bends."
 }
 },
 "RaceCar_094":{
@@ -15144,6 +19046,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 342 km/h (+11).",
 "effect":"Top speed 342 km/h (+11)."
+},
+"5":{
+"tune":{
+"arb_f":0.117,
+"arb_r":0.12,
+"bias":0.642,
+"steer":25.1,
+"diff":0.35,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 39 to 12%, rear bar 40 to 12%, diff lock 41 to 35%, final drive x1.04. Gets thrown about 27% less over the bumps, hits its bump stops 4% less over rough gravel.",
+"effect":"Gets thrown about 27% less over the bumps, hits its bump stops 4% less over rough gravel."
 }
 },
 "RaceCar_095":{
@@ -15198,6 +19114,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 348 km/h (+12).",
 "effect":"Top speed 348 km/h (+12)."
+},
+"5":{
+"tune":{
+"arb_f":0.067,
+"arb_r":0.15,
+"bias":0.648,
+"steer":27.6,
+"diff":0.48,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 49 to 7%, rear bar 50 to 15%, steering lock 25 to 28\u00b0, final drive x1.04. Gets thrown about 23% less over the bumps, turns 3% further in gravel bends.",
+"effect":"Gets thrown about 23% less over the bumps, turns 3% further in gravel bends."
 }
 },
 "RaceCar_096":{
@@ -15252,6 +19182,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 270 km/h (+4).",
 "effect":"Top speed 270 km/h (+4)."
+},
+"5":{
+"tune":{
+"arb_f":0.455,
+"arb_r":0.077,
+"bias":0.647,
+"steer":31.0,
+"diff":0.32,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 50 to 46%, rear bar 21 to 8%, steering lock 25 to 31\u00b0. Gets thrown about 13% less over the bumps, pulls 11% harder out of slow gravel bends.",
+"effect":"Gets thrown about 13% less over the bumps, pulls 11% harder out of slow gravel bends."
 }
 },
 "RaceCar_097":{
@@ -15306,6 +19250,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 285 km/h (+10).",
 "effect":"Top speed 285 km/h (+10)."
+},
+"5":{
+"tune":{
+"arb_f":0.2,
+"arb_r":0.0,
+"bias":0.653,
+"steer":31.3,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 40 to 20%, rear bar 29 to 0%, diff lock 42 to 35%, steering lock 25 to 31\u00b0. Pulls 20% harder out of slow gravel bends, gets thrown about 18% less over the bumps, though it turns 4% less in gravel bends.",
+"effect":"Pulls 20% harder out of slow gravel bends, gets thrown about 18% less over the bumps, though it turns 4% less in gravel bends."
 }
 },
 "RaceCar_098":{
@@ -15360,6 +19318,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 337 km/h (+15).",
 "effect":"Top speed 337 km/h (+15)."
+},
+"5":{
+"tune":{
+"arb_f":0.233,
+"arb_r":0.0,
+"bias":0.647,
+"steer":24.6,
+"diff":0.65,
+"final":1.04,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 51 to 23%, rear bar 22 to 0%, diff lock 46 to 65%, final drive x1.04. Gets thrown about 21% less over the bumps, hits its bump stops 12% less over rough gravel.",
+"effect":"Gets thrown about 21% less over the bumps, hits its bump stops 12% less over rough gravel."
 }
 },
 "RaceCar_099":{
@@ -15414,6 +19386,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 343 km/h (+16).",
 "effect":"Top speed 343 km/h (+16)."
+},
+"5":{
+"tune":{
+"arb_f":0.313,
+"arb_r":0.0,
+"bias":0.646,
+"steer":31.9,
+"diff":0.55,
+"final":1.08,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 51 to 31%, rear bar 23 to 0%, steering lock 26 to 32\u00b0, final drive x1.08. Gets thrown about 13% less over the bumps, hits its bump stops 9% less over rough gravel.",
+"effect":"Gets thrown about 13% less over the bumps, hits its bump stops 9% less over rough gravel."
 }
 },
 "RaceCar_100":{
@@ -15468,6 +19454,20 @@
 },
 "note":"On this car: final drive x0.92, downforce 60%. Top speed 270 km/h (+6).",
 "effect":"Top speed 270 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.251,
+"arb_r":0.007,
+"bias":0.667,
+"steer":29.2,
+"diff":0.5,
+"final":1.0,
+"ride":0.02,
+"aero":1.0
+},
+"note":"On this car: ride height +20 mm, front bar 57 to 25%, rear bar 29 to 1%, steering lock 26 to 29\u00b0. Gets thrown about 15% less over the bumps.",
+"effect":"Gets thrown about 15% less over the bumps."
 }
 },
 "RaceCar_102":{
@@ -15522,6 +19522,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 284 km/h (+9).",
 "effect":"Top speed 284 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.141,
+"arb_r":0.061,
+"bias":0.655,
+"steer":29.9,
+"diff":0.8,
+"final":1.04,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 47 to 14%, rear bar 47 to 6%, diff lock 42 to 80%, steering lock 27 to 30\u00b0, final drive x1.04. Gets thrown about 32% less over the bumps.",
+"effect":"Gets thrown about 32% less over the bumps."
 }
 },
 "RaceCar_104":{
@@ -15576,6 +19590,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 275 km/h (+5).",
 "effect":"Top speed 275 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.091,
+"arb_r":0.152,
+"bias":0.658,
+"steer":26.1,
+"diff":0.47,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 57 to 9%, rear bar 24 to 15%. Turns 19% further in gravel bends.",
+"effect":"Turns 19% further in gravel bends."
 }
 },
 "RaceCar_105":{
@@ -15630,6 +19658,20 @@
 },
 "note":"On this car: final drive x0.86, downforce 60%. Top speed 302 km/h (+5).",
 "effect":"Top speed 302 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.129,
+"arb_r":0.221,
+"bias":0.642,
+"steer":26.6,
+"diff":0.47,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 43 to 13%, rear bar 47 to 22%, steering lock 24 to 27\u00b0. Rides and grips on gravel much as stock does on this car, a touch better overall.",
+"effect":"Rides and grips on gravel much as stock does on this car, a touch better overall."
 }
 },
 "RaceCar_107":{
@@ -15684,6 +19726,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 288 km/h (+9).",
 "effect":"Top speed 288 km/h (+9)."
+},
+"5":{
+"tune":{
+"arb_f":0.171,
+"arb_r":0.108,
+"bias":0.661,
+"steer":27.2,
+"diff":0.65,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 57 to 17%, rear bar 36 to 11%, diff lock 35 to 65%, final drive x1.04. Gets thrown about 27% less over the bumps.",
+"effect":"Gets thrown about 27% less over the bumps."
 }
 },
 "RaceCar_108":{
@@ -15738,6 +19794,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 288 km/h (+6).",
 "effect":"Top speed 288 km/h (+6)."
+},
+"5":{
+"tune":{
+"arb_f":0.257,
+"arb_r":0.004,
+"bias":0.658,
+"steer":30.3,
+"diff":0.8,
+"final":1.04,
+"ride":0.035,
+"aero":1.0
+},
+"note":"On this car: ride height +35 mm, front bar 59 to 26%, rear bar 28 to 0%, diff lock 57 to 80%, steering lock 27 to 30\u00b0, final drive x1.04. Gets thrown about 18% less over the bumps.",
+"effect":"Gets thrown about 18% less over the bumps."
 }
 },
 "RaceCar_109":{
@@ -15792,6 +19862,20 @@
 },
 "note":"On this car: final drive x0.87, downforce 60%. Top speed 265 km/h (+5).",
 "effect":"Top speed 265 km/h (+5)."
+},
+"5":{
+"tune":{
+"arb_f":0.088,
+"arb_r":0.197,
+"bias":0.653,
+"steer":28.4,
+"diff":0.5,
+"final":1.04,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 56 to 9%, rear bar 39 to 20%, diff lock 37 to 50%, steering lock 22 to 28\u00b0, final drive x1.04. Gets thrown about 14% less over the bumps, turns 13% further in gravel bends.",
+"effect":"Gets thrown about 14% less over the bumps, turns 13% further in gravel bends."
 }
 }
 }

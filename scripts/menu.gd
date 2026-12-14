@@ -4239,7 +4239,7 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 	var cur := int(tune.get("preset", -1.0)) if tune.has("preset") else (0 if tune.is_empty() or tune.keys() == ["ride"] else -1)
 	v.add_child(UI.caps("Presets", 12))
 	var pg := GridContainer.new()
-	pg.columns = 5
+	pg.columns = 3   # six presets since build 131 (Rally): two rows of three
 	pg.add_theme_constant_override("h_separation", 8)
 	pg.add_theme_constant_override("v_separation", 8)
 	for i in Perf.PRESETS.size():
