@@ -21,6 +21,8 @@ class FakeCar:
 	var skid := 0.0
 	var drift := 0.0
 	var grounded := 4
+	var on_gravel := 0.0   # rally (build 116) and rough road (build 122) read these
+	var rough := 0.0
 
 
 class LineCar:

@@ -1263,6 +1263,10 @@ func _start_area() -> void:
 			s.position = mid + r * ((k - 2) * 0.9) - f * 0.5 + Vector3(0, -0.3 - row * 0.5, 0)
 			add_child(s)
 		start_lamps.append(lamp_mat)
+	# a gravel stage starts in the forest: no circuit grandstands or pit garages (polish 3);
+	# StageDressing puts the tents and the crowd along the stage instead
+	if track.gravel:
+		return
 	# grandstands along the start straight, both sides, and pit garages on the left
 	for side in [-1.0, 1.0]:
 		var count := 5
@@ -1325,6 +1329,8 @@ func _route_ends() -> void:
 	for c in track.cps:
 		_arch(int(c), "CHECKPOINT", Color(0.35, 0.8, 1.0))
 	for side in [-1.0, 1.0]:
+		if track.gravel:
+			break   # a forest stage finish has spectators and tents, not circuit grandstands
 		for k in 3:
 			var ii: int = track.idx(fi + int((-24.0 + k * 22.0) / track.step))
 			var rr: Vector3 = track.right[ii] * side

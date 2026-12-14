@@ -619,6 +619,10 @@ func _build_center() -> void:
 	msg_sub.set_anchors_preset(Control.PRESET_CENTER)
 	msg_sub.position = Vector2(-400, -86)
 	msg_sub.size = Vector2(800, 30)
+	# polish pass 3: the grey line under a banner was lost over bright sky and paintwork
+	msg_sub.add_theme_color_override("font_color", Color(0.92, 0.93, 0.95))
+	msg_sub.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.55))
+	msg_sub.add_theme_constant_override("outline_size", 5)
 	root.add_child(msg_sub)
 
 

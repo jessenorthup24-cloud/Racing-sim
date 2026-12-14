@@ -210,11 +210,25 @@ func reapply() -> void:
 ## playback's mix settings in the audio server, so a car no longer does that for every sound
 ## on every frame (polish pass 2, build 28)
 func _setv(p, db: float) -> void:
+	if not is_finite(db):
+		db = -80.0
 	if db > -79.9:
 		db += duck
 	var cur: float = p.volume_db
 	if absf(cur - db) > 0.25 or ((db <= -79.9) != (cur <= -79.9)):
 		p.volume_db = db
+
+
+## Polish pass 3: every pitch goes through here. A NaN or runaway value (a car flung by a crash,
+## a listener position not set yet) reached the audio server unchecked, and a bad resampling
+## step in the mixer thread is the likely cause of the rare crash near the end of a race.
+## Non-finite values are dropped, the rest clamped to a sane range, and tiny changes skipped.
+static func _pitch(p, v: float, lo := 0.05, hi := 4.0) -> void:
+	if p == null or not is_finite(v):
+		return
+	v = clampf(v, lo, hi)
+	if absf(p.pitch_scale - v) > 0.002:
+		p.pitch_scale = v
 
 
 func _process(delta: float) -> void:
@@ -235,13 +249,15 @@ func _process(delta: float) -> void:
 				var vl: float = listener_vel.dot(to) * 2.0
 				dop = clampf((343.0 - vl) / (343.0 - vs), 0.8, 1.25)
 		_dop = lerpf(_dop, dop, 1.0 - exp(-delta * 8.0))
+		if not is_finite(_dop):
+			_dop = 1.0
 	lift += _line(delta)
 	if electric:
 		var sp: float = clampf(absf(car.speed) / 75.0, 0.0, 1.0)
 		var w := [clampf(1.0 - sp * 2.5, 0.0, 1.0), clampf(1.0 - absf(sp - 0.45) * 2.6, 0.0, 1.0), clampf((sp - 0.4) * 2.0, 0.0, 1.0)]
 		for j in 3:
 			gains[j] = lerpf(gains[j], w[j] * (0.55 + 0.45 * car.throttle_eff), k)
-			loops[j][0].pitch_scale = (0.8 + sp * 0.5) * _dop
+			_pitch(loops[j][0], (0.8 + sp * 0.5) * _dop)
 			_setv(loops[j][0], vol + lift + maxf(linear_to_db(gains[j]), -80.0))
 	else:
 		var e: Dictionary = ENGINES[engine]
@@ -271,13 +287,13 @@ func _process(delta: float) -> void:
 		for j in loops.size():
 			gains[j] = lerpf(gains[j], want[j], k)
 			var p = loops[j][0]
-			p.pitch_scale = clampf(r / loops[j][1] * _dop, 0.3, 3.0)
+			_pitch(p, r / loops[j][1] * _dop, 0.3, 3.0)
 			_setv(p, vol + lift + maxf(linear_to_db(gains[j]), -80.0))
 	# tyres
 	var sk: float = car.skid if car.grounded > 0 else 0.0
 	sk *= 1.0 - 0.85 * car.on_gravel   # stones don't squeal: the slide is heard in the gravel loop
 	_setv(tyre, (vol - 4.0) + (near_boost if positional else 0.0) * 1.5 + maxf(linear_to_db(clampf(sk, 0.0, 1.0)), -80.0))
-	tyre.pitch_scale = (0.9 + sk * 0.2) * _dop
+	_pitch(tyre, (0.9 + sk * 0.2) * _dop)
 	if wind:
 		var w := clampf((absf(car.speed) - 8.0) / 70.0, 0.0, 1.0)
 		_setv(wind, vol - 10.0 + maxf(linear_to_db(w), -80.0))
@@ -288,7 +304,7 @@ func _process(delta: float) -> void:
 		if scrape.stream_paused:
 			scrape.stream_paused = false
 		_setv(scrape, vol - 3.0 + linear_to_db(_scrape_g))
-		scrape.pitch_scale = clampf(0.8 + car.speed_abs / 60.0, 0.8, 1.4)
+		_pitch(scrape, 0.8 + car.speed_abs / 60.0, 0.8, 1.4)
 	elif not scrape.stream_paused:
 		scrape.stream_paused = true
 	if roll:
@@ -296,12 +312,12 @@ func _process(delta: float) -> void:
 		var on_road = car.grounded > 0 and car.off_road <= 0.0 and car.on_gravel < 0.5
 		var rg := clampf(spd / 55.0, 0.0, 1.0) if on_road else 0.0
 		_setv(roll, vol - (14.0 if not wet else 8.0) + maxf(linear_to_db(rg), -80.0))
-		roll.pitch_scale = (0.8 + spd / 90.0) * (1.25 if wet else 1.0)
+		_pitch(roll, (0.8 + spd / 90.0) * (1.25 if wet else 1.0), 0.5, 3.0)
 		var og := clampf(spd / 30.0, 0.0, 1.0) if car.off_road > 0.0 else 0.0
 		if car.on_gravel > 0.0:
 			# louder and higher as the car slides or spins its wheels on the stones
 			og = maxf(og, clampf(spd / 34.0, 0.15, 0.85) * car.on_gravel + clampf(car.skid, 0.0, 1.0) * 0.5)
-			offroad.pitch_scale = clampf(0.8 + spd / 70.0 + car.skid * 0.25, 0.8, 1.6)
+			_pitch(offroad, 0.8 + spd / 70.0 + car.skid * 0.25, 0.8, 1.6)
 		_setv(offroad, vol - 8.0 + maxf(linear_to_db(minf(og, 1.0)), -80.0))
 		_setv(slip, vol - 16.0 + maxf(linear_to_db(clampf((car.draft - 0.2) * 1.5, 0.0, 1.0)), -80.0))
 		_setv(absnd, vol - 12.0 if (car.abs_active and spd > 5.0) else -80.0)
@@ -395,8 +411,10 @@ func _shot(folder: String, nm: String, db: float, at: Vector3 = Vector3.INF) -> 
 		_shots.append(np)
 	var p: Node = _shots[_shot_i % _shots.size()]
 	_shot_i += 1
-	if positional and at != Vector3.INF:
+	if positional and at != Vector3.INF and at.is_finite():
 		(p as AudioStreamPlayer3D).global_position = at
+	if p.playing:
+		p.stop()
 	p.stream = s
-	p.volume_db = vol + db
+	p.volume_db = vol + db if is_finite(db) else -80.0
 	p.play()

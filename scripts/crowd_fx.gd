@@ -193,10 +193,15 @@ func react(p: Vector3, strength: float) -> bool:
 		_cheer_cd = 2.0
 		var pl: AudioStreamPlayer3D = _players[_next_player]
 		_next_player = (_next_player + 1) % _players.size()
+		# stop before swapping the stream: a swap under a playing voice is one suspect in the
+		# rare mixer crash late in a race (polish pass 3)
+		if pl.playing:
+			pl.stop()
 		pl.stream = load(CHEERS[_rng.randi() % CHEERS.size()])
-		pl.global_position = c + Vector3(0, 1.5, 0)
+		if c.is_finite():
+			pl.global_position = c + Vector3(0, 1.5, 0)
 		pl.pitch_scale = _rng.randf_range(0.94, 1.06)
-		pl.volume_db = _vol() + linear_to_db(0.45 + 0.55 * strength) + 4.0
+		pl.volume_db = _vol() + linear_to_db(0.45 + 0.55 * clampf(strength, 0.0, 2.0)) + 4.0
 		pl.play()
 	reactions += 1
 	if OS.get_environment("APEX_TEST") != "":

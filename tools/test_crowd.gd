@@ -5,6 +5,8 @@ extends SceneTree
 
 const Builder = preload("res://scripts/track_builder.gd")
 const TrackData = preload("res://scripts/track_data.gd")
+## places with no spectators by design: Stunt Park is an empty lot (build 117)
+const NO_CROWD := ["stuntpark"]
 
 
 func _init() -> void:
@@ -13,6 +15,8 @@ func _init() -> void:
 		if not f.ends_with(".json"):
 			continue
 		var id := f.get_basename()
+		if id in NO_CROWD:
+			continue
 		var counts := []
 		for q in 3:
 			var t = TrackData.load_track(id)

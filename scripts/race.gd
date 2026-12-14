@@ -2287,7 +2287,14 @@ func _player_finish() -> void:
 		if drag_mode.won:
 			_celebrate(("%.3f s" % et_p) if et_p > 0.0 else "")
 		else:
-			hud.show_message("%s wins" % drag_mode.rival_name, ("%.3f s" % et_p) if et_p > 0.0 else "", 3.0, UI.TEXT)
+			# polish pass 3: a loss shows both times, so you can see how far off the run was
+			var et_r: float = float(drag_mode.et.get(drag_mode.rival, 0.0))
+			var sub_l := ""
+			if et_p > 0.0 and et_r > 0.0:
+				sub_l = "You %.3f s  ·  %s %.3f s" % [et_p, drag_mode.rival_name, et_r]
+			elif et_p > 0.0:
+				sub_l = "%.3f s" % et_p
+			hud.show_message("%s wins" % drag_mode.rival_name, sub_l, 3.0, UI.TEXT)
 		get_node("/root/Sfx").ui("racing", "new_record" if drag_mode.won else "position_down", -8.0)
 	elif drift_mode:
 		var dm: int = drift_mode.medal()

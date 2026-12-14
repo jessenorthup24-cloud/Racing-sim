@@ -2443,7 +2443,7 @@ func _rally_row(e: Dictionary) -> Control:
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tv.add_child(UI.label(e.name, 19, UI.TEXT if open else UI.MUTED, UI.body(600)))
 	var tr: Dictionary = game.tracks[e.track]
-	tv.add_child(UI.label("%s%s  ·  %s  ·  %.1f km" % [tr.name, ", reversed" if tr.reverse else "", Variants.conditions(Variants.make(e.track, e.time, e.weather)), float(tr.length) / 1000.0], 13, UI.MUTED))
+	tv.add_child(UI.label("%s%s  ·  %s  ·  %.1f km" % [tr.name, ", reversed" if tr.reverse and not str(tr.name).ends_with("Reverse") else "", Variants.conditions(Variants.make(e.track, e.time, e.weather)), float(tr.length) / 1000.0], 13, UI.MUTED))
 	h.add_child(tv)
 	var bv := UI.vbox(2)
 	bv.add_child(_medal_chip(m))
@@ -2470,7 +2470,7 @@ func _rally_modal(e: Dictionary) -> void:
 	v.add_child(UI.caps("Rally  ·  %s class, up to PI %d" % [e.cls, c.max], 13))
 	v.add_child(UI.heading(e.name, 38))
 	var tr: Dictionary = game.tracks[e.track]
-	v.add_child(UI.label("%s%s  ·  %s  ·  %.1f km of gravel, %d splits" % [tr.name, ", reversed" if tr.reverse else "", Variants.conditions(Variants.make(e.track, e.time, e.weather)), float(tr.length) / 1000.0, int(tr.get("cps", 2))], 15, UI.MUTED))
+	v.add_child(UI.label("%s%s  ·  %s  ·  %.1f km of gravel, %d splits" % [tr.name, ", reversed" if tr.reverse and not str(tr.name).ends_with("Reverse") else "", Variants.conditions(Variants.make(e.track, e.time, e.weather)), float(tr.length) / 1000.0, int(tr.get("cps", 2))], 15, UI.MUTED))
 	var st: Dictionary = game.rally_state(e.id)
 	var m := int(st.get("medal", 0))
 	var row := UI.hbox(22)
