@@ -28,6 +28,13 @@ var mirror: ShaderMaterial
 ## camera drawing only the other cars (render layer 15) over the drawn sky and road, every other
 ## frame, so it costs a handful of draws instead of a second whole scene.
 const MIRROR_LAYER := 1 << 14
+## (update 121) the helmet cam's soft cabin: the cabin's meshes move to this layer, drawn by a
+## small camera of their own and laid softened over the view; the world, the glass and the
+## mirror's picture stay on the main layer, sharp
+const CABIN_LAYER := 1 << 15
+var _soft := false
+var _mirror_face: MeshInstance3D = null
+var _mirror_hole: MeshInstance3D = null
 var mirror_vp: SubViewport = null
 var mirror_cam: Camera3D = null
 var _mirror_had := true
@@ -914,7 +921,24 @@ func _roof(g) -> void:
 	var stem := Vector3(_cx, _cy + (mz - 0.04 - _cz) * _slope + 0.005, mz - 0.04)
 	g.tube("black", PackedVector3Array([stem, Vector3(_cx, my + 0.02, mz - 0.01)]), 0.007, 6, false)
 	g.box("black", mxf * Transform3D(Basis(), Vector3(0, 0, -0.012)), Vector3(0.23, 0.064, 0.02), 0.02)
-	_panel(g, "mirror", mxf * Transform3D(Basis(), Vector3(0, 0, -0.001)), 0.214, 0.05)
+	# the mirror's glass is a mesh of its own so its picture stays sharp when the cabin is softened;
+	# a matching cut-out on the cabin layer clears the softened cabin from in front of it
+	var gf := Geo.new()
+	_panel(gf, "mirror", mxf * Transform3D(Basis(), Vector3(0, 0, -0.001)), 0.214, 0.05)
+	_mirror_face = MeshInstance3D.new()
+	_mirror_face.name = "MirrorFace"
+	_mirror_face.mesh = gf.commit(mats)
+	_mirror_face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_mirror_face)
+	var gh := Geo.new()
+	_panel(gh, "hole", mxf * Transform3D(Basis(), Vector3(0, 0, -0.0005)), 0.214, 0.05)
+	_mirror_hole = MeshInstance3D.new()
+	_mirror_hole.name = "MirrorHole"
+	_mirror_hole.mesh = gh.commit({"hole": _hole_mat()})
+	_mirror_hole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_mirror_hole.layers = CABIN_LAYER
+	_mirror_hole.visible = false
+	add_child(_mirror_hole)
 	mirror.set_shader_parameter("aspect", 0.214 / 0.05)
 	_mirror_xf = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, deg_to_rad(-1.5)), Vector3(_cx, my + 0.01, mz))
 	mirror_vp = SubViewport.new()
@@ -1208,6 +1232,43 @@ func _glass() -> void:
 	glass.set_shader_parameter("pivot_a", Vector2(0.22, 0.0))
 	glass.set_shader_parameter("pivot_b", Vector2(0.62, 0.0))
 	glass.set_shader_parameter("wiper_len", hwc * 0.95 / maxf(tl.distance_to(bl), 0.2))
+
+
+## A cut-out: where it is the nearest thing, it clears the cabin camera's picture to see-through.
+static func _hole_mat() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_sub, depth_draw_always, cull_disabled, shadows_disabled, fog_disabled;
+void fragment() {
+	// subtracts a full alpha (and colour) from what the cabin camera drew behind it
+	ALBEDO = vec3(1.0);
+	ALPHA = 1.0;
+}
+"""
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	# drawn after every other see-through surface in the cabin, so none paints back over it
+	m.render_priority = Material.RENDER_PRIORITY_MAX
+	return m
+
+
+## (update 121) Move the cabin to its own layer for the helmet cam's soft focus, or back.
+## The glass (rain and wipe marks on it) and the mirror's glass stay on the main layer.
+func set_soft(on: bool) -> void:
+	_soft = on
+	for n in find_children("*", "GeometryInstance3D", true, false):
+		var gi := n as GeometryInstance3D
+		if gi == _mirror_hole or gi == _mirror_face or gi.name == "Glass" or gi.get_parent() == mirror_vp:
+			continue
+		if gi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			continue
+		gi.layers = CABIN_LAYER if on else 1
+	if _mirror_hole:
+		_mirror_hole.visible = on
+
+
+func is_soft() -> bool:
+	return _soft
 
 
 # ------------------------------------------------------------ live view

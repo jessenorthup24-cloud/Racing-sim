@@ -14,7 +14,15 @@ var cockpit: Node3D = null
 var _sway := Vector3.ZERO
 ## The helmet cam's overlay over the cockpit view (update 110): built with the cockpit, shown with it
 var helmet: CanvasLayer = null
-var _focus_attr: CameraAttributesPractical = null
+## (update 121) the soft cabin: a small camera that draws only the cockpit, at a fraction of the
+## screen's size; its picture is laid softened over the view by the helmet layer. The main camera
+## then leaves the cabin out, so the road and the world through the glass stay crystal clear.
+var cabin_vp: SubViewport = null
+var cabin_cam: Camera3D = null
+var _cabin_scale := 0.4
+var _cabin_sun: DirectionalLight3D = null
+## the head turns into the corner and toward where a sliding car is going (update 121)
+var head_yaw := 0.0
 
 
 static func next_mode(m: int) -> int:
@@ -338,9 +346,8 @@ func _process(delta: float) -> void:
 		cockpit.set_live(live)
 	if helmet != null:
 		helmet.visible = live
-	# the helmet cam's soft focus: the cabin close to the eyes drifts out of focus, the road beyond
-	# the glass stays sharp (a near depth-of-field blur, drawn at half size by the renderer)
-	attributes = _focus_attr if live and _focus_attr != null else null
+	if cabin_vp != null:
+		cabin_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_DISABLED
 	if not live:
 		if near < 0.05:
 			near = 0.08
@@ -351,8 +358,25 @@ func _process(delta: float) -> void:
 	var want := Vector3(clampf(-float(car.lat_g) * 0.012, -0.03, 0.03), clampf(-absf(float(car.long_g)) * 0.004, -0.01, 0.0), clampf(float(car.long_g) * 0.01, -0.025, 0.025))
 	_sway = _sway.lerp(want, 1.0 - exp(-delta * 6.0))
 	var head := Basis(Vector3.UP, look_yaw * 1.3) * Basis(Vector3.RIGHT, clampf(-look_pitch * 0.6, -0.5, 0.3))
+	# (update 121, Jesse: the helmet cam should move like a head, turning a little left into a left
+	# turn and right into a right, above all when drifting) a driver looks where the car is going
+	# and into the corner ahead: toward the direction of travel when the car slides, plus a lead
+	# from how fast it is turning; eased like a neck, not snapped
+	var hy := 0.0
+	var spd := float(car.linear_velocity.length())
+	if spd > 3.0:
+		var lv: Vector3 = car.global_transform.basis.inverse() * car.linear_velocity
+		var travel := 0.0
+		if -lv.z > 1.0:
+			travel = atan2(-lv.x, -lv.z)      # + when the car is moving to the left of its nose
+		var yr := float(car.angular_velocity.y)  # + turning left
+		hy = clampf(travel * 0.6 + yr * 0.25, -0.4, 0.4) * clampf((spd - 3.0) / 6.0, 0.0, 1.0)
+	head_yaw = lerpf(head_yaw, hy, 1.0 - exp(-delta * 3.5))
 	var eye: Transform3D = cockpit.eye_xf()
-	var xf := Transform3D(eye.basis * head * Basis(Vector3.BACK, -float(car.lat_g) * 0.008), eye.origin + _sway)
+	# the head turns about its own neck, so the eyes swing a touch the way it turns
+	var neck := Basis(Vector3.UP, head_yaw)
+	var eo: Vector3 = eye.origin + neck * Vector3(0, 0, -0.08) - Vector3(0, 0, -0.08)
+	var xf := Transform3D(neck * eye.basis * head * Basis(Vector3.BACK, -float(car.lat_g) * 0.008), eo + _sway)
 	# the body shakes with the engine (update 112); the seat soaks up most of it
 	global_transform = car.model.global_transform * car.shake_undo(0.7) * xf
 	var sc := get_tree().current_scene
@@ -361,18 +385,90 @@ func _process(delta: float) -> void:
 	if helmet == null:
 		helmet = HelmetCam.new()
 		add_child(helmet)
-		# Low graphics keeps the helmet's edge and skips the blur
+		# Low graphics keeps the helmet's edge and skips the soft cabin
 		var gm = get_node_or_null("/root/Game")
 		var q := int(gm.setting("quality")) if gm and gm.has_method("setting") else 1
 		if q > 0 and OS.get_environment("APEX_NOBLUR") == "":
-			var a := CameraAttributesPractical.new()
-			a.dof_blur_near_enabled = true
-			a.dof_blur_near_distance = 1.3
-			a.dof_blur_near_transition = 1.1
-			a.dof_blur_amount = 0.06 if q == 1 else 0.08
-			_focus_attr = a
-			attributes = a
+			_cabin_scale = 0.5
+			_make_cabin()
+	if cabin_vp != null:
+		_cabin_follow()
 	helmet.place(self, bool(car.night), Vector2(-_sway.x * 0.6, _sway.y * 0.6))
+
+
+func _make_cabin() -> void:
+	cabin_vp = SubViewport.new()
+	cabin_vp.name = "CabinView"
+	cabin_vp.transparent_bg = true
+	cabin_vp.msaa_3d = Viewport.MSAA_DISABLED
+	cabin_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	cabin_vp.positional_shadow_atlas_size = 0
+	cabin_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(cabin_vp)
+	cabin_cam = Camera3D.new()
+	cabin_cam.cull_mask = Cockpit.CABIN_LAYER
+	# the cabin is all within arm's reach: a short far plane keeps its sun shadows to the cabin
+	cabin_cam.far = 4.0
+	var we := get_world_3d().environment if get_world_3d() else null
+	var env: Environment = we.duplicate() if we else Environment.new()
+	# no sky, glow or fog of its own: those are in the main view behind it
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.glow_enabled = false
+	env.fog_enabled = false
+	env.volumetric_fog_enabled = false
+	env.ssao_enabled = false
+	env.ssr_enabled = false
+	cabin_cam.environment = env
+	cabin_vp.add_child(cabin_cam)
+	cabin_cam.current = true
+	cull_mask &= ~Cockpit.CABIN_LAYER
+	# a camera only sees the lights on its layers: the sun (and its shadow through the roof) and the
+	# cabin lamp light the cabin here as they do in the main view
+	_cabin_lights()
+	cockpit.set_soft(true)
+	helmet.set_cabin(cabin_vp.get_texture(), 1.5)
+
+
+func _cabin_lights() -> void:
+	# a camera only sees the lights on its layers. The cabin camera gets a light of its own along
+	# the sun, without shadows (a second sun shadow for one small camera costs a phone too much),
+	# dimmed to the shade the roof gives the cabin in the main view; and the cabin lamp
+	if _cabin_sun == null or not is_instance_valid(_cabin_sun):
+		for l in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+			var sun := l as DirectionalLight3D
+			if not sun.visible or sun.layers & Cockpit.CABIN_LAYER:
+				continue
+			_cabin_sun = DirectionalLight3D.new()
+			_cabin_sun.name = "CabinSun"
+			_cabin_sun.layers = Cockpit.CABIN_LAYER
+			_cabin_sun.light_cull_mask = Cockpit.CABIN_LAYER
+			_cabin_sun.light_color = sun.light_color
+			_cabin_sun.light_energy = sun.light_energy * 0.45
+			_cabin_sun.light_specular = sun.light_specular * 0.5
+			_cabin_sun.shadow_enabled = false
+			sun.add_child(_cabin_sun)
+			break
+	if cockpit != null and cockpit.lamp != null:
+		cockpit.lamp.layers |= Cockpit.CABIN_LAYER
+
+
+## Keep the cabin camera on the eye and its picture the screen's shape.
+func _cabin_follow() -> void:
+	if not cockpit.is_soft():
+		cockpit.set_soft(true)
+		_cabin_lights()
+	var vs := get_viewport().get_visible_rect().size
+	# follows the race's own 3D resolution scale, so a phone that has dropped it pays less here too
+	var k := _cabin_scale * clampf(get_viewport().scaling_3d_scale, 0.5, 1.0)
+	var want := Vector2i(maxi(int(vs.x * k), 16), maxi(int(vs.y * k), 16))
+	if cabin_vp.size != want:
+		cabin_vp.size = want
+		helmet.cabin_size(want)
+	cabin_cam.global_transform = global_transform
+	cabin_cam.fov = fov
+	cabin_cam.near = near
+	cabin_cam.h_offset = h_offset
+	cabin_cam.v_offset = v_offset
 
 
 ## Off the front corner of the focus car, low, drifting across its nose as the shot runs: the
