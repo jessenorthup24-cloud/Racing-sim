@@ -20,9 +20,11 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 - Updates go out as OTA patch packs (`godot --export-patch Android ... --patches <base pack>`),
   with the base pack exported from the commit of the APK the pack patches. The racing-sim-updates
   README lists each APK and its source commit.
-- The signing key is not in the repo (keystore fields in export_presets.cfg are empty). Don't
-  make a new key, and don't change scripts/boot.gd (the OTA loader inside the APK) without a new
-  APK that Jesse installs.
+- The signing key is not in the repo (keystore fields in export_presets.cfg are empty). APK 0.3.0
+  (ATR Motorsport) is signed with the key Jesse asked for on 2026-12-13, kept in the project
+  files at .signing/atr-release.p12 (password in .signing/atr-release.pass). Don't make another
+  key, and don't change scripts/boot.gd (the OTA loader inside the APK) without a new APK that
+  Jesse installs.
 - Check the pack loads on the base pack ("OTA pack loaded: build N") before pushing the manifest.
 - Add a README bullet and a GAME_MAP item for every build.
 

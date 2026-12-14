@@ -2,6 +2,51 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
+Next free build after 132 is 133.
+
+## 1. Rally overhaul (top priority, Jesse 2026-12-14)
+
+Jesse after build 132: "Im just not sold on the rally races", "it doesnt feel like a rally game.
+Even the track doesnt sell to me as a rally track". Rally is one stage (Pinewood Pass, forward and
+reverse) driven alone against rival times. What reads wrong in the stage shots
+(/mnt/project-files/atr/rally/after3/ in the project files):
+
+- Road too wide and soft: pinewood is width 8.5 with gentle grassy banks, so it looks like a
+  forest park road. A real stage is barely wider than the car, with ditches, trees, stumps and
+  rocks right at the edge. Rebuild Pinewood Pass (tools/gen_routes.py, stage_road.gd,
+  stage_dressing.gd) narrow and twisty with blind crests and drops you drive on the co-driver's
+  call. Keep the build 128 rules: no invisible walls except the boundary about 50 m out, trees and
+  rocks solid exactly as drawn, wrecks and tumbles allowed.
+- Dust renders as a solid black shape under and behind the car in the after3 shots. Looks like
+  a bug in the build 128 dust/haze particles; fix first.
+- Gravel feel on screen: stones spraying from the wheels, visible ruts, gravel rattling under the
+  car in the audio.
+- Co-driver: the voice already exists (assets/voice/codriver, Kokoro bm_george). Check it is
+  clearly audible in real play on the phone, call far enough ahead at speed, and lean on it over
+  the text card.
+- Later ideas offered to Jesse, not yet picked: a multi-stage rally with damage carried between
+  stages and a service stop, split times against rivals at checkpoints (rally_mode.gd already has
+  splits), more stages (snow, tarmac, night with only headlights), damage that changes handling.
+
+## 2. Dedicated rally cars, rally only (Jesse 2026-12-14)
+
+Jesse: "remove the rally preset in tuning and actually add dedicated rally cars that handle more
+like rally cars. These will be exclusive to rally mode. Other cars will not be allowed."
+
+- Remove the Rally tuning preset from build 131 (Perf.PRESETS[5], preset "5" in
+  data/presets.json, the 3-wide preset grid in menu._tuning, tools/tune_rally.py). Check saves
+  that have preset 5 selected fall back to Stock cleanly. The Hoon-again event car also got a
+  Rally preset; remove that too.
+- Add a set of rally cars (rally liveries, mud, roof scoop, light pods, race numbers) that handle
+  like rally cars on gravel: soft long-travel suspension, high ride, loose but catchable slides,
+  handbrake turns. Decide classes so each rally tier D..S has cars. Ask Jesse which models to use
+  if he has any; otherwise use existing models restyled.
+- Rally events accept only rally cars, and rally cars can't enter other modes. The rally rivals
+  (rally_rivals, RALLY_DRIVERS) drive rally cars. The player needs a way to get one (dealer
+  section or a starter rally car), so rally isn't locked out.
+- Revisit race._rally_setup (the suspension softening every car gets on gravel) once rally cars
+  carry their own setup.
+
 
 ## Cockpit helmet cam (second pass shipped in build 121, live mirror and hands in 129)
 
