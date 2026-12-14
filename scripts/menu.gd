@@ -240,6 +240,25 @@ func _menu_shots(pages: PackedStringArray) -> void:
 				get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_car_%s_f%02d.png" % [n, parts[1], k])
 			n += 1
 			continue
+		if parts[0] == "view":
+			# the showroom from any point, menus hidden (build 132): view:x/y/z/tx/ty/tz/fov
+			var vp := parts[1].split("/")
+			ui.visible = false
+			cam.h_offset = 0.0
+			cam.v_offset = 0.0
+			cam.position = Vector3(float(vp[0]), float(vp[1]), float(vp[2]))
+			cam.look_at(Vector3(float(vp[3]), float(vp[4]), float(vp[5])), Vector3.UP)
+			var fov0 := cam.fov
+			cam.fov = float(vp[6]) if vp.size() > 6 else fov0
+			for i in 6:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_view.png" % n)
+			cam.fov = fov0
+			ui.visible = true
+			_place_cam()
+			n += 1
+			continue
 		if parts[0] == "gtour":
 			# the Grand Tour's event card (update 93)
 			_go("career")
@@ -363,9 +382,11 @@ func _showroom() -> void:
 	env.glow_enabled = true
 	env.glow_intensity = 0.4
 	env.glow_hdr_threshold = 1.2
+	# build 132 (Jesse): the stage stands in the middle of his luxury garage now, so the old black
+	# fog that swallowed everything past the lights is only a light haze down the far end of the hall
 	env.fog_enabled = true
-	env.fog_light_color = Color(0, 0, 0)
-	env.fog_density = 0.07
+	env.fog_light_color = Color(0.035, 0.03, 0.028)
+	env.fog_density = 0.012
 	# a studio "sky" that only the paint sees: soft boxes overhead and a light strip at the horizon
 	var sky := Sky.new()
 	var sm := ShaderMaterial.new()
@@ -386,10 +407,18 @@ func _showroom() -> void:
 	# the car pointing in at it). A black floor with a soft pool under the car, and six small
 	# floor fixtures in a ring, each a real spot light aimed at the car with a faint beam.
 	# Six fixture spots + the overhead key stay inside the Mobile renderer's 8 spots per mesh.
+	# Build 132 (Jesse: "you are in this luxury garage when you boot up the game"): the black
+	# floor is now a low round display plinth in the middle of his garage, fixtures and all.
+	_garage_room()
 	var floor := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(80, 80)
+	var pm := CylinderMesh.new()
+	pm.top_radius = PLINTH_R
+	pm.bottom_radius = PLINTH_R + 0.04
+	pm.height = PLINTH_H
+	pm.radial_segments = 96
+	pm.rings = 1
 	floor.mesh = pm
+	floor.position.y = -PLINTH_H * 0.5
 	var fm := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;
@@ -414,7 +443,7 @@ float w = 0.12 + max(along, 0.0) * 0.22;
 float spill_k = smoothstep(0.1, 0.35, along) * exp(-along * 1.25) * exp(-across * across / (w * w));
 vec3 spill = vec3(1.0,0.9,0.75) * spill_k * 0.3;
 EMISSION = spill;
-ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.16 * exp(-d * d * 0.06); }"""
+ALBEDO = c + vec3(0.012, 0.012, 0.014); ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.16 * exp(-d * d * 0.06) + 0.04; }"""
 	fm.shader = sh
 	floor.material_override = fm
 	floor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -440,6 +469,93 @@ ALBEDO = c; ROUGHNESS = 0.32; METALLIC = 0.0; SPECULAR = 0.16 * exp(-d * d * 0.0
 	add_child(cam)
 	cam.make_current()
 	_frame_cam(5.0, true)
+
+
+const PLINTH_R := 5.4     # the display plinth the car and its six fixtures stand on (build 132)
+const PLINTH_H := 0.12
+const GARAGE_LAYER := 8   # the garage hall: only its own lamps and the key light reach it
+## how high the showroom camera sits, per metre back from the car. 0.25 until build 132; lower
+## now so the view runs level down the garage hall and its far end shows above the car
+const CAM_RISE := 0.15
+
+## Jesse's luxury garage (build 132, his nightline_luxury_garage.glb, cut to its finished state:
+## no dirt lot, scaffolding, frame or gardens outside, no build animation). A 32 x 78 m hall,
+## marble floor, gold trim, 25 parking bays along the walls and warm light strips. The plinth
+## sits on the middle of the hall's floor; the camera looks down the hall past the car.
+## Lit cheaply for phones: no shadows from it, a few unshadowed lamps that touch only the hall,
+## and its own glowing strips. Low graphics keeps two lamps, Medium four, High six.
+func _garage_room() -> void:
+	# the hall is turned so the showroom camera (behind the car's front quarter, see _place_cam)
+	# looks straight down its length: the bays, gold trim and ceiling strips run away to the far
+	# wall behind the car, and there is room behind the camera for Inspect to swing round
+	var pivot := Node3D.new()
+	pivot.rotation.y = atan2(-0.62, 0.78)
+	add_child(pivot)
+	var hall: Node3D = load("res://assets/garage/garage.glb").instantiate()
+	# the marble's top is 0.2 m up in the model; sink it so the plinth stands proud of it
+	hall.position.y = -0.2 - PLINTH_H
+	pivot.add_child(hall)
+	for n in hall.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.layers = GARAGE_LAYER
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(i) as StandardMaterial3D
+			if m == null:
+				continue
+			m = m.duplicate()
+			# night in the hall: the pale stone and plaster are toned down so the car stays the
+			# brightest thing on screen and the warm strips glow against them
+			match m.resource_name:
+				"emission":
+					m.emission_energy_multiplier = 3.2
+				"marble":
+					m.roughness = 0.22
+					m.albedo_color = Color(0.5, 0.48, 0.46)
+				"ivory", "cream", "stone":
+					m.albedo_color = m.albedo_color * Color(0.45, 0.45, 0.47)
+				"oak", "wood", "frame":
+					m.albedo_color = m.albedo_color * Color(0.6, 0.6, 0.6)
+				"glass":
+					m.albedo_color = Color(0.03, 0.06, 0.1)
+					m.roughness = 0.12
+					m.metallic = 0.3
+				"door", "charcoal":
+					m.roughness = minf(m.roughness, 0.4)
+			mi.set_surface_override_material(i, m)
+	var q: int = game.quality() if game else 1
+	# in the hall's own frame: -z runs away from the camera down the hall
+	var lamps := [Vector3(0, 6.6, -8.0), Vector3(0, 6.6, -26.0), Vector3(-9.0, 5.8, -16.0), Vector3(9.0, 5.8, -16.0), Vector3(-9.0, 5.8, 4.0), Vector3(9.0, 5.8, 4.0)]
+	var count: int = [2, 4, 6][q]
+	for i in count:
+		var o := OmniLight3D.new()
+		o.position = lamps[i]
+		o.omni_range = 20.0
+		o.omni_attenuation = 1.1
+		o.light_energy = 3.0 if count == 2 else 2.2
+		o.light_specular = 0.5
+		o.light_color = Color(1.0, 0.86, 0.68)
+		o.light_cull_mask = GARAGE_LAYER
+		o.shadow_enabled = false
+		pivot.add_child(o)
+	# a warm strip of light round the foot of the plinth
+	var rim := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = PLINTH_R + 0.03
+	tm.outer_radius = PLINTH_R + 0.07
+	tm.rings = 96
+	tm.ring_segments = 6
+	rim.mesh = tm
+	rim.position.y = -PLINTH_H + 0.02
+	var rm := ShaderMaterial.new()
+	rm.shader = Shader.new()
+	rm.shader.code = Shaders.LIGHTSTRIP
+	rm.set_shader_parameter("col", Color(1.0, 0.72, 0.38))
+	rm.set_shader_parameter("energy", 2.4)
+	rim.material_override = rm
+	rim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	rim.layers = GARAGE_LAYER
+	add_child(rim)
 
 
 func _fixtures() -> void:
@@ -526,12 +642,14 @@ func _place_cam() -> void:
 	if _inspect:
 		# orbit round the car's middle
 		var tgt := Vector3(0, 0.55, 0)
-		cam.position = tgt + Vector3(sin(_orb_yaw) * cos(_orb_pitch), sin(_orb_pitch), cos(_orb_yaw) * cos(_orb_pitch)) * _orb_dist
+		# stay inside the garage hall (build 132): under its ceiling and clear of the side walls
+		var dist := minf(_orb_dist, minf(6.4 / maxf(sin(_orb_pitch), 0.01), 14.0 / maxf(cos(_orb_pitch), 0.01)))
+		cam.position = tgt + Vector3(sin(_orb_yaw) * cos(_orb_pitch), sin(_orb_pitch), cos(_orb_yaw) * cos(_orb_pitch)) * dist
 		cam.look_at(tgt, Vector3.UP)
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
 		return
-	cam.position = Vector3(-d * 0.62, d * 0.25, d * 0.78)
+	cam.position = Vector3(-d * 0.62, d * CAM_RISE, d * 0.78)
 	cam.look_at(Vector3(0, 0.5, 0), Vector3.UP)
 	# push the car toward the right of the screen, the panels live on the left; the dealer
 	# puts it in the middle, a little up from the car strip along the bottom
@@ -742,6 +860,25 @@ func _build_ui() -> void:
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(shade)
 	left_shade = shade
+	# build 132: the garage hall behind the menus is lit, so the header, the money and the top
+	# row of buttons get a soft dark band of their own across the top of the screen
+	var top := TextureRect.new()
+	var tg := Gradient.new()
+	tg.set_color(0, Color(0.026, 0.032, 0.05, 0.86))
+	tg.set_color(1, Color(0.026, 0.032, 0.05, 0.0))
+	tg.add_point(0.55, Color(0.026, 0.032, 0.05, 0.6))
+	var tgt := GradientTexture2D.new()
+	tgt.gradient = tg
+	tgt.fill_from = Vector2(0, 0)
+	tgt.fill_to = Vector2(0, 1)
+	top.texture = tgt
+	top.stretch_mode = TextureRect.STRETCH_SCALE
+	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	top.custom_minimum_size = Vector2(0, 170)
+	top.size.y = 170
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(top)
+	ui.move_child(top, shade.get_index())
 	# nav rail: plain words, a red marker slides to the page you are on
 	var rail := UI.vbox(1)
 	rail.position = Vector2(22, 86)
@@ -4738,8 +4875,8 @@ func _start_inspect() -> void:
 	_spin_vel = 0.0
 	var d := 6.4 + _cam_len * 1.75
 	_orb_yaw = atan2(-0.62, 0.78) - turntable.rotation.y
-	_orb_pitch = 0.246
-	_orb_dist = d * 1.027
+	_orb_pitch = atan2(CAM_RISE, Vector2(0.62, 0.78).length())
+	_orb_dist = d * Vector3(0.62, CAM_RISE, 0.78).length()
 	# turn the car, not the camera: undo the turntable angle so the view starts where it was
 	turntable.rotation.y = 0.0
 	_place_cam()
