@@ -1,0 +1,72 @@
+# ATR Motorsport: handover
+
+Start here in a new session, then read docs/NEXT_STEPS.md (open work) and docs/GAME_MAP.md
+(every mode and system, with a numbered change log at the end). README.md lists every build.
+The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
+
+## Where things live
+
+- Game source: github.com/jessenorthup24-cloud/Racing-sim, branch main.
+- Update packs: github.com/jessenorthup24-cloud/racing-sim-updates. The phone reads
+  `manifest.json` there and downloads `packs/build-N.pck`; a card in the menu offers Download and
+  Restart now.
+- Godot 4.4.1 stable with the 4.4.1 Android export templates. Mobile renderer, Jolt physics at
+  120 Hz, landscape 1280x720.
+- Several sessions have shipped updates. Before shipping, check data/build.json and the
+  manifest for the next free build number.
+
+## Shipping
+
+- Updates go out as OTA patch packs (`godot --export-patch Android ... --patches <base pack>`),
+  with the base pack exported from the commit of the APK the pack patches. The racing-sim-updates
+  README lists each APK and its source commit.
+- The signing key is not in the repo (keystore fields in export_presets.cfg are empty). Don't
+  make a new key, and don't change scripts/boot.gd (the OTA loader inside the APK) without a new
+  APK that Jesse installs.
+- Check the pack loads on the base pack ("OTA pack loaded: build N") before pushing the manifest.
+- Add a README bullet and a GAME_MAP item for every build.
+
+## Testing
+
+- `godot --headless --path . -s tools/test_save.gd`, plus test_series, test_career, test_champ,
+  test_drag, test_drift_mode and the other tools/test_*.gd.
+- Menu crawl: `APEX_NOMUSIC=1 godot --headless --path . -s tools/ui_crawl.gd` must end
+  "CRAWL DONE" with no SCRIPT ERROR.
+- Headless race: `APEX_NOMUSIC=1 APEX_SCENE=res://scenes/race.tscn APEX_TEST=1 APEX_TRACK=riviera
+  APEX_CAR=Car_155 APEX_LAPS=1 godot --headless --path . --fixed-fps 60`. APEX_DRAG=drag_B_2 runs a
+  drag event, APEX_MODE=tt a time trial.
+- Screenshots: xvfb with `--rendering-driver vulkan --rendering-method mobile --resolution
+  1280x720` and APEX_MENU_SHOTS="garage,dealer,tap:Info" (writes /tmp/menu) or APEX_SHOTS.
+- Tests write to the dev save in ~/.local/share/godot/app_userdata/; keep a copy and put it back.
+
+## Data made by tools (rerun after changing cars or scripts/perf.gd)
+
+- data/cars.json: tools/gen_cars.py; rarity: tools/rarity.py.
+- data/car_tags.json (strongest stat tags): tools/gen_car_tags.gd.
+- data/drag_rivals.json (drag rivals matched by quarter mile time): tools/gen_drag_rivals.gd.
+- data/drift_targets.json: tools/calib_drift.gd.
+- Routes: tools/gen_routes.py. Circuits: tools/gen_tracks.py. Music: tools/music.
+
+## Jesse's rules for the game
+
+- He plays on a Samsung Galaxy S24 Ultra. A steady 30 fps comes first; the game is locked at 30
+  with no 60 option.
+- Handling stays Forza Horizon-like: grippy and readable, brake and turn.
+- No F1 or open-wheel cars. No fortune-telling, seances or other occult content.
+- Original modes and content, not copies of other games.
+- Repairs cost at most 12% of the car's value.
+- No forced or scripted AI rules; rivals recover on their own. No marshals.
+- Music is EDM and hip hop only. Dee's radio voice is Kokoro Emma.
+- Nitrous is a small 3 to 4 second boost, not game breaking: two uses per race refilling over
+  time, one use in drag races, no checkpoint refills.
+- A controller on Android hides the touch controls until it disconnects.
+- He likes small updates shipped one at a time, each reported in plain words.
+
+## Notes from updates 96 to 99
+
+- PI rates lap pace. Two cars with the same PI can be a second apart over a quarter mile, so drag
+  rivals are matched by quarter mile time (Perf.drag_et) and cards show both times.
+- Car tags show each car's strongest stat for its class against cars of the same PI: Top speed,
+  Acceleration, Traction, Handling, or Balanced. They describe the stock car.
+- Drift scores barely depend on the car (the drift assist evens them out), so there is no Drift
+  tag. Ask Jesse before changing drift scoring.
