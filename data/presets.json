@@ -13766,6 +13766,20 @@
 },
 "note":"On this car: final drive x0.85, downforce 60%. Top speed 341 km/h (+15).",
 "effect":"Top speed 341 km/h (+15)."
+},
+"5":{
+"tune":{
+"arb_f":0.266,
+"arb_r":0.01,
+"bias":0.6,
+"steer":40.0,
+"diff":0.35,
+"final":1.0,
+"ride":0.0,
+"aero":1.0
+},
+"note":"On this car: front bar 62 to 27%, rear bar 30 to 1%, diff lock 88 to 35%. Turns 5% further in gravel bends.",
+"effect":"Turns 5% further in gravel bends."
 }
 },
 "RaceCar_001":{
