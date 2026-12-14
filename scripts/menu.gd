@@ -189,6 +189,12 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			game.give_car(OS.get_environment("APEX_CAR"))
 		game.set_current(OS.get_environment("APEX_CAR"))
 		show_id = ""
+	if OS.get_environment("APEX_SPPTS") != "":
+		# menu shots of the special event part way (with APEX_SPNOW for the clock)
+		var sev: Dictionary = game.special_shown()
+		if not sev.is_empty():
+			game.special_state(sev.id).pts = int(OS.get_environment("APEX_SPPTS"))
+			game.special_state(sev.id).won = int(OS.get_environment("APEX_SPPTS")) >= int(sev.target)
 	if OS.get_environment("APEX_DAMAGE") != "":
 		# menu shots of a damaged car (Home shows Damage and Repair)
 		game.entry(game.current())["damage"] = {"body": float(OS.get_environment("APEX_DAMAGE"))}
@@ -1174,6 +1180,8 @@ func _go(p: String) -> void:
 			_page_drift()
 		"rally":
 			_page_rally()
+		"special":
+			_page_special()
 		"drag":
 			_page_drag()
 		"quick":
@@ -1235,6 +1243,7 @@ func _clock_label(fmt: String, size: int, color: Color, font: Font, long := fals
 
 
 func _tick_clocks() -> void:
+	_tick_event_clocks()
 	var s := _daily_left()
 	for n in get_tree().get_nodes_in_group("daily_clock"):
 		var l := n as Label
@@ -1493,6 +1502,12 @@ func _home_column(id: String, tight: int) -> VBoxContainer:
 		np.add_child(nh)
 		np.custom_minimum_size = Vector2(470, 0)
 		v.add_child(np)
+	# the limited drift event (Dec 14) sits just above the dailies while it's on
+	var sev: Dictionary = game.special_shown()
+	if not sev.is_empty():
+		if tight == 0:
+			v.add_child(UI.spacer(0, 8))
+		v.add_child(_special_card(sev, tight))
 	if tight == 0:
 		v.add_child(UI.spacer(0, 8))
 	v.add_child(_daily_card(tight > 0))
@@ -1549,6 +1564,214 @@ func _daily_card(tight := false) -> Control:
 	dp.add_child(dh)
 	return dp
 
+
+# ------------------------------------------------------------------ special event (Dec 14)
+## Jesse (Dec 14): a two-week drift event whose prize is a legendary car. Home carries a card for
+## it, the Drift page a strip, and its own page shows the car on the turntable with the progress.
+const EVENT_COL := Color("ffa31f")          # legendary orange
+const EVENT_BG := Color(0.14, 0.085, 0.03, 0.96)
+
+
+func _event_left(ev: Dictionary) -> int:
+	return maxi(int(game.special_end(ev) - game.now_unix()), 0)
+
+
+## Days and hours while there are days left, then the daily clock's own format.
+func _fmt_days(s: int) -> String:
+	if s >= 86400:
+		return "%dd %02dh" % [s / 86400, (s / 3600) % 24]
+	return _fmt_left(s)
+
+
+## A label that counts down to an event's end. fmt holds one %s for the time left.
+func _event_clock(ev: Dictionary, fmt: String, size: int, color: Color, font: Font) -> Label:
+	var l := UI.label(fmt % _fmt_days(_event_left(ev)), size, color, font)
+	l.set_meta("fmt", fmt)
+	l.set_meta("eid", str(ev.id))
+	l.add_to_group("event_clock")
+	return l
+
+
+func _tick_event_clocks() -> void:
+	for n in get_tree().get_nodes_in_group("event_clock"):
+		var l := n as Label
+		if l and is_instance_valid(l):
+			var ev: Dictionary = game.special_event(str(l.get_meta("eid")))
+			if not ev.is_empty():
+				l.text = str(l.get_meta("fmt")) % _fmt_days(_event_left(ev))
+
+
+## A thin bar from 0 to 1 in the event colour.
+func _event_bar(k: float, w: float, h := 8.0) -> Control:
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(w, h)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.draw.connect(func():
+		var r := Rect2(Vector2.ZERO, bar.size)
+		bar.draw_rect(r, Color(1, 1, 1, 0.1))
+		var f := clampf(k, 0.0, 1.0)
+		if f > 0.0:
+			bar.draw_rect(Rect2(0, 0, maxf(r.size.x * f, h * 0.5), r.size.y), EVENT_COL))
+	return bar
+
+
+## "123,456 of 1,000,000 drift points", or the win.
+func _event_line(ev: Dictionary) -> String:
+	var st: Dictionary = game.special_state(ev.id)
+	if bool(st.won):
+		return "Won: the %s is in your garage" % game.base(ev.car).name
+	return "%s of %s drift points" % [GameS.fmt_money(int(st.pts)), GameS.fmt_money(int(ev.target))]
+
+
+## Home's card for the event: the prize, the progress bar and the time left.
+func _special_card(ev: Dictionary, tight := 0) -> Control:
+	var st: Dictionary = game.special_state(ev.id)
+	var won := bool(st.won)
+	var live: bool = game.special_live(ev)
+	var pad: float = [12, 9, 7][tight]
+	var ep := PanelContainer.new()
+	ep.add_theme_stylebox_override("panel", UI.sb(EVENT_BG, Color(EVENT_COL, 0.7), 16, 2, Vector4(20, pad, 16, pad)))
+	ep.custom_minimum_size = Vector2(470, 0)
+	var eh := UI.hbox(12)
+	var ev_v := UI.vbox([3, 2, 1][tight])
+	ev_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var top := UI.hbox(12)
+	top.add_child(UI.label("LIMITED EVENT", 13, EVENT_COL, UI.display(700)))
+	if live:
+		top.add_child(_event_clock(ev, "Ends in %s", 13, Color(EVENT_COL, 0.8), UI.body(600)))
+	elif not won:
+		top.add_child(UI.label("Ended " + str(ev.ends_text), 13, Color(EVENT_COL, 0.8), UI.body(600)))
+	ev_v.add_child(top)
+	var cname: String = game.base(ev.car).name
+	ev_v.add_child(UI.label(("The %s is yours" if won else "Win the %s") % cname, [20, 19, 18][tight], UI.TEXT, UI.display(700)))
+	if not won:
+		ev_v.add_child(_event_bar(float(st.pts) / float(ev.target), 260, 6))
+	ev_v.add_child(UI.label(_event_line(ev) if not won else "Legendary  ·  only from this event", 14, UI.MUTED))
+	eh.add_child(ev_v)
+	var go: Button
+	if won and game.current() != str(ev.car):
+		go = UI.button("Drive", func():
+			game.set_current(str(ev.car))
+			_go("home"), false, 110, 46)
+	else:
+		go = UI.button("View", func(): _go("special"), false, 110, 46)
+		go.add_theme_stylebox_override("normal", UI.sb(EVENT_COL, Color(0, 0, 0, 0), 12))
+		go.add_theme_stylebox_override("hover", UI.sb(EVENT_COL.lightened(0.15), Color(0, 0, 0, 0), 12))
+		go.add_theme_stylebox_override("pressed", UI.sb(EVENT_COL.darkened(0.12), Color(0, 0, 0, 0), 12))
+		go.add_theme_stylebox_override("hover_pressed", go.get_theme_stylebox("pressed"))
+		go.add_theme_color_override("font_color", UI.BG)
+		go.add_theme_color_override("font_hover_color", UI.BG)
+		go.add_theme_color_override("font_pressed_color", UI.BG)
+		go.add_theme_color_override("font_focus_color", UI.BG)
+	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	eh.add_child(go)
+	ep.add_child(eh)
+	return ep
+
+
+## The event's own page: the prize on the turntable, what it is, the progress and what counts.
+func _page_special() -> void:
+	var ev: Dictionary = game.special_shown()
+	if ev.is_empty():
+		_go("home")
+		return
+	var cid := str(ev.car)
+	show_car(cid)
+	var st: Dictionary = game.special_state(ev.id)
+	var won := bool(st.won)
+	var live: bool = game.special_live(ev)
+	var v := _page_panel(600)
+	v.add_theme_constant_override("separation", 10)
+	var hd := UI.hbox(16)
+	hd.add_child(UI.button("Back", func(): _go("home"), false, 100, 44))
+	var t := UI.heading("Limited event", 36)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hd.add_child(t)
+	v.add_child(hd)
+	var b: Dictionary = game.base(cid)
+	var nh := UI.hbox(10)
+	nh.add_child(UI.label(b.make, 17, UI.MUTED, UI.body(600)))
+	nh.add_child(UI.rarity_tag(int(b.get("rarity", 4))))
+	v.add_child(nh)
+	v.add_child(UI.heading(str(b.name).trim_prefix(b.make + " "), 44))
+	var row := UI.hbox(14)
+	row.add_child(UI.class_badge(game.cls(cid), game.pi(cid), 20))
+	row.add_child(UI.label("%d hp      %s      Drift build" % [int(game.spec(cid).power_kw * 1.341), b.drive], 17, UI.MUTED))
+	v.add_child(row)
+	var stats := Perf.stats(game.spec(cid))
+	var sg := GridContainer.new()
+	sg.columns = 2
+	sg.add_theme_constant_override("h_separation", 28)
+	sg.add_theme_constant_override("v_separation", 8)
+	for k in [["Speed", "speed"], ["Acceleration", "accel"], ["Handling", "handling"], ["Braking", "braking"]]:
+		sg.add_child(UI.stat_bar(k[0], stats[k[1]], -1.0, 240))
+	v.add_child(sg)
+	# the progress panel
+	var pp := PanelContainer.new()
+	pp.add_theme_stylebox_override("panel", UI.sb(EVENT_BG, Color(EVENT_COL, 0.7), 16, 2, Vector4(20, 14, 20, 14)))
+	var pv := UI.vbox(6)
+	var top := UI.hbox(12)
+	top.add_child(UI.label(str(ev.title).to_upper(), 13, EVENT_COL, UI.display(700)))
+	top.add_child(UI.spacer(0, 0, true))
+	if live:
+		top.add_child(_event_clock(ev, "Ends in %s", 13, Color(EVENT_COL, 0.85), UI.body(600)))
+	elif not won:
+		top.add_child(UI.label("Ended " + str(ev.ends_text), 13, Color(EVENT_COL, 0.85), UI.body(600)))
+	pv.add_child(top)
+	if won:
+		pv.add_child(UI.label("Won. It's in your garage.", 24, UI.TEXT, UI.display(700)))
+	else:
+		var mh := UI.hbox(8)
+		mh.add_child(UI.label(GameS.fmt_money(int(st.pts)), 28, EVENT_COL, UI.display(700)))
+		var of := UI.label("of %s drift points" % GameS.fmt_money(int(ev.target)), 16, UI.TEXT, UI.body(600))
+		of.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		mh.add_child(of)
+		pv.add_child(mh)
+		pv.add_child(_event_bar(float(st.pts) / float(ev.target), 500, 10))
+		if live:
+			pv.add_child(UI.label("%s to go, until the end of %s" % [GameS.fmt_money(int(ev.target) - int(st.pts)), ev.ends_text], 14, UI.MUTED))
+		else:
+			pv.add_child(UI.label("This event has ended. The car was only on offer here.", 14, UI.MUTED))
+	pp.add_child(pv)
+	v.add_child(pp)
+	var how := UI.label("Every drift counts: drift events, the daily drift run, and the drift part of your style chains in races, rally stages and time trials. Only from this event: never in the dealer, and it can't be sold.", 15, UI.MUTED)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD
+	v.add_child(how)
+	var bh := UI.hbox(12)
+	if won:
+		if game.current() != cid:
+			bh.add_child(UI.button("Drive it", func():
+				game.set_current(cid)
+				_go("home"), true, 200, 52))
+		bh.add_child(UI.button("Garage", func(): _go("garage"), false, 160, 52))
+	elif live:
+		bh.add_child(UI.button("Drift events", func(): _go("drift"), true, 220, 52))
+		bh.add_child(UI.button("Race", func(): _go("race"), false, 160, 52))
+	v.add_child(bh)
+
+
+## The Drift page's strip for a running event.
+func _special_strip(ev: Dictionary) -> Control:
+	var st: Dictionary = game.special_state(ev.id)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UI.sb(EVENT_BG, Color(EVENT_COL, 0.6), 14, 2, Vector4(16, 10, 12, 10)))
+	var h := UI.hbox(12)
+	var tv := UI.vbox(3)
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var top := UI.hbox(10)
+	top.add_child(UI.label("LIMITED EVENT", 12, EVENT_COL, UI.display(700)))
+	top.add_child(_event_clock(ev, "Ends in %s", 12, Color(EVENT_COL, 0.8), UI.body(600)))
+	tv.add_child(top)
+	tv.add_child(UI.label("Every drift here counts toward the %s" % game.base(ev.car).name, 15, UI.TEXT, UI.body(600)))
+	tv.add_child(_event_bar(float(st.pts) / float(ev.target), 300, 6))
+	tv.add_child(UI.label(_event_line(ev), 13, UI.MUTED))
+	h.add_child(tv)
+	var go := UI.button("View", func(): _go("special"), false, 96, 44)
+	go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(go)
+	p.add_child(h)
+	return p
 
 # ------------------------------------------------------------------ race screen (update 101)
 ## Jesse: "just have a Race button that opens a new menu screen" with every mode on it. Full
@@ -2239,6 +2462,9 @@ func _page_drift() -> void:
 	var l := UI.label("Timed runs on your own. More angle and speed score more, linked slides build a multiplier, and a wall hit loses the chain. Beat the targets for medals; your best run comes back as a ghost.", 15, UI.MUTED)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(l)
+	var sev: Dictionary = game.special_shown()
+	if not sev.is_empty() and game.special_live(sev):
+		v.add_child(_special_strip(sev))
 	# one tab per tier, its class letter and the medals won in it
 	var tabs := UI.hbox(8)
 	for ti in GameS.DRIFT_TIERS.size():
@@ -4195,7 +4421,9 @@ func _info(v: VBoxContainer, id: String) -> void:
 		h.add_child(UI.label(l[1], 16, UI.TEXT, UI.body(500)))
 		v.add_child(h)
 		v.add_child(UI.rule())
-	if game.save.owned.size() > 1:
+	if game.is_prize(id):
+		v.add_child(UI.label("Won in a limited event. It can't be sold.", 14, UI.MUTED))
+	elif game.save.owned.size() > 1:
 		v.add_child(UI.button("Sell for $" + GameS.fmt_money(game.resale(id)), func():
 			var mv := _modal(460)
 			mv.add_child(UI.heading("Sell this car?", 34))

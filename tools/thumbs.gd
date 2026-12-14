@@ -36,12 +36,17 @@ func _run() -> void:
 	var out := ProjectSettings.globalize_path("res://assets/thumbs")
 	DirAccess.make_dir_recursive_absolute(out)
 	var only := OS.get_environment("THUMB_ONLY")
-	for prefix in ["race", "road"]:
+	# event prize cars (Dec 14) are .glb files under event/, named for their car id in cars.json
+	var ev_ids := {}
+	for c in JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json")):
+		if str(c.file).begins_with("event/"):
+			ev_ids[str(c.file).get_file()] = str(c.id)
+	for prefix in ["race", "road", "event"]:
 		var dir := "res://assets/cars/%s" % prefix
 		for f in DirAccess.get_files_at(dir):
-			if not f.ends_with(".gltf"):
+			if not (f.ends_with(".gltf") or f.ends_with(".glb") and ev_ids.has(f)):
 				continue
-			var id := f.get_basename()
+			var id: String = ev_ids.get(f, f.get_basename())
 			if only != "" and not id in only.split(","):
 				continue
 			var scn: PackedScene = load(dir + "/" + f)

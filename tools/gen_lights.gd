@@ -197,11 +197,13 @@ func _car(c: Dictionary) -> Array:
 			var mname := String(mat.resource_name).to_lower()
 			var is_light := mname.contains("light") or mname.contains("emiss")
 			var im := _img(mat.albedo_texture if mat.albedo_texture else mat.emission_texture)
-			if im == null:
+			# a lights material with no texture (Dec 14, the Hoon-again's "head light" and "tail
+			# light") is one plain colour: that colour says which lamp it is
+			if im == null and not is_light:
 				continue
 			var arr := mesh.surface_get_arrays(s)
 			var vv: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-			var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+			var uv = arr[Mesh.ARRAY_TEX_UV]   # null on a plain-colour surface
 			var ix = arr[Mesh.ARRAY_INDEX]
 			var tri_n: int = (ix.size() if ix else vv.size()) / 3
 			for t in tri_n:
@@ -219,7 +221,7 @@ func _car(c: Dictionary) -> Array:
 				nrm = nrm.normalized()
 				if nrm.dot(cen - center) < 0.0:
 					nrm = -nrm
-				var col := _texel(im, (uv[i0] + uv[i1] + uv[i2]) / 3.0)
+				var col: Color = _texel(im, (uv[i0] + uv[i1] + uv[i2]) / 3.0) if im and uv else mat.albedo_color
 				var red := col.r > 0.5 and col.g < 0.4 and col.b < 0.4 and col.r > 1.8 * col.g
 				var amber := col.r > 0.8 and col.g > 0.3 and col.g < 0.75 and col.b < 0.3
 				var white := col.r > 0.75 and col.g > 0.75 and col.b > 0.6

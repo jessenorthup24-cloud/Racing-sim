@@ -10888,6 +10888,60 @@
 "effect":"Top speed 202 km/h (+2)."
 }
 },
+"Event_Hoon":{
+"1":{
+"tune":{
+"arb_f":0.368,
+"arb_r":0.468,
+"bias":0.55,
+"steer":40.0,
+"diff":0.264,
+"final":1.0,
+"aero":1.0
+},
+"note":"On this car: front bar 62 to 37%, rear bar 30 to 47%, diff lock 88 to 26%, brake bias 60 to 55% front. Turns 16% further in bends.",
+"effect":"Turns 16% further in bends."
+},
+"2":{
+"tune":{
+"arb_f":0.98,
+"arb_r":0.06,
+"bias":0.64,
+"steer":40.0,
+"diff":1.0,
+"final":1.0,
+"aero":1.25
+},
+"note":"On this car: front bar 62 to 98%, rear bar 30 to 6%, diff lock 88 to 100%, brake bias 60 to 64% front, downforce 125%. Slides 8% less when you lift, brake or power out of a bend, and pulls 31% harder out of slow corners.",
+"effect":"Slides 8% less when you lift, brake or power out of a bend, and pulls 31% harder out of slow corners."
+},
+"3":{
+"tune":{
+"arb_f":0.25,
+"arb_r":0.95,
+"bias":0.55,
+"steer":36.0,
+"diff":1.0,
+"final":1.0,
+"aero":1.0
+},
+"note":"On this car: front bar 62 to 25%, rear bar 30 to 95%, diff lock 88 to 100%, steering lock 40 to 36\u00b0, brake bias 60 to 55% front. Scores 22% more drift points than stock.",
+"effect":"Scores 22% more drift points than stock."
+},
+"4":{
+"tune":{
+"arb_f":0.62,
+"arb_r":0.3,
+"bias":0.6,
+"steer":40.0,
+"diff":0.88,
+"final":0.85,
+"aero":0.6
+},
+"note":"On this car: final drive x0.85, downforce 60%. Top speed 341 km/h (+15).",
+"effect":"Top speed 341 km/h (+15)."
+}
+},
 "RaceCar_001":{
 "1":{
 "tune":{

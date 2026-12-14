@@ -198,9 +198,12 @@ func _ready() -> void:
 	_add_limiter()
 	Input.joy_connection_changed.connect(func(_d, _c): _refresh_pads.call_deferred())
 	_refresh_pads.call_deferred()
-	cars = JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json"))
-	for c in cars:
+	# event prize cars (Dec 14) are in data/cars.json with an "event" id: known by id, so the garage,
+	# races and tuning work with them, but kept out of the list every dealer, rival and pool reads
+	for c in JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json")):
 		by_id[c.id] = c
+		if str(c.get("event", "")) == "":
+			cars.append(c)
 	if FileAccess.file_exists("res://data/retired.json"):
 		var rt = JSON.parse_string(FileAccess.get_file_as_string("res://data/retired.json"))
 		if rt is Dictionary:
@@ -274,7 +277,7 @@ func default_save() -> Dictionary:
 		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {}, "rally": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "gifts": [], "profile": {"name": "", "emblem": "piston_skull"},
-		"rivals": {}, "nemesis": "",
+		"rivals": {}, "nemesis": "", "special": {},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -1156,7 +1159,7 @@ func buy(id: String) -> bool:
 
 
 func sell(id: String) -> bool:
-	if not owned(id) or save.owned.size() <= 1:
+	if not owned(id) or save.owned.size() <= 1 or is_prize(id):
 		return false
 	var v := resale(id)
 	save.owned.erase(id)
@@ -2981,6 +2984,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 		earned -= cut
 		notes.append("%d rewind%s used -$%s" % [rw, "" if rw == 1 else "s", fmt_money(cut)])
 		lines.append(["%d rewind%s used" % [rw, "" if rw == 1 else "s"], -cut])
+	# special events (Dec 14): drift points from this run count toward the event's prize car
+	var sp_info := special_score(r, p, notes)
 	if earned > 0:
 		add_money(earned, false)
 	# driver XP: distance, result, clean driving and the fastest lap, more on harder AI
@@ -3012,6 +3017,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 	save_game()
 	last_result = {"earned": earned, "notes": notes, "success": success, "champ": champ_info, "repair": repair_cost(car),
 		"xp": xp, "level": lv1, "level_up": lv1 > lv0, "level_cash": level_cash, "goals": goals, "lines": lines}
+	if not sp_info.is_empty():
+		last_result["special"] = sp_info
 	if tier_c != "" and not tier_before and career_tier_done(tier_c):
 		var ci := Perf.class_index(tier_c)
 		var nxt := ""
@@ -3021,6 +3028,111 @@ func finish_race(r: Dictionary) -> Dictionary:
 		last_result["tier_done"] = {"title": "%s tier complete" % TIER_NAMES[tier_c], "sub": nxt if nxt != "" else "Every career event is done.",
 			"story": str(STORY.get(tier_c, {}).get("close", ""))}
 	return last_result
+
+
+# ------------------------------------------------------------------ special events (Dec 14)
+## Jesse (Dec 14): "Add this as a special event car. Accumulate 1,000,000 drift points in the next
+## 2 weeks and win this drift car. It's a legendary". An event runs between fixed dates (UTC, from
+## midnight to midnight in Arizona time), adds up drift points from every run that counts while
+## it's on, and puts its car in the garage the moment the total reaches the target. The car can't
+## be bought or sold: it's only ever won here. Points that count: a drift event's or daily drift
+## run's score, and in races, rally stages and time trials the drift part of every banked style
+## chain (multiplier included). Test drives and Stunt Park have nothing at stake and count nothing.
+const SPECIAL_EVENTS := [
+	{"id": "drift_dec26", "car": "Event_Hoon", "kind": "drift", "target": 1000000,
+		"start": "2026-12-14T07:00:00", "end": "2026-12-29T06:59:59", "ends_text": "Dec 28",
+		"title": "Hoon-again Drift Challenge", "show_after": 259200},
+]
+var _sp_now := -1.0   # test hook APEX_SPNOW: a fixed clock (unix seconds)
+
+
+func now_unix() -> float:
+	if _sp_now < 0.0:
+		var e := OS.get_environment("APEX_SPNOW")
+		_sp_now = float(e) if e != "" else 0.0
+	return _sp_now if _sp_now > 0.0 else Time.get_unix_time_from_system()
+
+
+func special_start(ev: Dictionary) -> float:
+	return Time.get_unix_time_from_datetime_string(str(ev.start))
+
+
+func special_end(ev: Dictionary) -> float:
+	return Time.get_unix_time_from_datetime_string(str(ev.end))
+
+
+## The event's own save entry: {"pts": points so far, "won": true once the car is in the garage}.
+func special_state(eid: String) -> Dictionary:
+	if not save.get("special") is Dictionary:
+		save.special = {}
+	var st = save.special.get(eid)
+	if not st is Dictionary:
+		st = {"pts": 0, "won": false}
+		save.special[eid] = st
+	st.pts = maxi(int(st.get("pts", 0)), 0)
+	st.won = bool(st.get("won", false))
+	return st
+
+
+## True while the event takes points (between its dates and not yet won).
+func special_live(ev: Dictionary) -> bool:
+	var t := now_unix()
+	return t >= special_start(ev) and t <= special_end(ev) and not bool(special_state(ev.id).won)
+
+
+## The event to show on Home and the Drift page: running, won, or ended a few days ago.
+func special_shown() -> Dictionary:
+	var t := now_unix()
+	for ev in SPECIAL_EVENTS:
+		if t >= special_start(ev) and t <= special_end(ev) + float(ev.get("show_after", 0)):
+			return ev
+	return {}
+
+
+func special_event(eid: String) -> Dictionary:
+	for ev in SPECIAL_EVENTS:
+		if ev.id == eid:
+			return ev
+	return {}
+
+
+## An event's prize car: never in the dealer, never sold.
+func is_prize(id: String) -> bool:
+	return str(base(id).get("event", "")) != ""
+
+
+## The drift points a finished run scores for an event of the drift kind.
+static func drift_points(r: Dictionary, p: Dictionary) -> int:
+	if str(p.get("mode", "")) == "drift":
+		return maxi(int(r.get("drift_score", 0)), 0)
+	return maxi(int(r.get("style_drift", 0)), 0)
+
+
+## Adds a finished run's points to every live event; gives the car when the target is reached.
+## Returns what the results screen shows: {title, pts, total, target, won, car}.
+func special_score(r: Dictionary, p: Dictionary, notes: Array) -> Dictionary:
+	var info := {}
+	for ev in SPECIAL_EVENTS:
+		if not special_live(ev):
+			continue
+		var add := drift_points(r, p) if str(ev.kind) == "drift" else 0
+		if add <= 0:
+			continue
+		var st := special_state(ev.id)
+		var target := int(ev.target)
+		st.pts = mini(int(st.pts) + add, 99999999)
+		var cid := str(ev.car)
+		info = {"id": ev.id, "title": ev.title, "pts": add, "total": int(st.pts), "target": target, "won": false, "car": cid}
+		if int(st.pts) >= target:
+			st.won = true
+			info.won = true
+			if not owned(cid) and by_id.has(cid):
+				save.owned[cid] = {"upgrades": {}, "tune": {}, "damage": {}, "races": 0, "wins": 0}
+				garage_changed.emit()
+			notes.append("%s won: the %s is in your garage" % [ev.title, base(cid).name])
+		else:
+			notes.append("%s +%s drift points (%s of %s)" % [ev.title, fmt_money(add), fmt_money(int(st.pts)), fmt_money(target)])
+	return info
 
 
 # ------------------------------------------------------------------ driver level

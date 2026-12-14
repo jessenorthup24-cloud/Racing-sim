@@ -2386,6 +2386,7 @@ func _show_results() -> void:
 		res.style_cuts = skill.cuts
 		res.style_contacts = skill.contacts
 		res.style_knocks = skill.knocks
+		res.style_drift = skill.drift_total
 	if drag_mode:
 		res.position = 1 if drag_mode.won else 2
 		res.best_lap = 0.0

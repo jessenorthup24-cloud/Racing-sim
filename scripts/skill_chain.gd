@@ -49,6 +49,8 @@ var _log := OS.get_environment("APEX_TEST") != ""
 var _test_pen := float(OS.get_environment("APEX_PENALTY")) if OS.get_environment("APEX_PENALTY") != "" else -1.0
 var _hit_cool := 0.0
 var best_chain := 0
+var drift_total := 0           # banked points that came from drifting (Dec 14: the drift event counts these)
+var _drift_raw := 0.0          # raw drift points in the running chain
 var chain := 0.0               # raw points in the chain
 var bonus_steps := 0           # extra multiplier steps from overtakes and new skills
 var idle := 0.0
@@ -129,6 +131,9 @@ func _score(kind: String, pts: float) -> void:
 		_last_kind = ""
 		_fade = 0.0
 		_seen = false
+		_drift_raw = 0.0
+	if kind == "DRIFT":
+		_drift_raw += pts
 	if kind != _last_kind and _last_kind != "" and kind != "OVERTAKE":
 		bonus_steps += 1   # mixing skills builds the multiplier
 	if kind != "OVERTAKE":
@@ -207,6 +212,8 @@ func _bank() -> void:
 		queue_redraw()
 		return
 	total += p
+	drift_total += int(_drift_raw * mult())
+	_drift_raw = 0.0
 	best_chain = maxi(best_chain, p)
 	_shown = float(p)
 	label = "BANKED"
@@ -222,6 +229,7 @@ func lose() -> void:
 	if _state != 1:
 		return
 	label = "LOST"
+	_drift_raw = 0.0
 	_state = 3
 	_fade = 0.0
 
