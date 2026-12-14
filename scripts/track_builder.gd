@@ -7,6 +7,7 @@ const Shaders = preload("res://scripts/shaders.gd")
 const Toon = preload("res://scripts/toon.gd")
 const Crowd = preload("res://scripts/crowd.gd")
 const StageDressing = preload("res://scripts/stage_dressing.gd")
+const StageRoad = preload("res://scripts/stage_road.gd")
 
 const THEMES := {
 	"riviera": {
@@ -223,6 +224,8 @@ var kept_crowd := PackedVector3Array()  # tools/test_crowd.gd: where each specta
 const CHUNK := 64
 var crowd_count := 0
 var forest_count := 0                # a rally stage's forest (stage_dressing.gd)
+var edge_rocks := 0
+var stage_road = null                # a rally stage's uneven surface (stage_road.gd)
 var stage_spots: Array = []          # a rally stage's spectator points (jumps, hairpins, timing)
 var crowd_spots := PackedVector3Array()  # update 63: where each spectator stands (crowd_fx reactions)
 var crowd_mat: ShaderMaterial            # the spectators' shared material (its burst uniform)
@@ -518,7 +521,7 @@ func _add_mesh(arrays: Array, mat: Material, shadows: bool = false, body: Static
 
 
 ## Ribbon between two rows of points. rows: Array of PackedVector3Array (same length), uvs per row.
-func _ribbon(rows: Array, u: PackedFloat32Array, vcoord: PackedFloat32Array, uv2: PackedVector2Array = PackedVector2Array(), flip: bool = false) -> Array:
+func _ribbon(rows: Array, u: PackedFloat32Array, vcoord: PackedFloat32Array, uv2: PackedVector2Array = PackedVector2Array(), flip: bool = false, cols: Array = []) -> Array:
 	var nr := rows.size()
 	var nc: int = rows[0].size()
 	var verts := PackedVector3Array()
@@ -560,6 +563,14 @@ func _ribbon(rows: Array, u: PackedFloat32Array, vcoord: PackedFloat32Array, uv2
 	arr[Mesh.ARRAY_TEX_UV] = uvs
 	if not uv2s.is_empty():
 		arr[Mesh.ARRAY_TEX_UV2] = uv2s
+	if not cols.is_empty():
+		# vertex colours per row, laid out like the vertices
+		var vc := PackedColorArray()
+		vc.resize(verts.size())
+		for c in nc:
+			for r in nr:
+				vc[c * nr + r] = cols[r][c]
+		arr[Mesh.ARRAY_COLOR] = vc
 	arr[Mesh.ARRAY_INDEX] = idx
 	return arr
 
@@ -584,6 +595,9 @@ func _s1() -> float:
 
 # ------------------------------------------------------------------ road, runoff, curbs
 func _road() -> void:
+	if track.gravel:
+		_stage_road()
+		return
 	var n: int = track.b1
 	var c0: int = track.b0
 	while c0 < n:
@@ -611,6 +625,60 @@ func _road() -> void:
 		var ul := PackedFloat32Array([1.0, 0.0]) if track.gravel else PackedFloat32Array([0.0, 1.0])
 		_add_mesh(_ribbon([OL, L], ul, v), mats.runoff, false, vb)
 		_add_mesh(_ribbon([R, OR_], PackedFloat32Array([0.0, 1.0]), v), mats.runoff, false, vb)
+		c0 = c1
+
+
+## A gravel stage's road (Dec 14): the surface is uneven in the mesh the tyres run on (crown,
+## banked and off-camber bends, berms, swells, potholes; stage_road.gd), one row a metre and nine
+## across, and the verge beside it drops into a ditch on the inside of the bends.
+func _stage_road() -> void:
+	stage_road = StageRoad.new(track)
+	var sr = stage_road
+	var cols: Array = StageRoad.COLS
+	var sub: int = StageRoad.SUB
+	var n: int = track.b1
+	var c0: int = track.b0
+	while c0 < n:
+		var c1 := mini(c0 + CHUNK, n)
+		var rows := []
+		var shade := []
+		for q in cols.size():
+			rows.append(PackedVector3Array())
+			shade.append(PackedColorArray())
+		var OL := PackedVector3Array()
+		var DL := PackedVector3Array()
+		var DR := PackedVector3Array()
+		var OR_ := PackedVector3Array()
+		var v := PackedFloat32Array()
+		var uv2 := PackedVector2Array()
+		for k in (c1 - c0) * sub + 1:
+			var fi := float(c0) + float(k) / sub
+			var i: int = track.idx(int(round(fi)))
+			var h: float = track.half[i]
+			for q in cols.size():
+				rows[q].append(sr.point(fi, float(cols[q]) * h))
+				shade[q].append(Color(1.0 - sr.dip, 1.0 - sr.crest, 1.0))
+			var p: Vector3 = sr.point(fi, 0.0) - Vector3(0, sr.height(fi, 0.0), 0)
+			var r: Vector3 = track.right[i]
+			var c: float = sr.cb[i]
+			# the ditch: deeper on the inside of a bend (curv > 0 turns right, the inside is right)
+			var dl := 0.1 + 0.28 * clampf(-c * 25.0, 0.0, 1.0)
+			var dr := 0.1 + 0.28 * clampf(c * 25.0, 0.0, 1.0)
+			var wl: float = track.wall_l[i]
+			var wr: float = track.wall_r[i]
+			DL.append(p - r * lerpf(h, wl, 0.45) + Vector3(0, -dl * sr.calm[i], 0))
+			DR.append(p + r * lerpf(h, wr, 0.45) + Vector3(0, -dr * sr.calm[i], 0))
+			OL.append(p - r * wl + Vector3(0, -0.01, 0))
+			OR_.append(p + r * wr + Vector3(0, -0.01, 0))
+			v.append(fi * track.step)
+			uv2.append(Vector2((h + track.line[i]) / (2.0 * h), 2.0 * h))
+		var us := PackedFloat32Array()
+		for q in cols.size():
+			us.append((float(cols[q]) + 1.0) * 0.5)
+		var mi := _add_mesh(_ribbon(rows, us, v, uv2, false, shade), mats.road, false, _road_body)
+		mi.name = "StageRoad"
+		_add_mesh(_ribbon([OL, DL, rows[0]], PackedFloat32Array([1.0, 0.5, 0.0]), v), mats.runoff, false, _verge_body)
+		_add_mesh(_ribbon([rows[cols.size() - 1], DR, OR_], PackedFloat32Array([0.0, 0.5, 1.0]), v), mats.runoff, false, _verge_body)
 		c0 = c1
 
 

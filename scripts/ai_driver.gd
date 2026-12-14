@@ -106,12 +106,20 @@ func setup(c, t, sk: float, agg: float, seed_v: int) -> void:
 	build_profile()
 
 
+## Share of its grip a car has to turn with going over a crest
+const CREST_GRIP := 0.55
+## Share of smooth gravel's grip the AI plans on over a rough stage road (Dec 14)
+const STAGE_BUMPS := 0.82
+
+
 ## Target speed at every sample along the racing line for this car.
 func build_profile() -> void:
 	var n: int = track.n
 	var sp: Dictionary = car.spec
 	var m: float = sp.mass
 	var mu: float = sp.tire_mu * Perf.ARCADE_GRIP * (0.86 + 0.13 * skill) * float(track.grip)
+	if track.gravel:
+		mu *= STAGE_BUMPS   # a rough stage road: the tyres skip over it and grip less than smooth gravel
 	var cl: float = 0.5 * AIR * sp.cl_a / m
 	var cd: float = 0.5 * AIR * sp.cd_a / m
 	var p: float = sp.power_kw * 1000.0 * 0.85
@@ -153,6 +161,14 @@ func build_profile() -> void:
 		if den > 1e-5:
 			lim = minf(lim, sqrt(mu * G / den))
 		profile[i] = lim
+	# a crest or jump in a bend (Dec 14): over the top the car goes light and the tyres have little
+	# to turn with, so a rally driver lifts for it rather than sliding wide off the far side
+	for jp in track.jumps:
+		var j: int = int(jp[0])
+		for o in range(-4, 14):
+			var q: int = (j + o + n) % n
+			if ks[q] > 0.0015:
+				profile[q] = minf(profile[q], sqrt(mu * G * CREST_GRIP / ks[q]))
 	if track.p2p:
 		# the hidden leg of a route is never driven: nothing on it to brake for (update 83)
 		for i in n:

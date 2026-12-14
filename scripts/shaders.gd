@@ -501,8 +501,9 @@ uniform sampler2D fx_grain : filter_nearest, repeat_enable;
 uniform sampler2D fx_speck : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
 varying vec3 wpos;
+varying vec2 relief;   // (hollow, crest) from the stage road's shape (update 121)
 float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; relief = vec2(1.0) - COLOR.rg; }
 void fragment() {
 	float u = UV.x;
 	float w = UV2.y;
@@ -514,6 +515,9 @@ void fragment() {
 	float e = min(u, 1.0 - u) * w;
 	float heap = clamp((1.0 - tr) * 0.7 + (1.0 - smoothstep(0.2, 1.4, e)) * 0.5, 0.0, 1.0);
 	vec3 c = mix(base_col, track_col, tr * 0.85) * (0.84 + 0.3 * n1);
+	// hollows and potholes: darker packed dirt; the tops of the swells dry and pale
+	c = mix(c, track_col * 0.72, relief.x * 0.7);
+	c *= 1.0 + relief.y * 0.16;
 	// pebbles: light and dark stones a few cm across, faded out with distance
 	vec2 gp = wpos.xz * 26.0;
 	float fw = length(fwidth(gp));
@@ -536,7 +540,7 @@ void fragment() {
 	// rain: dark wet stones, muddy water lying in the ruts
 	float pud = 0.0;
 	if (wet > 0.0) {
-		pud = tr * smoothstep(0.55, 0.7, noise(wpos.xz * 0.13 + 5.1)) * wet;
+		pud = max(tr * smoothstep(0.55, 0.7, noise(wpos.xz * 0.13 + 5.1)), smoothstep(0.35, 0.8, relief.x)) * wet;
 	}
 	c *= mix(1.0, 0.6, wet);
 	c = mix(c, vec3(0.2, 0.16, 0.11), pud * 0.8);

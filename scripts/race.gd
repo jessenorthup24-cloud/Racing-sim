@@ -29,7 +29,7 @@ const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
 const TT_GOLD := 1.035
-const RALLY_BASE := 1.135   # Dec 13 rework: looser, bumpier gravel (was 1.045)
+const RALLY_BASE := 1.025   # Dec 14: the AI now plans for the rough road itself (was 1.135)
 const RALLY_BRONZE := 1.15
 const RALLY_SILVER := 1.085
 const RALLY_GOLD := 1.035
@@ -795,12 +795,13 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 ## rides the crests and lands its jumps instead of bottoming out.
 func _rally_setup(sp: Dictionary) -> Dictionary:
 	var s := sp.duplicate()
-	s.ride = float(s.get("ride", 0.0)) + 0.05
-	s.cog_height = float(s.cog_height) + 0.04
-	s.travel = float(s.get("travel", 0.12)) + 0.07
-	s.spring_f = float(s.spring_f) * 0.82
-	s.spring_r = float(s.spring_r) * 0.82
-	s.damping = float(s.damping) * 1.1
+	# long, soft travel (Dec 14) so the springs soak up the stage's swells and potholes
+	s.ride = float(s.get("ride", 0.0)) + 0.07
+	s.cog_height = float(s.cog_height) + 0.05
+	s.travel = float(s.get("travel", 0.12)) + 0.11
+	s.spring_f = float(s.spring_f) * 0.7
+	s.spring_r = float(s.spring_r) * 0.7
+	s.damping = float(s.damping) * 1.3
 	if float(s.get("cl_a", 0.0)) > 0.05:
 		s.cl_a = float(s.cl_a) * 0.85
 	return s

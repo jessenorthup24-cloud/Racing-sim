@@ -131,12 +131,10 @@ const GRAVEL_SLIDE := 0.95   # grip kept past the peak on gravel (tarmac: 0.90, 
 const GRAVEL_ROLL := 0.016   # extra rolling drag on loose stones, a share of the wheel load
 # dirt feel (Jesse, Dec 13: "the dirt needs to feel like dirt, more slidey and bumpy than asphalt"):
 # on gravel the tyre reaches its peak at a bigger slip angle, so the car drifts wider and a slide
-# comes on gently and lasts, and the road itself is rough: a ripple of small bumps under each
-# wheel that the springs, the body, the camera and the phone's buzz all feel
+# comes on gently and lasts. The bumps are in the stage's road itself (stage_road.gd, Dec 14:
+# a made-up ripple added to the springs read as a car with no suspension)
 const GRAVEL_PEAK := 1.45     # slip at peak grip on gravel, against tarmac
-const GRAVEL_BUMP := 0.024    # metres, the bigger washboard ripple
-const GRAVEL_STONE := 0.009   # metres, the stones on top of it
-var rough := 0.0              # how hard the gravel is shaking the car just now, 0..1 (for the buzz)
+var rough := 0.0              # how hard the road is working the springs just now, 0..1 (for the buzz)
 var grounded := 0
 var abs_active := false
 var tc_active := false
@@ -496,7 +494,6 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			4:
 				w.grip = gravel_grip
 				on_gravel += 0.25
-				w.comp = clampf(w.comp + _gravel_bump(w.hit), 0.0, w.travel + 0.05)
 			_:
 				w.grip = 1.0
 	if on_gravel > 0.0:
@@ -1603,15 +1600,6 @@ func set_tyre_state(a: Array) -> void:
 		collision_layer = 2
 		collision_mask = 1 | 2
 		_see_through(0.0)
-
-
-## Height of the loose road surface under a wheel, as extra spring compression: a washboard
-## ripple a couple of metres long with stones on top, fixed to the ground so it's the same each run.
-func _gravel_bump(p: Vector3) -> float:
-	var a := sin(p.x * 1.9 + sin(p.z * 0.7) * 2.0) * sin(p.z * 2.3 + p.x * 0.5)
-	var b := sin(p.x * 4.7 - p.z * 3.9) * sin(p.z * 5.9 + p.x * 1.7)
-	var lump := maxf(0.0, sin(p.x * 0.43 + p.z * 0.61) * sin(p.z * 0.37 - p.x * 0.29) - 0.55) * 2.2
-	return GRAVEL_BUMP * (a * (0.6 + lump)) + GRAVEL_STONE * b
 
 
 func reset_to(xf: Transform3D) -> void:

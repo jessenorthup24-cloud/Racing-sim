@@ -29,6 +29,7 @@ static func dress(b) -> Dictionary:
 	var spots := _spectator_points(track)
 	_forest(b, rng, mask, q, spots)
 	_rocks(b, rng, mask)
+	_edge_rocks(b, rng)
 	_fences(b)
 	_chevrons(b)
 	_spectator_dressing(b, rng, spots)
@@ -331,6 +332,70 @@ static func _rocks(b, rng: RandomNumberGenerator, mask: Dictionary) -> void:
 			b.place("Rock_%d" % rng.randi_range(1, 3), p - Vector3(0, 0.4, 0), Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.2, 3.2), false)
 		else:
 			b.place(["Bush_1", "Bush_2", "Plant_1", "Grass"][k % 4], p, Vector3(rng.randf_range(-1, 1), 0, 1), rng.randf_range(1.2, 2.2), false)
+
+
+## Rocks right at the road's edge (Dec 14: "no ... rocks etc. The fun of rally is the risk"),
+## mostly on the inside of the bends where cutting the corner is quickest: solid, so a wheel that
+## clips one kicks the car, and one hit square stops it. Never on a jump, the bridge or the start.
+static func _edge_rocks(b, rng: RandomNumberGenerator) -> void:
+	var track = b.track
+	var sr = b.stage_road
+	if sr == null:
+		return
+	var body: StaticBody3D = b._static_body(0)
+	body.name = "EdgeRocks"
+	body.collision_layer = 2
+	var names := ["Rock_1", "Rock_2", "Rock_3"]
+	var r1 := {}
+	for nm in names:
+		r1[nm] = maxf(b._prop_radius(nm, 1.0, true), 0.1)
+	var made := 0
+	var s: float = b._s0() + 40.0
+	while s < b._s1() - 40.0:
+		var i: int = track.at_dist(s)
+		var c: float = sr.cb[i]
+		var tight: float = clampf(absf(c) * 30.0, 0.0, 1.0)
+		s += lerpf(26.0, 9.0, tight) * rng.randf_range(0.7, 1.3)
+		if sr.calm[i] < 1.0 or rng.randf() > 0.25 + 0.65 * tight:
+			continue
+		# the inside of the bend. Near a tight bend, the inside of that bend too, never the outside
+		# of its exit where a car that runs wide has to go; well clear of bends, either side
+		var side := 1.0 if c > 0.0 else -1.0
+		if tight < 0.3:
+			var cm := 0.0
+			for o in range(-30, 31, 3):
+				var cq: float = sr.cb[track.idx(i + o)]
+				if absf(cq) > absf(cm):
+					cm = cq
+			if absf(cm) > 0.003:
+				side = 1.0 if cm > 0.0 else -1.0
+			elif rng.randf() < 0.5:
+				side = -side
+		var h: float = track.half[i]
+		var wall: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+		# a boulder knee to waist high, its near face a short step off the road edge
+		var rad: float = rng.randf_range(0.6, 1.0)
+		# right at the edge in the tight bends, where cutting the inside is the risk; a little
+		# further off along the straights
+		var gap: float = lerpf(1.0, 0.25, tight)
+		var off: float = h + rad + rng.randf_range(gap, maxf(minf(gap + 0.7, wall - h - rad - 0.2), gap + 0.05))
+		var p: Vector3 = track.pts[i] + track.right[i] * side * off
+		if not b._strip_clear(p, i):
+			continue
+		var nm: String = names[rng.randi() % 3]
+		p.y = track.pts[i].y + sr.height(float(i), side * h) - 0.3
+		b.place(nm, p, Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)), rad / r1[nm], false)
+		# a squat post, not a ball: the body glances off it, and the wheels (which only feel
+		# layer 1) never climb onto it and leave the car perched with its wheels in the air
+		var cs := CollisionShape3D.new()
+		var cyl := CylinderShape3D.new()
+		cyl.radius = rad * 0.8
+		cyl.height = 1.4
+		cs.shape = cyl
+		cs.position = p + Vector3(0, 0.5, 0)
+		body.add_child(cs)
+		made += 1
+	b.edge_rocks = made
 
 
 ## A timber fence along the top of the bank wherever the ground falls away from the road.
