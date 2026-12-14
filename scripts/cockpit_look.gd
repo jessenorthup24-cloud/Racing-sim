@@ -562,29 +562,18 @@ const MIRROR := """shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform float night = 0.0;
 uniform vec4 sky : source_color = vec4(0.62, 0.72, 0.85, 1.0);
-uniform vec4 ground : source_color = vec4(0.25, 0.26, 0.28, 1.0);
-uniform sampler2D view : source_color, filter_linear, hint_default_transparent;   // the cars behind, drawn live
+uniform sampler2D view : source_color, filter_linear, hint_default_transparent;   // the world behind, drawn live (update 129)
 uniform float speed = 0.0;
 uniform float aspect = 3.2;
 void fragment() {
-	vec2 p = vec2((UV.x - 0.5) * aspect, 1.0 - UV.y);
-	float horizon = 0.62;   // where the mirror camera's level view puts it
-	vec3 col = mix(ground.rgb, sky.rgb, step(horizon, p.y));
-	col = mix(col, sky.rgb * 1.15, smoothstep(horizon, 1.0, p.y) * 0.4);
-	// the road and its lines running away to the vanishing point
-	float w = (horizon - p.y) * 5.0;
-	float road = step(p.y, horizon) * step(abs(p.x), w);
-	col = mix(col, vec3(0.16, 0.165, 0.18), road);
-	float dash = step(0.5, fract(1.0 / max(horizon - p.y, 0.02) * 0.6 - TIME * speed * 0.08));
-	col = mix(col, vec3(0.85), road * step(abs(p.x), w * 0.02) * dash);
-	// at night the street behind goes dark first, so the cars' lamps stand out in it
-	col = mix(col, col * vec3(0.03, 0.035, 0.06), night);
-	// the cars behind, from the mirror camera, the other way round as a mirror shows them
+	// under the world behind, a plain sky in the race's haze colour (set when the mirror starts)
+	vec3 col = sky.rgb * mix(1.0, 0.85, night) * mix(1.0, 0.92, UV.y);
+	// the world behind, from the mirror camera, the other way round as a mirror shows it
 	vec4 v = texture(view, vec2(1.0 - UV.x, UV.y));
-	col = mix(col, v.rgb * mix(1.0, 0.6, night), v.a);
+	col = mix(col, v.rgb, clamp(v.a * 4.0, 0.0, 1.0));
 	// a faint darkening at the edges, like the glass's silvering
 	float e = smoothstep(0.0, 0.08, UV.x) * smoothstep(0.0, 0.08, 1.0 - UV.x) * smoothstep(0.0, 0.2, UV.y) * smoothstep(0.0, 0.2, 1.0 - UV.y);
-	col *= mix(0.7, 1.0, e);
+	col *= mix(0.72, 1.0, e);
 	ALBEDO = col;
 }
 """

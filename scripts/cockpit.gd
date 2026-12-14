@@ -24,10 +24,15 @@ var screen: ShaderMaterial
 var leds: ShaderMaterial
 var glass: ShaderMaterial
 var mirror: ShaderMaterial
-## The rear view mirror's picture (update 107, Jesse: the mirror wasn't working right): a tiny
-## camera drawing only the other cars (render layer 15) over the drawn sky and road, every other
-## frame, so it costs a handful of draws instead of a second whole scene.
+## The rear view mirror's picture: a tiny camera looking back from the glass, drawn every few
+## frames (update 107). Since update 129 it draws the whole world behind, not only the cars.
+## A camera only sees the lights on its layers: the race's sun sits on SUN_LAYER, which the mirror
+## leaves out, so the mirror doesn't draw the sun's shadows a second time (that cost about a third
+## of the frame rate); the mirror gets a shadowless sun of its own on MIRROR_LAYER, which the main
+## view leaves out.
 const MIRROR_LAYER := 1 << 14
+const SUN_LAYER := 1 << 13
+var _mirror_sun: DirectionalLight3D = null
 ## (update 121) the helmet cam's soft cabin: the cabin's meshes move to this layer, drawn by a
 ## small camera of their own and laid softened over the view; the world, the glass and the
 ## mirror's picture stay on the main layer, sharp
@@ -37,7 +42,6 @@ var _mirror_face: MeshInstance3D = null
 var _mirror_hole: MeshInstance3D = null
 var mirror_vp: SubViewport = null
 var mirror_cam: Camera3D = null
-var _mirror_had := true
 var _mirror_every := 3
 var _mirror_xf := Transform3D()
 var _mirror_n := 0
@@ -943,7 +947,7 @@ func _roof(g) -> void:
 	_mirror_xf = Transform3D(Basis(Vector3.UP, PI) * Basis(Vector3.RIGHT, deg_to_rad(-1.5)), Vector3(_cx, my + 0.01, mz))
 	mirror_vp = SubViewport.new()
 	mirror_vp.size = Vector2i(320, 76)
-	mirror_vp.transparent_bg = true
+	mirror_vp.transparent_bg = false
 	mirror_vp.msaa_3d = Viewport.MSAA_DISABLED
 	mirror_vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
 	mirror_vp.positional_shadow_atlas_size = 0
@@ -952,17 +956,13 @@ func _roof(g) -> void:
 	add_child(mirror_vp)
 	mirror_cam = Camera3D.new()
 	mirror_cam.fov = 11.0
-	mirror_cam.near = 0.5
-	mirror_cam.far = 140.0
-	mirror_cam.cull_mask = MIRROR_LAYER
-	# a plain light of its own: no glow, fog or sky to draw a second time for a strip of glass
-	var me := Environment.new()
-	me.background_mode = Environment.BG_CLEAR_COLOR
-	me.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	me.ambient_light_color = Color(0.75, 0.78, 0.85)
-	me.ambient_light_energy = 0.9
-	me.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	mirror_cam.environment = me
+	# (update 129, Jesse: the mirror was still broken; it showed a drawn grey road with a dashed line
+	# on the rally stage) the mirror now draws the real world behind: the road, the scenery and the
+	# cars, under the race's own sky and light. Its near plane starts just past the car's own tail,
+	# so the car's body, the cabin and the driver never get in the way.
+	mirror_cam.near = clampf(_tail_z() - mz + 0.15, 0.5, 6.0)
+	mirror_cam.far = 80.0   # (fps) the road behind within 80 m: a longer view cost half as many triangles again
+	mirror_cam.cull_mask = 0xFFFFF & ~CABIN_LAYER & ~SUN_LAYER
 	mirror_vp.add_child(mirror_cam)
 	mirror_cam.current = true
 	mirror.set_shader_parameter("view", mirror_vp.get_texture())
@@ -1272,6 +1272,16 @@ func is_soft() -> bool:
 
 
 # ------------------------------------------------------------ live view
+## How far back the car's own body reaches, in its model's space (cars face -Z): the mirror's
+## camera starts past it.
+func _tail_z() -> float:
+	var z := _rzb + 1.2
+	for mi in _bodies():
+		var bb: AABB = _xf_to_model(mi) * (mi as MeshInstance3D).get_aabb()
+		z = maxf(z, bb.end.z)
+	return z
+
+
 ## Show the cockpit and cut the glasshouse off the body, or put the body back.
 func set_live(on: bool) -> void:
 	if on == _live:
@@ -1284,6 +1294,45 @@ func set_live(on: bool) -> void:
 		_uncrop()
 	if mirror_vp:
 		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE if on else SubViewport.UPDATE_DISABLED
+		if on:
+			_mirror_light()
+
+
+## The mirror's own light, taken afresh each time the cockpit comes on (the weather can change the
+## haze): the race's light and air, and a sun along the race's, in its colour and strength,
+## without shadows.
+func _mirror_light() -> void:
+	# the race's own light, haze and colour, but no sky and no glow to draw a second time: those
+	# cost the most for a strip of glass (the sky behind is a plain colour, the haze's)
+	var we: Environment = get_world_3d().environment if get_world_3d() else null
+	if we != null:
+		var me: Environment = we.duplicate()
+		me.background_mode = Environment.BG_COLOR
+		me.background_color = we.fog_light_color   # the sky behind: the race's haze colour
+		me.sky = null
+		me.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		if we.ambient_light_source != Environment.AMBIENT_SOURCE_COLOR:
+			me.ambient_light_color = we.fog_light_color.lerp(Color(0.8, 0.82, 0.86), 0.4)
+		me.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+		me.glow_enabled = false
+		me.fog_aerial_perspective = 0.0   # (it reads the sky's light, which the mirror doesn't draw)
+		me.fog_sky_affect = 0.0
+		mirror_cam.environment = me
+	if _mirror_sun != null and is_instance_valid(_mirror_sun):
+		return
+	for l in get_tree().root.find_children("*", "DirectionalLight3D", true, false):
+		var sun := l as DirectionalLight3D
+		if not sun.visible or not (sun.layers & SUN_LAYER):
+			continue
+		_mirror_sun = DirectionalLight3D.new()
+		_mirror_sun.name = "MirrorSun"
+		_mirror_sun.layers = MIRROR_LAYER
+		_mirror_sun.light_color = sun.light_color
+		_mirror_sun.light_energy = sun.light_energy
+		_mirror_sun.light_specular = sun.light_specular
+		_mirror_sun.shadow_enabled = false
+		sun.add_child(_mirror_sun)
+		return
 
 
 func is_live() -> bool:
@@ -1393,7 +1442,7 @@ func _cut(src: Mesh, xf: Transform3D, mi: MeshInstance3D) -> ArrayMesh:
 
 
 ## Called every frame by the camera while the cockpit is the view.
-func tick(delta: float, others: Array) -> void:
+func tick(delta: float, _others: Array) -> void:
 	if not _live or car == null:
 		return
 	# a dent replaces the body mesh: cut the new one
@@ -1459,31 +1508,14 @@ func tick(delta: float, others: Array) -> void:
 		arm.visible = _wipe_on or wa > 0.001
 	glass.set_shader_parameter("wipe_a", wa)
 	glass.set_shader_parameter("wipe_b", wa)
-	# the mirror: the other cars join its layer once, and its camera draws every other frame
-	for o in others:
-		if o == car or not is_instance_valid(o) or o.has_meta("cp_mirror"):
-			continue
-		o.set_meta("cp_mirror", true)
-		for gi in (o as Node).find_children("*", "GeometryInstance3D", true, false):
-			(gi as GeometryInstance3D).layers |= MIRROR_LAYER
+	# the mirror: its camera draws the world behind every few frames
 	if mirror_cam and is_inside_tree():
 		mirror_cam.global_transform = global_transform * _mirror_xf
 		_mirror_n += 1
-		# (fps) drawn every few frames (by the graphics setting), and only while a car is in sight behind; with none, one
-		# last clear frame and then nothing until one comes up
+		# (fps) drawn every few frames, by the graphics setting: it shows the road behind now, so it
+		# always moves, cars behind or not
 		if _mirror_n % _mirror_every == 0:
-			var any := false
-			var back: Vector3 = car.global_transform.basis.z
-			for o in others:
-				if o == car or not is_instance_valid(o):
-					continue
-				var dv: Vector3 = (o as Node3D).global_position - gp
-				if dv.dot(back) > 1.0 and dv.length_squared() < 130.0 * 130.0:
-					any = true
-					break
-			if any or _mirror_had:
-				mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-			_mirror_had = any
+			mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	mirror.set_shader_parameter("night", 1.0 if night else 0.0)
 	mirror.set_shader_parameter("speed", float(car.speed_abs))
 	if driver:
@@ -1495,7 +1527,15 @@ func grip_points(ang: float) -> Array:
 	var out := []
 	for sd: float in [-1.0, 1.0]:
 		var a := (PI if sd < 0 else 0.0) + ang * (1.0 if absf(ang) < 1.9 else 1.9 / absf(ang) * 1.0)
-		var r := wheel_r * (1.1 if st.wheel == "race" else 0.98)
-		var p := Vector3(cos(a) * r, sin(a) * r * (0.7 if st.wheel == "race" else 1.0) + 0.01, 0.0)
-		out.append(wheel_xf * p)
+		out.append(rim_point(a, ang))
 	return out
+
+
+## (update 129) The point of the rim at angle a round the column (0 is the right side, as the
+## driver sees it) with the wheel turned by ang: on the turned rim itself, so a hand put there holds
+## the oval race wheels as well as the round ones.
+func rim_point(a: float, ang: float) -> Vector3:
+	var r := wheel_r * (1.1 if st.wheel == "race" else 0.98)
+	var f := a - ang
+	var p := Vector3(cos(f) * r, sin(f) * r * (0.7 if st.wheel == "race" else 1.0), 0.0)
+	return wheel_xf * (Basis(Vector3.BACK, ang) * p + Vector3(0, 0.01, 0))

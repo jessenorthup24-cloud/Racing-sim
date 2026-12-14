@@ -38,8 +38,6 @@ func _init() -> void:
 	# a car ahead and one behind
 	for z: float in [-22.0, 14.0, 30.0]:
 		_mesh(ground, Vector3(2.0, 1.2, 4.4), Vector3(2.8 if z < 0 else (-2.6 if z < 20 else 1.0), 0.7, z), Color(0.2, 0.35, 0.8) if z < 20 else Color(0.85, 0.2, 0.15))
-		if z > 0:
-			(ground.get_child(ground.get_child_count() - 1) as GeometryInstance3D).layers |= 1 << 14   # seen in the mirror
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.58, 0.72, 0.9) if not night else Color(0.02, 0.025, 0.05)

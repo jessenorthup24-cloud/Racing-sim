@@ -1,4 +1,5 @@
 extends Node3D
+const Cockpit = preload("res://scripts/cockpit.gd")
 ## Builds a whole street circuit at runtime from its track data: road, curbs, runoff, walls with
 ## catch fencing, city blocks, trees, lamps, grandstands, start gantry, water, sky and lighting.
 
@@ -423,6 +424,9 @@ func _environment() -> void:
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 0.8
 	sun.light_angular_distance = 0.5
+	# (update 129) on a layer of its own, which the cockpit's mirror camera leaves out: the mirror
+	# lights the world behind with a shadowless copy instead of drawing these shadows a second time
+	sun.layers = Cockpit.SUN_LAYER
 	add_child(sun)
 
 

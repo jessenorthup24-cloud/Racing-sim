@@ -336,6 +336,7 @@ func in_cockpit() -> bool:
 
 func _ready() -> void:
 	process_priority = 100   # after the cars have leaned their bodies for this frame
+	cull_mask &= ~Cockpit.MIRROR_LAYER   # (update 129) the mirror's own shadowless sun is for the mirror alone
 
 
 func _process(delta: float) -> void:

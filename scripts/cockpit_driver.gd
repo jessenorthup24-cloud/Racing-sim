@@ -15,6 +15,8 @@ var sk: Skeleton3D
 var mesh: MeshInstance3D
 var _rest := {}                # bone -> its posed local transform from the animation
 var _h0 := []                  # the hands' turn on a straight wheel (update 109)
+var _shoulder := []            # (update 129) each shoulder, in the cockpit's space
+var _hold := []                # (update 129) how far from it each hand may hold the rim
 var _len := {}                 # arm -> [upper, lower] lengths
 var _mat: ShaderMaterial
 
@@ -206,31 +208,53 @@ func _gp(b: int) -> Transform3D:
 
 
 ## Each frame: put the hands on the rim where it has turned to.
+## (update 129, Jesse: a hand came off the wheel at full lock) past about half lock the far grip
+## turns out of the arm's reach, and the hand stopped short, in the air over the hub. Now each hand
+## goes with the rim as far as the arm reaches and the wrist turns, then lets the rim slide through
+## it and holds on where it can, as a driver does at full lock: it never leaves the rim.
 func tick(_delta: float, ang: float) -> void:
 	if sk == null or cp == null:
 		return
-	var grips: Array = cp.grip_points(ang)
 	var inv := _sk_xf().affine_inverse()
 	var wz: Vector3 = inv.basis * (cp.wheel_xf.basis.z)
 	var arms := [ARM_L, ARM_R]
 	if _h0.is_empty():
 		_h0 = _straight_hands(inv)
+	var held := []
 	# the character's left arm takes the car's left grip (the character turned round: its left is the car's left)
 	for i in 2:
 		var arm: Array = arms[i]
 		for b in arm:
 			sk.set_bone_pose(b, _rest[b])
-		var t: Vector3 = inv * (grips[i] as Vector3)
-		_reach(arm, t, i == 0)
+		var a := _grip_angle(i, ang)
+		held.append(a - (PI if i == 0 else 0.0))
+		_reach(arm, inv * cp.rim_point(a, ang), i == 0)
 	# (update 109, Jesse: the hands should turn with the wheel) roll each hand round the column
-	# by as much as the rim has turned under it, from how it holds a straight wheel
-	var turned := clampf(ang, -1.9, 1.9)
+	# by as far round the rim as it holds it, from how it holds a straight wheel
 	var axis := wz.normalized()
 	for i in 2:
 		var hb: int = arms[i][2]
-		var want := Basis(axis, turned) * (_h0[i] as Basis)
+		var want := Basis(axis, held[i]) * (_h0[i] as Basis)
 		var pg := _gp(sk.get_bone_parent(hb))
 		sk.set_bone_pose_rotation(hb, (pg.basis.orthonormalized().inverse() * want).get_rotation_quaternion())
+
+
+## Where round the rim hand i holds it with the wheel turned by ang: with the rim, but no further
+## round from its place on a straight wheel than the wrist turns (1.9 rad) and no further from the
+## shoulder than on a straight wheel (or than the arm reaches, when that is further).
+func _grip_angle(i: int, ang: float) -> float:
+	var base := PI if i == 0 else 0.0
+	if absf(ang) < 0.001:
+		return base
+	var t0 := maxf(0.0, 1.0 - 1.9 / absf(ang))
+	var sh: Vector3 = _shoulder[i]
+	var lim: float = _hold[i]
+	for k in 21:
+		var t := lerpf(t0, 1.0, k / 20.0)
+		var a := base + ang * (1.0 - t)
+		if (cp.rim_point(a, ang) - sh).length() <= lim:
+			return a
+	return base
 
 
 ## The hands' turn (skeleton space) on a straight wheel, kept once: the wheel never moves in the car.
@@ -244,6 +268,11 @@ func _straight_hands(inv: Transform3D) -> Array:
 			sk.set_bone_pose(b, _rest[b])
 		_reach(arm, inv * (grips[i] as Vector3), i == 0)
 		out.append(_gp(arm[2]).basis.orthonormalized())
+		# the shoulder (in the cockpit's space) and how far from it a hand may hold the rim
+		var shp: Vector3 = _sk_xf() * _gp(arm[0]).origin
+		_shoulder.append(shp)
+		var ln: Array = _len[arm[0]]
+		_hold.append(maxf(float(ln[0]) + float(ln[1]), ((grips[i] as Vector3) - shp).length()) + 0.012)
 	return out
 
 
