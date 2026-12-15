@@ -2,7 +2,7 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 138 is 139. Builds 133 to 138 are shipped (OTA packs need no signing key:
+Next free build after 138 is 139. Builds 133 to 138 are shipped and merged into main (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
 ## Horizon tilt (build 138): check on the phone

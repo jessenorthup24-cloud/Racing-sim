@@ -6,9 +6,10 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 
 ## Where things live
 
-- Game source: github.com/jessenorthup24-cloud/Racing-sim. Builds up to 132 are on main; builds
-  133 to 138 are on branch claude/determined-fermi-o03ei4 (not merged into main yet, all shipped
-  as update packs). Start from whichever branch carries the highest build in data/build.json.
+- Game source: github.com/jessenorthup24-cloud/Racing-sim, branch main (builds 133 to 138 were
+  made on claude/determined-fermi-o03ei4 and merged into main on 2026-12-15). Work on a session
+  branch, then merge it into main when Jesse says so, so main always carries the latest build.
+  Check that data/build.json on main matches the manifest's build before starting.
 - Update packs: github.com/jessenorthup24-cloud/racing-sim-updates. The phone reads
   `manifest.json` there and downloads `packs/build-N.pck`; a card in the menu offers Download and
   Restart now.
