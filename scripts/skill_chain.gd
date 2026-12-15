@@ -273,11 +273,16 @@ func _draw() -> void:
 	var a := cam.unproject_position(p3)
 	_anchor = a if _anchor == Vector2.ZERO else _anchor.lerp(a, 0.35)
 	# smaller and tighter to the car with thinner lines (build 82, Jesse: it was a distraction)
+	# build 141 (Jesse: "slightly tighter to the car ... flip upside down it comes down on screen and
+	# doesnt cover up other drivers or inhibit the players view"): the box now hangs below and to the
+	# right of the car, closer in, over the road already driven rather than the road ahead. _box is
+	# the middle of the box's top edge; the caption sits under the box.
 	var bw := 128.0 * k
 	var bh := 32.0 * k
-	var want := _anchor + Vector2(92.0 * k, -52.0 * k)
-	want.x = clampf(want.x, 12.0 * k, vs.x - bw * 0.5 - 12.0 * k)
-	want.y = clampf(want.y, 120.0 * k, vs.y - 200.0 * k)
+	var want := _anchor + Vector2(70.0 * k, 26.0 * k)
+	want.x = clampf(want.x, bw * 0.5 + 12.0 * k, vs.x - bw * 0.5 - 12.0 * k)
+	# kept clear of the speedometer and pedals along the bottom
+	want.y = clampf(want.y, 120.0 * k, vs.y - 232.0 * k)
 	_box = want if _box == Vector2.ZERO else _box.lerp(want, 0.25)
 	if _pen_t > 0.0:
 		_draw_penalty(k, bw, bh)
@@ -294,13 +299,13 @@ func _draw() -> void:
 		acc = UI.BAD
 	var lw := maxf(1.0, 0.9 * k)
 	var line_col := Color(col, col.a * 0.6)
-	# the leader: out from the car, then up to the middle of the box's bottom edge
+	# the leader: out from the car, then down to the middle of the box's top edge
 	var elbow := Vector2(_box.x, _anchor.y)
 	draw_circle(_anchor, 1.8 * k, line_col)
 	draw_line(_anchor, elbow, line_col, lw, true)
 	draw_line(elbow, _box, line_col, lw, true)
 	var s := 1.0 + _pop * 0.06
-	var r := Rect2(_box - Vector2(bw * 0.5 * s, bh * s), Vector2(bw * s, bh * s))
+	var r := Rect2(_box - Vector2(bw * 0.5 * s, 0.0), Vector2(bw * s, bh * s))
 	draw_rect(r, Color(0.04, 0.05, 0.07, 0.45 * alpha), true)
 	# the box fills toward the next multiplier step
 	var f := fill() if _state == 1 else 1.0
@@ -310,13 +315,14 @@ func _draw() -> void:
 	var fs := int(19.0 * k * s)
 	var tw := _font_b.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	draw_string(_font_b, Vector2(r.get_center().x - tw * 0.5, r.position.y + r.size.y * 0.5 + fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(acc.lightened(0.15), alpha))
-	# what is scoring, and the multiplier, above the box
+	# what is scoring, and the multiplier, under the box
 	var cap := label
 	if _state == 1 and mult() > 1.0:
 		cap += "   x" + (str(mult()) if fmod(mult(), 1.0) > 0.01 else str(int(mult())))
 	var cs := int(12.0 * k)
-	draw_string(_font, Vector2(r.position.x + 3.0 * k, r.position.y - 4.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(0, 0, 0, 0.45 * alpha))
-	draw_string(_font, Vector2(r.position.x + 2.0 * k, r.position.y - 5.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(1, 1, 1, 0.72 * alpha))
+	var cy := r.end.y + cs + 3.0 * k
+	draw_string(_font, Vector2(r.position.x + 3.0 * k, cy + 1.0 * k), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(0, 0, 0, 0.45 * alpha))
+	draw_string(_font, Vector2(r.position.x + 2.0 * k, cy), cap, HORIZONTAL_ALIGNMENT_LEFT, -1, cs, Color(1, 1, 1, 0.72 * alpha))
 
 
 ## The red deduction tag, under the counter (or where the counter would be).
@@ -325,7 +331,8 @@ func _draw_penalty(k: float, bw: float, bh: float) -> void:
 	var pop := clampf((_pen_t - 1.5) / 0.3, 0.0, 1.0)
 	var w := bw * 0.86
 	var h := bh * 0.8
-	var top := _box.y + 10.0 * k if _state != 0 else _box.y - h
+	# under the counter and its caption, or in the counter's place when no chain runs (build 141)
+	var top := _box.y + bh + 22.0 * k if _state != 0 else _box.y
 	var r := Rect2(Vector2(_box.x - w * 0.5, top), Vector2(w, h))
 	r = r.grow(pop * 2.0 * k)
 	draw_rect(r, Color(0.16, 0.02, 0.03, 0.5 * alpha), true)
