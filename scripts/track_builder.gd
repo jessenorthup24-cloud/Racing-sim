@@ -726,30 +726,47 @@ func _curbs() -> void:
 		_add_mesh(_ribbon(rr, PackedFloat32Array([0.0, 0.5, 1.0]), v), mats.curb, false, _curb_body)
 
 
-# ------------------------------------------------------------------ rally banks (update 112)
-## A gravel stage has no barriers: past the grass verge an earth bank rises about a metre, with
-## the forest behind it. A car that runs wide climbs the bank face and is stopped at its top,
-## so what stops you is what you see. The bank is solid grass (surface 2). Past it (Dec 14; Jesse:
-## "remove the invisible walls altogether. Unless they are about 50m outside of the track") a car
-## that clears the bank carries on into the forest: the trees and rocks are solid
-## (StageDressing._solid_props) and the only wall is _stage_boundary, 50 m out.
+# ------------------------------------------------------------------ rally roadside (update 112, 134)
+## A gravel stage has no barriers. Build 134 (Jesse: "these super big unnatural barrier bumps ...
+## makes it look and feel generic. You dont ever see this on real rally tracks"): the earth bank
+## that rose up to 1.5 m along both sides of the whole stage is gone. Past the verge and its
+## ditch the forest floor simply carries on, a little lumpy and nearly level, into the hillside
+## the road was cut through (a cutting rising on one side, the ground falling away on the
+## other). A car that runs wide drops into the ditch and goes on into the trees: the trees and
+## rocks are solid (StageDressing._solid_props) and the only wall is _stage_boundary, 50 m out.
+## The roadside is solid grass (surface 2).
 var _bank_body: StaticBody3D
+const ROADSIDE_FAR := 6.0   # metres past the verge where the roadside meets the hillside mesh
 
-## The bank's face width and height at sample i on one side. Lower on the inside of tight bends,
-## where it must not fold back on itself, and (Dec 14) wandering higher and lower along the road,
-## so it reads as ground the road was cut through and not a made embankment.
+## The near roadside at sample i on one side: x is how far past the verge it runs before it
+## turns toward the hillside, y its height there above the road's centre line (a few cm of lumps
+## and hollows wandering along the road, never a ridge). Narrower on the inside of tight bends,
+## where it must not fold back on itself. (The name is kept from the old bank: StageDressing
+## places the trees from it.)
 func bank_shape(i: int, side: float) -> Vector2:
 	var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
 	var room := maxf(track.edge_cap(i, side) - w, 0.6)
 	var s: float = float(i) * track.step
 	var wob := 0.5 + 0.3 * sin(s * 0.041 + side * 1.7) + 0.2 * sin(s * 0.137 + side * 4.1)
-	var hb := 1.05 * clampf(room / 2.4, 0.4, 1.0) * lerpf(0.6, 1.45, wob)
-	var face := minf(1.7 * lerpf(0.8, 1.2, wob), room * 0.7)
-	return Vector2(face, hb)
+	var lump := 0.5 + 0.5 * sin(s * 0.29 + side * 2.3)
+	var face := minf(lerpf(1.2, 2.0, wob), room * 0.5)
+	var y := lerpf(-0.12, 0.08, lump) * lerpf(0.6, 1.0, wob) - 0.04
+	return Vector2(face, y)
+
+
+## How far out the roadside runs at sample i before the hillside mesh takes over, and the
+## height it ends at (tucked a little under the hillside so no seam shows).
+func _roadside_far(i: int, side: float) -> Vector2:
+	var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
+	var room := maxf(track.edge_cap(i, side) - w, 0.6)
+	var far := minf(ROADSIDE_FAR, room * 0.8)
+	var p: Vector3 = track.pts[i]
+	var r: Vector3 = track.right[i] * side
+	return Vector2(far, ground_h(p + r * (w + far)) - p.y - 0.25)
 
 
 ## Height above the road's centre line of the ground beside a gravel stage, off metres to one side
-## of sample i: the verge, the bank face, its crest and the slope back down to the hillside.
+## of sample i: the verge and its ditch, the roadside, then the hillside.
 func stage_side_y(i: int, side: float, off: float) -> float:
 	var p: Vector3 = track.pts[i]
 	var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
@@ -758,22 +775,19 @@ func stage_side_y(i: int, side: float, off: float) -> float:
 		var e: float = stage_road.height(float(i), side * h) if stage_road else 0.0
 		return p.y + lerpf(e, -0.12, clampf((off - h) / maxf(w - h, 0.1), 0.0, 1.0))
 	var bs := bank_shape(i, side)
+	var fr := _roadside_far(i, side)
+	var o := off - w
+	if o <= bs.x:
+		return p.y + lerpf(-0.02, bs.y, smoothstep(0.0, 1.0, o / bs.x))
+	if o <= fr.x:
+		return p.y + lerpf(bs.y, fr.y, (o - bs.x) / maxf(fr.x - bs.x, 0.1))
 	var r: Vector3 = track.right[i] * side
-	if off <= w + bs.x:
-		return p.y + lerpf(-0.02, bs.y, (off - w) / bs.x)
-	if off <= w + bs.x + 0.9:
-		return p.y + lerpf(bs.y, bs.y + 0.08, (off - w - bs.x) / 0.9)
-	var far: float = w + bs.x + 4.5
-	var gb := ground_h(p + r * far)
-	var y3: float = minf(gb - p.y - 0.2, bs.y - 0.4)
-	if off <= far:
-		return p.y + lerpf(bs.y + 0.08, y3, (off - w - bs.x - 0.9) / 3.6)
 	return ground_h(p + r * off)
 
 
 func _banks() -> void:
 	_bank_body = _static_body(2)
-	_bank_body.name = "BankBody"
+	_bank_body.name = "RoadsideBody"
 	var n: int = track.b1
 	for side in [-1.0, 1.0]:
 		var c0: int = track.b0
@@ -783,25 +797,20 @@ func _banks() -> void:
 			var r0 := PackedVector3Array()
 			var r1 := PackedVector3Array()
 			var r2 := PackedVector3Array()
-			var r3 := PackedVector3Array()
 			var v := PackedFloat32Array()
 			for k in cnt:
 				var i: int = track.idx(c0 + k)
 				var p: Vector3 = track.pts[i]
 				var r: Vector3 = track.right[i] * side
 				var w: float = track.wall_r[i] if side > 0 else track.wall_l[i]
-				# lower on the inside of tight bends, where it must not fold back on itself
 				var bs := bank_shape(i, side)
-				var hb := bs.y
-				var face := bs.x
+				var fr := _roadside_far(i, side)
 				r0.append(p + r * w + Vector3(0, -0.02, 0))
-				r1.append(p + r * (w + face) + Vector3(0, hb, 0))
-				r2.append(p + r * (w + face + 0.9) + Vector3(0, hb + 0.08, 0))
-				var gb := ground_h(p + r * (w + face + 4.5))
-				r3.append(p + r * (w + face + 4.5) + Vector3(0, minf(gb - p.y - 0.2, hb - 0.4), 0))
+				r1.append(p + r * (w + bs.x) + Vector3(0, bs.y, 0))
+				r2.append(p + r * (w + maxf(fr.x, bs.x + 0.1)) + Vector3(0, fr.y, 0))
 				v.append((c0 + k) * track.step)
 			var flip = side < 0
-			_add_mesh(_ribbon([r0, r1, r2, r3], PackedFloat32Array([0.0, 0.4, 0.6, 1.0]), v, PackedVector2Array(), flip), mats.bank, false, _bank_body)
+			_add_mesh(_ribbon([r0, r1, r2], PackedFloat32Array([0.0, 0.3, 1.0]), v, PackedVector2Array(), flip), mats.bank, false, _bank_body)
 			c0 = c1
 	_stage_boundary()
 

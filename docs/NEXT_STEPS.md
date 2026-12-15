@@ -2,9 +2,8 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 133 is 134. Build 133 is committed on branch claude/determined-fermi-o03ei4
-but not yet shipped as an OTA pack (no access to racing-sim-updates or the signing key from that
-session): export and ship it before 134.
+Next free build after 134 is 135. Builds 133 and 134 are shipped (OTA packs need no signing key:
+export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
 ## 1. Rally overhaul (top priority, Jesse 2026-12-14)
 
@@ -13,6 +12,8 @@ Even the track doesnt sell to me as a rally track". Rally is one stage (Pinewood
 reverse) driven alone against rival times. What reads wrong in the stage shots
 (/mnt/project-files/atr/rally/after3/ in the project files):
 
+- Done in build 134: the earth banks along both sides of the stage are gone (Jesse: "super big
+  unnatural barrier bumps"); the forest floor runs from the verge ditch into the hillside.
 - Road too wide and soft: pinewood is width 8.5 with gentle grassy banks, so it looks like a
   forest park road. A real stage is barely wider than the car, with ditches, trees, stumps and
   rocks right at the edge. Rebuild Pinewood Pass (tools/gen_routes.py, stage_road.gd,
