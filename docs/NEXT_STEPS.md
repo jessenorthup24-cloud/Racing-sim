@@ -2,7 +2,7 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 134 is 135. Builds 133 and 134 are shipped (OTA packs need no signing key:
+Next free build after 135 is 136. Builds 133 to 135 are shipped (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
 ## 1. Rally overhaul (top priority, Jesse 2026-12-14)
@@ -14,12 +14,12 @@ reverse) driven alone against rival times. What reads wrong in the stage shots
 
 - Done in build 134: the earth banks along both sides of the stage are gone (Jesse: "super big
   unnatural barrier bumps"); the forest floor runs from the verge ditch into the hillside.
-- Road too wide and soft: pinewood is width 8.5 with gentle grassy banks, so it looks like a
-  forest park road. A real stage is barely wider than the car, with ditches, trees, stumps and
-  rocks right at the edge. Rebuild Pinewood Pass (tools/gen_routes.py, stage_road.gd,
-  stage_dressing.gd) narrow and twisty with blind crests and drops you drive on the co-driver's
-  call. Keep the build 128 rules: no invisible walls except the boundary about 50 m out, trees and
-  rocks solid exactly as drawn, wrecks and tumbles allowed.
+- Done in build 135: Pinewood Pass rebuilt 6 m wide, 2.8 km, a bend every 105 m, most linked.
+  Still to judge on the phone: is 6 m too narrow for touch steering (gen_routes width), and does
+  it want two or three short stages instead of one (a multi-stage rally was offered).
+  Medal times: targets still come from the AI ideal (RALLY_BASE 1.025). The headless autopilot
+  ends at 1.80x gold on the new stage against 1.66x on the old one, so the medals may be a little
+  harder; raise RALLY_BASE in race.gd if Jesse finds gold out of reach.
 - Done in build 133: the "solid black shape" behind the car was the car's own long sun shadow
   (low sun ahead of the chase camera) plus over-dark gravel skid marks, not the dust. Check on
   the phone that it is gone at day and dusk.

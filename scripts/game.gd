@@ -15,8 +15,11 @@ const VERSION := "0.3.0"
 const FPS := 30   # locked, evenly paced (update 77: not a setting any more)
 ## Layout revision of the circuits. Build 10 moved apart road sections that overlapped on these
 ## layouts, so lap records and ghosts set on the old shapes are dropped once.
-const LAYOUTS := 2
+const LAYOUTS := 3
 const LAYOUT_CHANGED := ["riviera", "riviera_r", "oldcity", "oldcity_r", "corniche", "corniche_r"]
+## Revision 3 (build 135): Pinewood Pass rebuilt as a narrow 2.8 km stage (it was 4.4 km). Its
+## records, ghosts and best stage times are dropped once; medals are kept.
+const LAYOUT_CHANGED_3 := ["pinewood", "pinewood_r"]
 
 signal money_changed(value: int)
 signal garage_changed
@@ -611,8 +614,10 @@ func _sanitize() -> void:
 		if vid is String and Variants.valid(vid) and not vid in vs:
 			vs.append(vid)
 	save.variants = vs
-	if old_layouts < LAYOUTS:
+	if old_layouts < 2:
 		_drop_old_layout_times()
+	if old_layouts < 3:
+		_drop_layout_times(LAYOUT_CHANGED_3)
 	save.layouts = LAYOUTS
 	if not (save.daily.get("done") is Array):
 		save.daily = def.daily
@@ -719,6 +724,26 @@ func _drop_old_layout_times() -> void:
 				# "<track>_<class>.ghost": the class is one letter, so riviera_ never matches riviera_r_
 				if f.begins_with(tid + "_") and f.trim_prefix(tid + "_").length() <= 8:
 					DirAccess.remove_absolute(gd + "/" + f)
+
+
+## Records, ghosts and best rally stage times set on a route before its layout changed
+## (records "<layout>@<time>-<weather>|<class>", ghosts "<layout>@..._<class>.ghost"). Medals stay.
+func _drop_layout_times(layouts: Array) -> void:
+	for key in save.records.keys():
+		if str(key).get_slice("|", 0).get_slice("@", 0) in layouts:
+			save.records.erase(key)
+	var gd := "user://ghosts"
+	if DirAccess.dir_exists_absolute(gd):
+		for f in DirAccess.get_files_at(gd):
+			if f.contains("@") and f.get_slice("@", 0) in layouts:
+				DirAccess.remove_absolute(gd + "/" + f)
+	# (the events list is built after the save loads, so read the stages from the tiers here)
+	for ti in RALLY_TIERS.size():
+		var rows: Array = RALLY_TIERS[ti].events
+		for k in rows.size():
+			var id := "rally_%s_%d" % [RALLY_TIERS[ti].cls, k + 1]
+			if str(rows[k][0]) in layouts and save.rally.has(id):
+				(save.rally[id] as Dictionary).erase("best")
 
 
 ## Write the save safely: to a temporary file first, read it back, then swap it in and keep
