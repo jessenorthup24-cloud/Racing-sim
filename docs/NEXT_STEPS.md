@@ -2,15 +2,16 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 139 is 140. Builds 133 to 139 are shipped (133-138 merged into main; merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 140 is 141. Builds 133 to 140 are shipped (133-138 merged into main; merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
-## Camber in tuning (Jesse 2026-12-15, next: build 140)
+## Camber (build 140): check on the phone
 
-Jesse: "we need to add camber to tuning. This means that we might have to go back and tweak the
-tuning presets so the appropriate ones have this new parameter." Add front and rear camber to
-car.gd's tyre model and Perf, a fold row each in _tuning, and camber in tools/tune_presets.py so
-data/presets.json carries it per car.
+Front and rear camber are tuning settings and in the presets (586 of 897 Agile/Stable/Drift presets
+set one). Check with Jesse that the camber sliders are felt; the size of the effect is
+Perf.CAMBER_LAT (10% sideways grip at -2.5 over 0) and CAMBER_LON (2.5% straight-line grip a
+degree). If those change, rerun `python3 tools/tune_presets.py --camber` (about 20 minutes on 4
+cores); a full `tools/tune_presets.py` run does not search camber.
 
 ## Garage Save bar (build 139): check on the phone
 
