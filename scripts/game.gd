@@ -729,7 +729,7 @@ func _drop_rally() -> void:
 ## the previous save as a backup. A crash at any point leaves a readable copy.
 func save_game() -> void:
 	_save_due = -1.0
-	var txt := JSON.stringify(save, "", true, true)
+	var txt := JSON.stringify(_save_to_write(), "", true, true)
 	var f := FileAccess.open(TMP_PATH, FileAccess.WRITE)
 	if f == null:
 		push_error("save: cannot write " + TMP_PATH)
@@ -745,6 +745,83 @@ func save_game() -> void:
 		DirAccess.rename_absolute(SAVE_PATH, BAK_PATH)
 	if DirAccess.rename_absolute(TMP_PATH, SAVE_PATH) != OK:
 		DirAccess.copy_absolute(TMP_PATH, SAVE_PATH)
+
+
+# ------------------------------------------------------------------ garage edits (build 139)
+## Jesse: "we need a save button on all of the tabs so we know for sure that the customization
+## stuck". While the garage is open on a car, its looks and tune can change freely and show on the
+## car (a test drive uses them too), but the save file keeps them as they were until Save. Discard
+## puts them back; leaving the garage asks which.
+const EDIT_KEYS := ["tune", "paint", "glow", "flame", "decals", "rim"]
+var edit_id := ""
+var _edit_snap := {}
+
+
+func _edit_take(id: String) -> Dictionary:
+	var e: Dictionary = save.owned.get(id, {})
+	var d := {}
+	for k in EDIT_KEYS:
+		if e.has(k):
+			d[k] = e[k].duplicate(true) if (e[k] is Dictionary or e[k] is Array) else e[k]
+	return d
+
+
+## Start editing a car (the garage opened on it). Unsaved edits to another car are dropped.
+func edit_begin(id: String) -> void:
+	if id == edit_id and owned(id):
+		return
+	if edit_pending():
+		edit_discard()
+	edit_id = id if owned(id) else ""
+	_edit_snap = _edit_take(id) if edit_id != "" else {}
+
+
+## Whether the car being edited differs from what is saved.
+func edit_pending() -> bool:
+	if edit_id == "" or not owned(edit_id):
+		return false
+	return JSON.stringify(_edit_take(edit_id), "", true) != JSON.stringify(_edit_snap, "", true)
+
+
+func edit_commit() -> void:
+	if edit_id != "" and owned(edit_id):
+		_edit_snap = _edit_take(edit_id)
+	save_game()
+
+
+func edit_discard() -> void:
+	if edit_id != "" and owned(edit_id):
+		var e: Dictionary = save.owned[edit_id]
+		for k in EDIT_KEYS:
+			if _edit_snap.has(k):
+				var v = _edit_snap[k]
+				e[k] = v.duplicate(true) if (v is Dictionary or v is Array) else v
+			else:
+				e.erase(k)
+		_pi_cache.clear()
+	save_game()
+
+
+## Done editing (the garage closed, after a save or a discard).
+func edit_end() -> void:
+	edit_id = ""
+	_edit_snap = {}
+
+
+## What goes to disk: the save, with the car being edited as it was last saved.
+func _save_to_write() -> Dictionary:
+	if not edit_pending():
+		return save
+	var out := save.duplicate()
+	out.owned = (save.owned as Dictionary).duplicate()
+	var e: Dictionary = (save.owned[edit_id] as Dictionary).duplicate()
+	for k in EDIT_KEYS:
+		if _edit_snap.has(k):
+			e[k] = _edit_snap[k]
+		else:
+			e.erase(k)
+	out.owned[edit_id] = e
+	return out
 
 
 ## For rapid changes (sliders): write once things settle.

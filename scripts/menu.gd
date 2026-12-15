@@ -133,6 +133,8 @@ func _ready() -> void:
 			_load_quick_picks()
 		elif game.return_page == "garage":
 			garage_tab = "tuning"
+		if game.edit_pending() and game.return_page != "garage":
+			game.return_page = "garage"   # unsaved garage edits (build 139): back to their Save bar
 		_go(game.return_page)
 		game.return_page = "home"
 	if int(game.refund.total) > 0 and not game.get_meta("refund_note", false):
@@ -344,6 +346,24 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_event_%s.png" % [n, parts[1]])
 			n += 1
 			_close_modal()
+			continue
+		if parts[0] == "fold":
+			# (build 139) open a folding row on the page in view ("fold:tune_arb_r"), and with a
+			# value ("fold:tune_arb_r:0.8") set that tune key too, so the Save bar shows unsaved
+			_fold_open = parts[1]
+			if parts.size() > 2 and parts[1].begins_with("tune_"):
+				game.set_tune(game.current(), parts[1].trim_prefix("tune_"), float(parts[2]))
+			_go(page)
+			for i in 6:
+				await get_tree().process_frame
+			for r in _fold_rows:
+				if r[0] == parts[1] and is_instance_valid(_page_sc):
+					_page_sc.ensure_control_visible(r[1])
+			for i in 10:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_fold.png" % n)
+			n += 1
 			continue
 		if parts[0] == "scroll":
 			# scroll the page's list to the bottom (or a pixel offset) and take a picture
@@ -1425,6 +1445,12 @@ func _clear() -> void:
 
 
 func _go(p: String) -> void:
+	# leaving the garage with unsaved edits asks first (build 139)
+	if page == "garage" and p != "garage":
+		if game.edit_pending():
+			_ask_save(func(): _go(p))
+			return
+		game.edit_end()
 	if _inspect:
 		_end_inspect()
 	var ota := get_node_or_null("/root/Ota")
@@ -3490,6 +3516,7 @@ const GARAGE_TABS := [["upgrades", "Upgrades"], ["tuning", "Tuning"], ["paint", 
 
 func _page_garage() -> void:
 	var id: String = game.current()
+	game.edit_begin(id)
 	show_car(id)
 	var b: Dictionary = game.base(id)
 	# bottom: every car you own, as cards like the dealer's (first in the tree, so the panel's list
@@ -3572,10 +3599,18 @@ func _page_garage() -> void:
 	p.custom_minimum_size = Vector2(560, 0)
 	content.add_child(p)
 	_enter(p)
+	# (build 139) the tab scrolls above a Save bar that stays put at the panel's foot
+	var pv := UI.vbox(10)
+	p.add_child(pv)
 	var sc := ScrollContainer.new()
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	p.add_child(sc)
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pv.add_child(sc)
 	_page_sc = sc
+	_fold_rows = []
+	_bar_extra = null
+	if garage_tab != "info":
+		pv.add_child(_save_bar(id))
 	var v := UI.vbox(14)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
@@ -3630,10 +3665,11 @@ func _rims(v: VBoxContainer, id: String) -> void:
 	name_l.clip_text = true
 	name_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var note := UI.label("", 14, UI.MUTED)
-	var act := UI.button("Fit", func(): pass, true, 190, 46)
+	# (build 139) Buy and fit sits in the Save bar at the foot of the panel, not up here, so a rim
+	# picked far down the list is bought without scrolling back; owned rims fit on a tap
+	var act: Button = _bar_extra if _bar_extra != null else UI.button("", func(): pass, true, 190, 46)
 	var top := UI.hbox(10)
 	top.add_child(name_l)
-	top.add_child(act)
 	v.add_child(top)
 	v.add_child(note)
 	var names := ["All"]
@@ -3660,15 +3696,16 @@ func _rims(v: VBoxContainer, id: String) -> void:
 		var have: bool = game.has_rim(id, r)
 		if r == game.rim(id) or (own and game.rim(id) == ""):
 			note.text = "Fitted to this car."
-			act.text = "Fitted"
-			act.disabled = true
+			act.visible = false
 		elif have:
 			note.text = "Bought for this car, so swapping back is free."
 			act.text = "Fit"
+			act.visible = true
 			act.disabled = false
 		else:
-			note.text = "Fitted to this car once bought. Sized to its own wheels, so handling doesn't change."
+			note.text = "Preview. Buy it below to fit it. Sized to its own wheels, so handling doesn't change."
 			act.text = "Buy and fit  $" + GameS.fmt_money(CarRims.price(r))
+			act.visible = true
 			act.disabled = game.money() < CarRims.price(r)
 		for c in cards:
 			c[0].queue_redraw()
@@ -3679,7 +3716,7 @@ func _rims(v: VBoxContainer, id: String) -> void:
 		if game.fit_rim(id, r):
 			get_node("/root/Sfx").ui("car", "air_pump", -6.0)
 			if not was_have:
-				_toast("Bought and fitted")
+				_toast("Bought. Tap Save to keep it fitted.")
 				_refresh_money()
 			rim_pick = ""
 			_rim_show(id, game.rim(id))
@@ -3719,8 +3756,14 @@ func _rims(v: VBoxContainer, id: String) -> void:
 		b.pressed.connect(func():
 			UI._click()
 			shown[0] = rid
-			rim_pick = rid if rid != game.rim(id) else ""
-			_rim_show(id, rid)
+			if game.has_rim(id, rid):
+				# factory or already bought: on at once (free); the Save bar keeps it
+				game.fit_rim(id, rid)
+				rim_pick = ""
+				_rim_show(id, game.rim(id))
+			else:
+				rim_pick = rid
+				_rim_show(id, rid)
 			refresh.call())
 		cards.append([b, rid])
 		grid.add_child(b)
@@ -3748,6 +3791,214 @@ func _rim_show(id: String, rid: String) -> void:
 	var base: Dictionary = game.base(id)
 	CarRims.apply_static(show_inst, base, game.base(rid) if rid != "" and rid != id else {})
 	CarGlow.apply(show_inst, base.dims, game.glow(id))
+
+
+# ------------------------------------------------------------------ save bar (build 139)
+## Jesse: "we need a save button on all of the tabs so we know for sure that the customization
+## stuck". Changes show on the car at once but are kept only on Save (game.edit_*); Discard puts
+## the car back as last saved. On Wheels the bar also carries Buy and fit, so a rim picked far
+## down the list is bought without scrolling back up.
+var _bar_extra: Button = null
+
+
+func _save_bar(id: String) -> Control:
+	var bar := UI.vbox(8)
+	var line := ColorRect.new()
+	line.color = Color(1, 1, 1, 0.08)
+	line.custom_minimum_size = Vector2(0, 1)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(line)
+	var h := UI.hbox(10)
+	bar.add_child(h)
+	var st := UI.label("", 15, UI.GOOD, UI.body(600))
+	st.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	st.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	st.clip_text = true
+	h.add_child(st)
+	_bar_extra = UI.button("", func(): pass, true, 0, 50)
+	_bar_extra.visible = false
+	_bar_extra.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(_bar_extra)
+	var disc := UI.button("Discard", func():
+		UI._click()
+		game.edit_discard()
+		rim_pick = ""
+		_relook(id)
+		_toast("Changes discarded")
+		_go("garage"), false, 120, 50)
+	h.add_child(disc)
+	var sv := UI.button("Save", func(): pass, true, 140, 50)
+	h.add_child(sv)
+	var extra := _bar_extra
+	var refresh := func():
+		if not is_instance_valid(st):
+			return
+		var pend: bool = game.edit_pending()
+		st.visible = not extra.visible
+		st.text = "Unsaved changes" if pend else ("Parts are saved when bought" if garage_tab == "upgrades" else "All changes saved")
+		st.add_theme_color_override("font_color", UI.GOLD if pend else UI.GOOD)
+		disc.visible = pend
+		sv.disabled = not pend
+		sv.text = "Save" if pend else "Saved"
+	sv.pressed.connect(func():
+		UI._click()
+		game.edit_commit()
+		get_node("/root/Sfx").ui("car", "air_pump", -10.0)
+		_toast("Saved to the %s" % game.base(id).name)
+		refresh.call())
+	var t := Timer.new()
+	t.wait_time = 0.15
+	t.autostart = true
+	t.timeout.connect(refresh)
+	bar.add_child(t)
+	refresh.call()
+	return bar
+
+
+## Leaving the garage (or switching car) with unsaved changes: save, discard or stay.
+func _ask_save(then: Callable) -> void:
+	var eid: String = game.edit_id
+	var mv := _modal(520)
+	mv.add_child(UI.heading("Save your changes?", 34))
+	var l := UI.label("You changed the %s. Save keeps the changes; Discard puts it back as it was." % game.base(eid).name, 16, UI.MUTED)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(456, 0)
+	mv.add_child(l)
+	var bh := UI.hbox(10)
+	bh.alignment = BoxContainer.ALIGNMENT_END
+	bh.add_child(UI.button("Keep editing", _close_modal, false, 160))
+	bh.add_child(UI.button("Discard", func():
+		game.edit_discard()
+		rim_pick = ""
+		_relook(eid)
+		_close_modal()
+		then.call(), false, 120))
+	bh.add_child(UI.button("Save", func():
+		game.edit_commit()
+		_toast("Saved to the %s" % game.base(eid).name)
+		_close_modal()
+		then.call(), true, 130))
+	mv.add_child(bh)
+
+
+## The car on show back to its saved looks (after a discard).
+func _relook(id: String) -> void:
+	if show_inst == null or not is_instance_valid(show_inst) or show_id != id:
+		return
+	CarPaint.apply(show_inst)
+	CarPaint.repaint(show_inst, id, game.paint(id))
+	CarDecals.apply(show_inst, game.decals(id))
+	CarDecals.ride_visual(show_inst, game.ride(id))
+	show_inst.set_meta("rim", "-")
+	_rim_show(id, game.rim(id))
+
+
+# ------------------------------------------------------------------ fold rows (build 139)
+## Jesse: "when having to scroll down on the sliders, you accidentally press the slider to a
+## different spot". A row is one line (name and value) until tapped; open it shows a slider with
+## - and + steps either side, and tapping the line again closes it. One row is open at a time, and
+## the slider moves only when dragged by its knob, never on a tap or swipe across its track.
+var _fold_open := ""     # the open row's key, kept while the page rebuilds
+var _fold_rows: Array = []   # [key, body, paint_head] on the page now
+
+
+func _fold_row(key: String, title: String, lo: float, hi: float, step: float, val: float, fmt: Callable, hint: String, on_change: Callable, bstep := 0.0) -> Control:
+	var box := UI.vbox(6)
+	var head := Button.new()
+	head.custom_minimum_size = Vector2(0, 58)
+	head.focus_mode = Control.FOCUS_ALL
+	var row := UI.hbox(10)
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.offset_left = 16
+	row.offset_right = -44
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tl := UI.label(title, 16, UI.TEXT, UI.body(600))
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tl.clip_text = true
+	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(tl)
+	var vl := UI.label(str(fmt.call(val)), 18, UI.TEXT, UI.display(600))
+	vl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	vl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(vl)
+	head.add_child(row)
+	box.add_child(head)
+	var body := UI.vbox(6)
+	var sh := UI.hbox(8)
+	var s := HSlider.new()
+	s.min_value = lo
+	s.max_value = hi
+	s.step = step
+	s.value = val
+	s.scrollable = false
+	s.custom_minimum_size = Vector2(0, 52)
+	s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var bs := bstep if bstep > 0.0 else step
+	var minus := UI.button("-", func():
+		UI._click()
+		s.value = clampf(s.value - bs, lo, hi), false, 64, 52)
+	var plus := UI.button("+", func():
+		UI._click()
+		s.value = clampf(s.value + bs, lo, hi), false, 64, 52)
+	for b in [minus, plus]:
+		b.add_theme_font_size_override("font_size", 26)
+	sh.add_child(minus)
+	sh.add_child(s)
+	sh.add_child(plus)
+	body.add_child(sh)
+	# a press away from the knob does nothing, so a thumb landing on the track while scrolling
+	# can't throw the value across
+	s.gui_input.connect(func(ev: InputEvent):
+		var press: bool = (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) or (ev is InputEventScreenTouch and ev.pressed)
+		if press:
+			var gw := 32.0
+			var gi = s.get_theme_icon("grabber")
+			if gi:
+				gw = float(gi.get_width())
+			var k := (s.value - lo) / maxf(hi - lo, 0.0001)
+			var gx := gw * 0.5 + k * (s.size.x - gw)
+			if absf(ev.position.x - gx) > maxf(gw, 44.0):
+				s.accept_event())
+	if hint != "":
+		var hl := UI.label(hint, 13, UI.MUTED)
+		hl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hl.custom_minimum_size = Vector2(300, 0)
+		body.add_child(hl)
+	body.add_child(UI.spacer(0, 4))
+	box.add_child(body)
+	s.value_changed.connect(func(x):
+		vl.text = str(fmt.call(x))
+		on_change.call(x))
+	var paint_head := func(open: bool):
+		UI.paint(head, open, Color(1, 1, 1, 0.1), 12, Vector4(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.045), Color(1, 1, 1, 0.07), UI.TEXT)
+		head.set_meta("open", open)
+		head.queue_redraw()
+	head.draw.connect(func():
+		# a chevron at the right: down when closed, up when open
+		var c := Vector2(head.size.x - 24, head.size.y * 0.5)
+		var d := -1.0 if head.get_meta("open", false) else 1.0
+		head.draw_polyline(PackedVector2Array([c + Vector2(-7, -3.5 * d), c + Vector2(0, 3.5 * d), c + Vector2(7, -3.5 * d)]), UI.MUTED, 2.0, true))
+	var open := _fold_open == key
+	body.visible = open
+	paint_head.call(open)
+	_fold_rows.append([key, body, paint_head])
+	head.pressed.connect(func():
+		UI._click()
+		var now := not body.visible
+		_fold_open = key if now else ""
+		for r in _fold_rows:
+			var o: bool = now and r[0] == key
+			if is_instance_valid(r[1]):
+				r[1].visible = o
+				r[2].call(o)
+		if now and is_instance_valid(_page_sc):
+			(func():
+				await get_tree().process_frame
+				if is_instance_valid(_page_sc) and is_instance_valid(body):
+					_page_sc.ensure_control_visible(body)).call())
+	return box
 
 
 ## Pick a circuit for the test drive. Day, dry, the normal way round, no opponents.
@@ -3844,6 +4095,11 @@ func _garage_card(id: String, sel: bool) -> Control:
 	b.pressed.connect(func():
 		UI._click()
 		if game.current() != id:
+			if game.edit_pending():
+				_ask_save(func():
+					game.set_current(id)
+					_go("garage"))
+				return
 			game.set_current(id)
 		_go("garage"))
 	return b
@@ -4290,39 +4546,22 @@ func _decal_editor(v: VBoxContainer, id: String, arr: Array) -> void:
 		["s", "Size", CarDecals.SIZE_MIN, CarDecals.SIZE_MAX, 0.02],
 		["r", "Rotation", -180.0, 180.0, 1.0],
 	]
+	# (build 139) folding rows like the tuning tab; rotation steps 5 degrees on - and +
 	for r in rows:
 		var key: String = r[0]
-		var box := UI.vbox(2)
-		var head := UI.hbox()
-		head.add_child(UI.label(r[1], 16, UI.TEXT, UI.body(600)))
-		head.add_child(UI.spacer(0, 0, true))
-		var val := UI.label("", 16, UI.TEXT, UI.display(600))
-		head.add_child(val)
-		box.add_child(head)
-		var s := HSlider.new()
-		s.min_value = r[2]
-		s.max_value = r[3]
-		s.step = r[4]
-		s.value = float(e[key])
-		s.custom_minimum_size = Vector2(0, 32)
-		var show := func(x: float):
+		var show := func(x: float) -> String:
 			match key:
 				"s":
-					val.text = "%d cm" % int(round(x * 100.0))
+					return "%d cm" % int(round(x * 100.0))
 				"r":
-					val.text = "%d°" % int(round(x))
-				_:
-					val.text = "%+d" % int(round(x * 100.0))
-		show.call(float(e[key]))
-		s.value_changed.connect(func(x):
-			show.call(x)
+					return "%d°" % int(round(x))
+			return "%+d" % int(round(x * 100.0))
+		v.add_child(_fold_row("decal_" + key, r[1], r[2], r[3], r[4], float(e[key]), show, "", func(x):
 			arr[decal_sel][key] = x
 			game.set_decals(id, arr)
 			# move the sticker in place while the finger drags; rebuild only if that cannot be done
 			if show_inst == null or not is_instance_valid(show_inst) or show_id != id or not CarDecals.move(show_inst, game.decals(id), decal_sel):
-				_restick(id))
-		box.add_child(s)
-		v.add_child(box)
+				_restick(id), 5.0 if key == "r" else 0.0))
 	var bh := UI.hbox(10)
 	bh.add_child(UI.button("Centre", func():
 		arr[decal_sel].x = 0.0
@@ -4411,41 +4650,21 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 	v.add_child(UI.spacer(0, 6))
 	if game.base(id).cl_a > 0.05 or game.upgrade_level(id, "aero") > 0:
 		rows.insert(2, ["aero", "Downforce", 0.5, 1.5, tune.get("aero", 1.0), "More grip in fast bends, less top speed.", func(x): return "%d%%" % int(x * 100)])
+	# (build 139) each setting folds: one line until tapped, then a slider with - and + steps
 	for r in rows:
-		var box := UI.vbox(4)
-		var top := UI.hbox()
-		top.add_child(UI.label(r[1], 16, UI.TEXT, UI.body(600)))
-		top.add_child(UI.spacer(0, 0, true))
-		var val := UI.label("", 16, UI.TEXT, UI.display(600))
-		top.add_child(val)
-		box.add_child(top)
-		var s := HSlider.new()
-		s.min_value = r[2]
-		s.max_value = r[3]
-		s.step = (r[3] - r[2]) / 40.0
-		s.value = r[4]
-		s.custom_minimum_size = Vector2(0, 32)
-		var fmt: Callable = r[6]
 		var key: String = r[0]
-		val.text = r[6].call(r[4]) if key != "final" else "x%.2f" % r[4]
-		s.value_changed.connect(func(x):
-			val.text = fmt.call(x) if key != "final" else "x%.2f" % x
+		var fmt: Callable = r[6]
+		var show_fmt := func(x): return fmt.call(x) if key != "final" else "x%.2f" % x
+		v.add_child(_fold_row("tune_" + key, r[1], r[2], r[3], (r[3] - r[2]) / 40.0, r[4], show_fmt, r[5], func(x):
 			game.set_tune(id, key, x)
 			if game.save.owned[id].tune.has("preset") or pdesc.text != "Custom tune. Pick a preset to start again from one.":
 				game.save.owned[id].tune.erase("preset")
 				pdesc.text = "Custom tune. Pick a preset to start again from one."
 				pnote.visible = false
-				for b in pg.get_children():
-					UI.paint(b, false, UI.CTA, 9, Vector4(4, 4, 4, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
+				for pb in pg.get_children():
+					UI.paint(pb, false, UI.CTA, 9, Vector4(4, 4, 4, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
 			if key == "ride" and show_inst != null and is_instance_valid(show_inst) and show_id == id:
-				CarDecals.ride_visual(show_inst, x))
-		box.add_child(s)
-		var hint := UI.label(r[5], 12, UI.MUTED)
-		# wrapped (build 81): the long ride height note made the garage widen over the car
-		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		hint.custom_minimum_size = Vector2(300, 0)
-		box.add_child(hint)
-		v.add_child(box)
+				CarDecals.ride_visual(show_inst, x)))
 	v.add_child(UI.button("Reset tuning", func():
 		game.save.owned[id].tune = {}
 		game.save_game()
@@ -4454,8 +4673,8 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		_go("garage"), false, 180, 44))
 
 
-## Saved tunes (build 46): three slots per car. Save keeps the tune on the sliders now; Load puts a
-## saved one back. The slot that matches the car's current tune shows as in use.
+## Saved tunes (build 46): three slots per car. Store keeps the tune on the sliders now; Load puts a
+## stored one back (build 139: "Store", so it isn't mistaken for the Save bar). The slot that matches the car's current tune shows as in use.
 func _tune_slots(v: VBoxContainer, id: String) -> void:
 	v.add_child(UI.caps("Saved tunes", 12))
 	var cur: Dictionary = game.entry(id).get("tune", {})
@@ -4489,9 +4708,9 @@ func _tune_slots(v: VBoxContainer, id: String) -> void:
 				_go("garage"), false, 84, 38)
 		lb.disabled = t.is_empty() or in_use
 		h.add_child(lb)
-		var sb := UI.button("Save", func():
+		var sb := UI.button("Store", func():
 			game.save_tune_slot(id, slot)
-			_toast("Saved this tune to slot %d." % (slot + 1))
+			_toast("Stored this tune in slot %d." % (slot + 1))
 			_go("garage"), false, 84, 38)
 		sb.disabled = in_use
 		h.add_child(sb)

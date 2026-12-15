@@ -2,8 +2,20 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 138 is 139. Builds 133 to 138 are shipped and merged into main (OTA packs need no signing key:
+Next free build after 139 is 140. Builds 133 to 139 are shipped (133-138 merged into main; merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Camber in tuning (Jesse 2026-12-15, next: build 140)
+
+Jesse: "we need to add camber to tuning. This means that we might have to go back and tweak the
+tuning presets so the appropriate ones have this new parameter." Add front and rear camber to
+car.gd's tyre model and Perf, a fold row each in _tuning, and camber in tools/tune_presets.py so
+data/presets.json carries it per car.
+
+## Garage Save bar (build 139): check on the phone
+
+Check the fold rows and the slider-knob-only drag feel right on the S24, and that Save/Discard and
+the leave prompt make sense. Edits pending during a test drive stay pending afterwards.
 
 ## Horizon tilt (build 138): check on the phone
 
