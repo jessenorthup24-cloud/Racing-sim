@@ -361,30 +361,37 @@ func _run() -> void:
 		g.apply_rivals({"order": [{"name": "You", "player": true, "pos": 8}, {"name": "K. Tanaka", "pos": 1}], "rivals": {}}, 8)
 	check("grudge: fades and the nemesis lets go", g.nemesis() == "" and g.grudge("K. Tanaka") == 0.0)
 	g.free()
-	# a save from before the Pinewood Pass rebuild (layout 3, build 135): its stage times and
-	# ghosts go, its medals and other circuits' records stay
+	# a save from before rally was taken out (build 136): its medals, Pinewood Pass records, ghosts
+	# and variants go, other circuits' keep theirs, and a car on the Rally preset goes back to Stock
 	_wipe()
 	g = _game()
-	g.save.layouts = 2
 	g.save.records["pinewood@day-dry|D"] = 230.5
-	g.save.records["pinewood_r@dusk-wet|C"] = 240.5
+	g.save.records["pinewood_r|C"] = 240.5
 	g.save.records["riviera@day-dry|D"] = 99.5
-	g.save.rally["rally_D_1"] = {"medal": 2, "best": 210.0}
-	g.save.rally["rally_C_2"] = {"medal": 1, "best": 220.0}
+	g.save["rally"] = {"rally_D_1": {"medal": 2, "best": 210.0}, "rally_C_2": {"medal": 1}}
+	g.save.variants.append("pinewood@dusk-fog")
+	var rcar := "Car_155"
+	g.give_car(rcar)
+	g.save.owned[rcar].tune = {"arb_f": 0.3, "arb_r": 0.3, "diff": 0.5, "final": 1.04, "ride": 0.03, "preset": 5.0}
+	g.save.owned[rcar]["tunes"] = [{"name": "Gravel", "tune": {"ride": 0.04, "preset": 5.0}}]
 	DirAccess.make_dir_recursive_absolute("user://ghosts")
-	for gf in ["pinewood@day-dry_D.ghost", "riviera@day-dry_D.ghost"]:
+	for gf in ["pinewood@day-dry_D.ghost", "pinewood_r_C.ghost", "riviera@day-dry_D.ghost", "riviera_D.ghost"]:
 		var gw := FileAccess.open("user://ghosts/" + gf, FileAccess.WRITE)
 		gw.store_var({"t": 1})
 		gw.close()
 	g.save_game()
 	g.free()
 	g = _game()
-	check("pinewood rebuild: stage records dropped", not g.save.records.has("pinewood@day-dry|D") and not g.save.records.has("pinewood_r@dusk-wet|C"))
-	check("pinewood rebuild: other records kept", g.save.records.has("riviera@day-dry|D"))
-	check("pinewood rebuild: medals kept, best times dropped", int(g.save.rally.rally_D_1.medal) == 2 and not g.save.rally.rally_D_1.has("best") and int(g.save.rally.rally_C_2.medal) == 1 and not g.save.rally.rally_C_2.has("best"))
-	check("pinewood rebuild: stage ghosts dropped, others kept", not FileAccess.file_exists("user://ghosts/pinewood@day-dry_D.ghost") and FileAccess.file_exists("user://ghosts/riviera@day-dry_D.ghost"))
-	check("pinewood rebuild: done once", int(g.save.layouts) == 3)
-	DirAccess.remove_absolute("user://ghosts/riviera@day-dry_D.ghost")
+	check("rally gone: its records dropped", not g.save.records.has("pinewood@day-dry|D") and not g.save.records.has("pinewood_r|C"))
+	check("rally gone: other records kept", g.save.records.has("riviera@day-dry|D"))
+	check("rally gone: medals dropped", not g.save.has("rally"))
+	check("rally gone: stage variant dropped", not "pinewood@dusk-fog" in g.save.variants)
+	check("rally gone: stage ghosts dropped, others kept", not FileAccess.file_exists("user://ghosts/pinewood@day-dry_D.ghost") and not FileAccess.file_exists("user://ghosts/pinewood_r_C.ghost") and FileAccess.file_exists("user://ghosts/riviera@day-dry_D.ghost") and FileAccess.file_exists("user://ghosts/riviera_D.ghost"))
+	var rt: Dictionary = g.save.owned[rcar].tune
+	check("rally preset: back to Stock", rt.is_empty() and g.tune_name(rt) == "Stock")
+	check("rally preset: tune slot back to Stock", g.tune_name(g.save.owned[rcar].tunes[0].tune) == "Stock")
+	for gf in ["riviera@day-dry_D.ghost", "riviera_D.ghost"]:
+		DirAccess.remove_absolute("user://ghosts/" + gf)
 	g.free()
 	print("SAVE TESTS ", "OK" if fails == 0 else "%d FAILED" % fails, " (money check %d)" % money_before)
 	# put the original save back

@@ -35,7 +35,6 @@ var _refresh := false
 var _page_sc: ScrollContainer
 var dealer_sel := ""
 var drift_tier := 0        # the class tier open on the Drift page
-var rally_tier := 0        # the class tier open on the Rally page (update 112)
 var drag_tier := 0         # the class tier open on the Drag page
 var series_sel := ""       # the series open on the Series page ("" lists them all)
 var dealer_body := "all"   # dealer filter by body type ("all" or a GameS.BODIES id)
@@ -46,7 +45,7 @@ var _dealer_from := "home" # the page the dealer was opened from (its Back butto
 var _garage_from := "home" # the page the garage was opened from (its Back button)
 ## Menu cleanup (update 101, Jesse): one Race button opens a screen with every way to race, and
 ## the race modes sit behind it; the Race screen, the garage and the dealer take the whole screen.
-const MODES := ["career", "series", "drag", "drift", "rally", "quick"]
+const MODES := ["career", "series", "drag", "drift", "quick"]
 const FULL := ["dealer", "race", "garage"]
 var _cam_goal := 0.0        # where the showroom camera is heading (see _set_full)
 var _clock_t := 0.0         # the daily countdowns tick once a second
@@ -122,8 +121,6 @@ func _ready() -> void:
 			series_sel = str(pd.series)
 		elif game.return_page == "drift" and pd.has("drift"):
 			drift_tier = int(game.drift_event(str(pd.drift)).get("tier", 0))
-		elif game.return_page == "rally" and pd.has("rally"):
-			rally_tier = int(game.rally_event(str(pd.rally)).get("tier", 0))
 		elif game.return_page == "drag" and pd.has("drag"):
 			drag_tier = int(game.drag_event(str(pd.drag)).get("tier", 0))
 		elif game.return_page == "quick" and pd.has("track"):
@@ -268,17 +265,6 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_gtour.png" % n)
 			n += 1
-			continue
-		if parts[0] == "rallyrun":
-			# a rally stage's card (update 112)
-			_go("rally")
-			_rally_modal(game.rally_event(parts[1]))
-			for i in 15:
-				await get_tree().process_frame
-			await RenderingServer.frame_post_draw
-			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_rallyrun.png" % n)
-			n += 1
-			_close_modal()
 			continue
 		if parts[0] == "dragrun":
 			# a drag run's card: you and the rival, PI against PI
@@ -1315,8 +1301,6 @@ func _go(p: String) -> void:
 			_page_series()
 		"drift":
 			_page_drift()
-		"rally":
-			_page_rally()
 		"special":
 			_page_special()
 		"drag":
@@ -1872,7 +1856,7 @@ func _page_special() -> void:
 			pv.add_child(UI.label("This event has ended. The car was only on offer here.", 14, UI.MUTED))
 	pp.add_child(pv)
 	v.add_child(pp)
-	var how := UI.label("Every drift counts: drift events, the daily drift run, and the drift part of your style chains in races, rally stages and time trials. Only from this event: never in the dealer, and it can't be sold.", 15, UI.MUTED)
+	var how := UI.label("Every drift counts: drift events, the daily drift run, and the drift part of your style chains in races and time trials. Only from this event: never in the dealer, and it can't be sold.", 15, UI.MUTED)
 	how.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(how)
 	var bh := UI.hbox(12)
@@ -1918,7 +1902,6 @@ const MODE_TILES := [
 	["series", "Series", "Six-round cups for one kind of car.", Color("4c9aff")],
 	["drag", "Drag", "Quarter-mile duels at Mesa Dragway.", Color("f2994a")],
 	["drift", "Drift", "Timed slide runs, scored for medals.", Color("b06cff")],
-	["rally", "Rally", "Gravel stages against the clock.", Color("d9a441")],
 	["quick", "Quick race", "Any track, any time, your rules.", Color("3ddc84")],
 ]
 
@@ -1977,11 +1960,6 @@ func _mode_progress(id: String) -> String:
 			for ti in GameS.DRIFT_TIERS.size():
 				md += (game.drift_medals(ti) as Array).filter(func(x): return int(x) > 0).size()
 			return "%d of %d medals won" % [md, game.drift_events().size()]
-		"rally":
-			var rm := 0
-			for ti in GameS.RALLY_TIERS.size():
-				rm += (game.rally_medals(ti) as Array).filter(func(x): return int(x) > 0).size()
-			return "%d of %d medals won" % [rm, game.rally_events().size()]
 		"quick":
 			if game.tracks.has(q_var):
 				return "Last: " + str(game.tracks[q_var].name)
@@ -2748,146 +2726,6 @@ func _drift_modal(e: Dictionary) -> void:
 			_go("dealer"), true, 0))
 	if ok:
 		bh.add_child(UI.button("Start", func(): game.start_drift(e), true, 180))
-	v.add_child(bh)
-
-
-# ------------------------------------------------------------------ rally (update 112)
-func _page_rally() -> void:
-	show_car(game.current())
-	var v := _page_panel(760)
-	v.add_child(_mode_head("Rally"))
-	var l := UI.label("Gravel stages, one car at a time, against the clock. The co-driver reads the road ahead: the number is how fast the bend is, 6 flat out down to 1 and hairpins. Beat the stage leader's time for gold, third place for silver, sixth for bronze.", 15, UI.MUTED)
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD
-	v.add_child(l)
-	var tabs := UI.hbox(8)
-	for ti in GameS.RALLY_TIERS.size():
-		var tier: Dictionary = GameS.RALLY_TIERS[ti]
-		var open: bool = game.rally_tier_open(ti)
-		var col: Color = Perf.CLASSES[Perf.class_index(tier.cls)].color
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(118, 52)
-		var won := (game.rally_medals(ti) as Array).filter(func(m): return m > 0).size()
-		b.text = ("%s  %d/4" % [tier.cls, won]) if open else ("%s  locked" % tier.cls)
-		UI.paint(b, ti == rally_tier, col if open else UI.FAINT, 10, Vector4(10, 6, 10, 6), UI.BG, Color(0, 0, 0, 0), Color(col, 0.35) if open else Color(1, 1, 1, 0.08), Color(col, 0.85) if open else UI.FAINT)
-		var t_i := ti
-		b.pressed.connect(func():
-			UI._click()
-			rally_tier = t_i
-			_go("rally"))
-		tabs.add_child(b)
-	v.add_child(tabs)
-	var tier: Dictionary = GameS.RALLY_TIERS[rally_tier]
-	var hh := UI.hbox(10)
-	hh.add_child(UI.label(tier.name, 22, UI.TEXT, UI.display(700)))
-	hh.add_child(UI.spacer(0, 0, true))
-	var cur: String = game.current()
-	var ok: bool = game.class_ok(cur, tier.cls)
-	hh.add_child(UI.label("Your car:", 14, UI.MUTED))
-	hh.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
-	hh.add_child(UI.label(_fit_word(cur, tier.cls), 14, UI.GOOD if ok else UI.BAD, UI.body(600)))
-	v.add_child(hh)
-	if not game.rally_tier_open(rally_tier):
-		var prev: String = GameS.RALLY_TIERS[rally_tier - 1].cls
-		v.add_child(UI.label("Win a medal on three of the %s stages to open these." % prev, 15, UI.GOLD))
-	for e in game.rally_events():
-		if int(e.tier) == rally_tier:
-			v.add_child(_rally_row(e))
-
-
-func _rally_row(e: Dictionary) -> Control:
-	var open: bool = game.rally_tier_open(int(e.tier))
-	var st: Dictionary = game.rally_state(e.id)
-	var m := int(st.get("medal", 0))
-	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UI.sb(Color(1, 1, 1, 0.045 if open else 0.02), Color(0, 0, 0, 0), 14, 0, Vector4(16, 12, 16, 12)))
-	var h := UI.hbox(14)
-	p.add_child(h)
-	var tv := UI.vbox(0)
-	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tv.add_child(UI.label(e.name, 19, UI.TEXT if open else UI.MUTED, UI.body(600)))
-	var tr: Dictionary = game.tracks[e.track]
-	tv.add_child(UI.label("%s%s  ·  %s  ·  %.1f km" % [tr.name, ", reversed" if tr.reverse and not str(tr.name).ends_with("Reverse") else "", Variants.conditions(Variants.make(e.track, e.time, e.weather)), float(tr.length) / 1000.0], 13, UI.MUTED))
-	h.add_child(tv)
-	var bv := UI.vbox(2)
-	bv.add_child(_medal_chip(m))
-	if float(st.get("best", 0.0)) > 0.0:
-		bv.add_child(UI.label("Best " + GameS.fmt_time(float(st.best)), 13, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER))
-	h.add_child(bv)
-	var btn := Button.new()
-	btn.flat = true
-	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
-	btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	btn.add_theme_stylebox_override("hover", UI.sb(Color(1, 1, 1, 0.03), Color(0, 0, 0, 0), 14))
-	btn.add_theme_stylebox_override("pressed", UI.sb(Color(1, 1, 1, 0.07), UI.ACCENT, 14))
-	btn.disabled = not open
-	btn.pressed.connect(func():
-		UI._click()
-		_rally_modal(e))
-	p.add_child(btn)
-	return p
-
-
-func _rally_modal(e: Dictionary) -> void:
-	var v := _modal(620)
-	var c: Dictionary = Perf.CLASSES[Perf.class_index(e.cls)]
-	v.add_child(UI.caps("Rally  ·  %s class, up to PI %d" % [e.cls, c.max], 13))
-	v.add_child(UI.heading(e.name, 38))
-	var tr: Dictionary = game.tracks[e.track]
-	v.add_child(UI.label("%s%s  ·  %s  ·  %.1f km of gravel, %d splits" % [tr.name, ", reversed" if tr.reverse and not str(tr.name).ends_with("Reverse") else "", Variants.conditions(Variants.make(e.track, e.time, e.weather)), float(tr.length) / 1000.0, int(tr.get("cps", 2))], 15, UI.MUTED))
-	var st: Dictionary = game.rally_state(e.id)
-	var m := int(st.get("medal", 0))
-	var row := UI.hbox(22)
-	var names := ["Bronze", "Silver", "Gold"]
-	var how := ["Top 6", "Top 3", "Stage win"]
-	var cols := [UI.BRONZE, UI.SILVER, UI.GOLD]
-	for k in 3:
-		var tv := UI.vbox(0)
-		tv.add_child(UI.caps(names[k], 12, cols[k]))
-		tv.add_child(UI.label(how[k], 22, UI.TEXT if m <= k else UI.MUTED, UI.display(600)))
-		row.add_child(tv)
-	row.add_child(UI.spacer(0, 0, true))
-	var rv := UI.vbox(0)
-	rv.add_child(UI.caps("Gold pays", 12))
-	var mult: float = GameS.DIFFS[int(game.setting("difficulty"))].pay
-	rv.add_child(UI.money(int(e.reward * GameS.RALLY_PAY[3] * mult), 22, UI.GOLD))
-	row.add_child(rv)
-	v.add_child(row)
-	if float(st.get("best", 0.0)) > 0.0:
-		v.add_child(UI.label("Your best is %s. Its ghost drives with you." % GameS.fmt_time(float(st.best)), 15, UI.GOOD, UI.body(600)))
-	var cur: String = game.current()
-	var ok: bool = game.class_ok(cur, e.cls)
-	var mine: Array = game.cars_in_class(e.cls)
-	v.add_child(UI.spacer(0, 4))
-	if ok:
-		var ih := UI.hbox(10)
-		ih.add_child(UI.label("Driving the %s" % game.base(cur).name, 15, UI.TEXT, UI.body(600)))
-		ih.add_child(UI.class_badge(game.cls(cur), game.pi(cur), 15))
-		v.add_child(ih)
-	else:
-		v.add_child(UI.label("Your %s is PI %d, %s. This stage needs a class %s car." % [game.base(cur).name, game.pi(cur), _fit_word(cur, e.cls), e.cls], 15, UI.BAD))
-	var others: Array = mine.filter(func(id): return id != cur)
-	if not others.is_empty():
-		v.add_child(UI.caps("Your cars that fit", 12))
-		v.add_child(_fit_strip(others, func(oid: String):
-			game.set_current(oid)
-			show_car(oid)
-			_close_modal()
-			_rally_modal(e)))
-	var tip := UI.label("Tip: the stage times are worked out from your own car, so any car of the class can win. Brake in a straight line before the slow ones, and the handbrake swings the car round a hairpin.", 14, UI.MUTED)
-	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
-	v.add_child(tip)
-	var bh := UI.hbox(10)
-	bh.alignment = BoxContainer.ALIGNMENT_END
-	bh.add_child(UI.button("Close", _close_modal, false, 120))
-	if not ok and others.is_empty():
-		bh.add_child(UI.button("Find one in the dealer", func():
-			_close_modal()
-			dealer_body = "all"
-			dealer_cls = e.cls
-			dealer_sel = ""
-			_go("dealer"), true, 0))
-	if ok:
-		bh.add_child(UI.button("Start", func(): game.start_rally(e), true, 180))
 	v.add_child(bh)
 
 
@@ -4376,7 +4214,7 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 	var cur := int(tune.get("preset", -1.0)) if tune.has("preset") else (0 if tune.is_empty() or tune.keys() == ["ride"] else -1)
 	v.add_child(UI.caps("Presets", 12))
 	var pg := GridContainer.new()
-	pg.columns = 3   # six presets since build 131 (Rally): two rows of three
+	pg.columns = 5   # five presets in a row (build 136: the Rally preset is gone)
 	pg.add_theme_constant_override("h_separation", 8)
 	pg.add_theme_constant_override("v_separation", 8)
 	for i in Perf.PRESETS.size():

@@ -17,9 +17,7 @@ const FPS := 30   # locked, evenly paced (update 77: not a setting any more)
 ## layouts, so lap records and ghosts set on the old shapes are dropped once.
 const LAYOUTS := 3
 const LAYOUT_CHANGED := ["riviera", "riviera_r", "oldcity", "oldcity_r", "corniche", "corniche_r"]
-## Revision 3 (build 135): Pinewood Pass rebuilt as a narrow 2.8 km stage (it was 4.4 km). Its
-## records, ghosts and best stage times are dropped once; medals are kept.
-const LAYOUT_CHANGED_3 := ["pinewood", "pinewood_r"]
+## Revision 3 was Pinewood Pass's rebuild (build 135); rally is gone since build 136.
 
 signal money_changed(value: int)
 signal garage_changed
@@ -27,9 +25,9 @@ signal garage_changed
 const TRACK_IDS := ["riviera", "lakeside", "oldcity", "corniche", "marina", "neon"]
 ## Point to point routes (update 83 on): one run from a start line to a finish, with checkpoints.
 const ROUTE_IDS := ["cape", "citadel", "summit", "bay", "ridge", "dunes"]
-## Rally stages (update 112 on): gravel point to point runs against the clock. They are routes to
-## the race code but stay out of ROUTE_IDS, so the Grand Tour and the route lists don't change.
-const RALLY_IDS := ["pinewood"]
+## Rally (update 112 to build 135) was taken out in build 136 (Jesse: "Lets pull it out entirely").
+## A save's rally medals, Pinewood Pass records and ghosts are dropped on load (_drop_rally).
+const RALLY_GONE := ["pinewood", "pinewood_r"]
 ## Which class races each route in the career, as an extra event that a tier doesn't need.
 const ROUTE_CAREER := {"B": "cape", "C": "citadel", "R": "summit", "S": "bay", "D": "ridge", "A": "dunes"}
 ## The Grand Tour (update 93): six rounds, one per route, opened once all six have been raced.
@@ -125,32 +123,6 @@ const DRIFT_TIERS := [
 		["riviera", "dusk", "fog", 120, "Harbour fog"], ["oldcity", "night", "wet", 120, "Wet boulevard"]]},
 ]
 const DRIFT_PAY := [0.0, 0.3, 0.55, 0.9]   # share of the event reward a medal is worth
-## Rally (update 112): five tiers, one per class from D to S, four stages each on Pinewood Pass,
-## both ways, at every time of day and in rain and fog. Each row: stage, time of day, weather,
-## name. A stage is one timed run against the clock; the rivals' times come from what the
-## player's own car can do on the stage, so the winner's time is the gold, third place silver and
-## sixth bronze. A tier opens once three stages of the tier before it have a medal.
-const RALLY_TIERS := [
-	{"cls": "D", "name": "Gravel school", "events": [
-		["pinewood", "day", "dry", "Forest debut"], ["pinewood_r", "day", "dry", "Back through the pines"],
-		["pinewood", "dusk", "dry", "Golden hour"], ["pinewood_r", "day", "fog", "Morning mist"]]},
-	{"cls": "C", "name": "Loose surface", "events": [
-		["pinewood", "day", "wet", "Mud season"], ["pinewood_r", "dusk", "dry", "Sunset, the other way"],
-		["pinewood", "night", "dry", "Lights in the trees"], ["pinewood_r", "day", "wet", "Wet crests"]]},
-	{"cls": "B", "name": "Forest flyer", "events": [
-		["pinewood", "day", "dry", "Flat out"], ["pinewood_r", "night", "dry", "Night run, reversed"],
-		["pinewood", "dusk", "fog", "Smoke on the valley"], ["pinewood_r", "dusk", "wet", "Rain at dusk"]]},
-	{"cls": "A", "name": "Pace notes", "events": [
-		["pinewood", "night", "wet", "Midnight mud"], ["pinewood_r", "day", "fog", "Blind crests"],
-		["pinewood", "dusk", "dry", "Long shadows"], ["pinewood_r", "night", "fog", "Fog lights"]]},
-	{"cls": "S", "name": "Pinewood legends", "events": [
-		["pinewood_r", "day", "dry", "Legends' run"], ["pinewood", "night", "fog", "Into the dark"],
-		["pinewood_r", "night", "wet", "Storm stage"], ["pinewood", "dusk", "wet", "Last light"]]},
-]
-const RALLY_PAY := [0.0, 0.3, 0.55, 0.9]
-## The stage's other drivers: a rally crowd of their own, not the circuit grid.
-const RALLY_DRIVERS := ["A. Kallio", "M. Brandt", "J. Okonkwo", "S. Lindgren", "R. Moreau", "T. Haugen", "E. Castell",
-	"K. Ishida", "L. Varnhem", "P. Duarte", "N. Ostrova", "C. Fairley"]
 ## Drag events (build 33): five tiers, one per class from D to S, four head-to-head runs each on
 ## Mesa Dragway. Each row: distance in metres, time of day, name, where the rival's PI sits in the
 ## class (0 its bottom, 1 its top), and how sharp the rival is off the line and on the shifts.
@@ -187,7 +159,6 @@ var _series_events: Array = []
 var _drift_events: Array = []
 var _drag_events: Array = []
 var _drift_targets := {}
-var _rally_events: Array = []
 var _pi_max := {}
 var _body_of := {}
 
@@ -220,12 +191,12 @@ func _ready() -> void:
 			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s%s.json" % [t, suffix]))
 			tracks[t + suffix] = {"id": t + suffix, "name": d.name, "city": d.city, "inspired": d.inspired, "theme": d.theme,
 				"length": d.length, "laps": d.laps, "reverse": d.get("reverse", false), "night": d.theme in ["marina", "neon"]}
-	for t in ROUTE_IDS + RALLY_IDS:
+	for t in ROUTE_IDS:
 		for suffix in ["", "_r"]:
 			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/%s%s.json" % [t, suffix]))
 			tracks[t + suffix] = {"id": t + suffix, "name": d.name, "city": d.city, "inspired": d.inspired, "theme": d.theme,
 				"length": float(d.p2p.route), "laps": 1, "reverse": d.get("reverse", false), "night": false, "p2p": true,
-				"cps": (d.p2p.cps as Array).size(), "rally": t in RALLY_IDS}
+				"cps": (d.p2p.cps as Array).size()}
 	# the drag strip (build 33): not one of the circuits, so it stays out of every lap list
 	var dw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/dragway.json"))
 	tracks["dragway"] = {"id": "dragway", "name": dw.name, "city": dw.city, "inspired": dw.inspired, "theme": dw.theme,
@@ -241,7 +212,6 @@ func _ready() -> void:
 	_build_events()
 	_build_series()
 	_build_drift()
-	_build_rally()
 	_build_drag()
 	# the soundtrack player lives beside the other services; made here so it can arrive over the air
 	if get_tree().root.get_node_or_null("Music") == null:
@@ -277,7 +247,7 @@ func set_profile(name: String, emblem: String) -> void:
 func default_save() -> Dictionary:
 	return {
 		"version": VERSION, "money": 20000, "owned": {}, "current": "", "starter": false,
-		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {}, "rally": {},
+		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "gifts": [], "profile": {"name": "", "emblem": "piston_skull"},
 		"rivals": {}, "nemesis": "", "special": {},
@@ -393,13 +363,22 @@ func _refresh_presets() -> void:
 		var e: Dictionary = save.owned[id]
 		var tune = e.get("tune", {})
 		if tune is Dictionary and tune.has("preset"):
-			e.tune = Perf.preset_tune(by_id[id], int(tune.preset), float(tune.get("ride", 0.0)))
+			e.tune = _preset_now(by_id[id], tune)
 		var slots = e.get("tunes", [])
 		if slots is Array:
 			for k in slots.size():
 				var sl = slots[k]
 				if sl is Dictionary and sl.get("tune", null) is Dictionary and (sl.tune as Dictionary).has("preset"):
-					sl.tune = Perf.preset_tune(by_id[id], int(sl.tune.preset), float(sl.tune.get("ride", 0.0)))
+					sl.tune = _preset_now(by_id[id], sl.tune)
+
+
+## A plain preset tune as that preset now is. The Rally preset (5) went with rally in build 136:
+## a car left on it goes back to Stock at its stock ride height (Rally had set its own).
+func _preset_now(b: Dictionary, tune: Dictionary) -> Dictionary:
+	var i := int(tune.preset)
+	if i < 0 or i >= Perf.PRESETS.size():
+		return Perf.preset_tune(b, 0, 0.0)
+	return Perf.preset_tune(b, i, float(tune.get("ride", 0.0)))
 
 
 ## One-time refunds, each paid once per save (update 97): the Raiden Aero GT-R's upgrades, bought
@@ -440,11 +419,8 @@ func _sanitize() -> void:
 	for k in save.drift.keys():
 		if not save.drift[k] is Dictionary:
 			save.drift.erase(k)
-	if not save.get("rally") is Dictionary:
-		save.rally = {}
-	for k in save.rally.keys():
-		if not save.rally[k] is Dictionary:
-			save.rally.erase(k)
+	if save.has("rally"):
+		_drop_rally()
 	for k in save.event_diff.keys():
 		var dv = save.event_diff[k]
 		if dv is int or dv is float:
@@ -616,8 +592,6 @@ func _sanitize() -> void:
 	save.variants = vs
 	if old_layouts < 2:
 		_drop_old_layout_times()
-	if old_layouts < 3:
-		_drop_layout_times(LAYOUT_CHANGED_3)
 	save.layouts = LAYOUTS
 	if not (save.daily.get("done") is Array):
 		save.daily = def.daily
@@ -726,24 +700,27 @@ func _drop_old_layout_times() -> void:
 					DirAccess.remove_absolute(gd + "/" + f)
 
 
-## Records, ghosts and best rally stage times set on a route before its layout changed
-## (records "<layout>@<time>-<weather>|<class>", ghosts "<layout>@..._<class>.ghost"). Medals stay.
-func _drop_layout_times(layouts: Array) -> void:
+## Rally is gone (build 136): its medals and stage times, and the Pinewood Pass records
+## ("<variant>|<class>") and ghosts ("<variant>_<class>.ghost"). Runs once: the
+## save loses its "rally" entry here. The money a medal paid stays.
+func _drop_rally() -> void:
+	save.erase("rally")
 	for key in save.records.keys():
-		if str(key).get_slice("|", 0).get_slice("@", 0) in layouts:
+		if str(key).get_slice("|", 0).get_slice("@", 0) in RALLY_GONE:
 			save.records.erase(key)
 	var gd := "user://ghosts"
 	if DirAccess.dir_exists_absolute(gd):
 		for f in DirAccess.get_files_at(gd):
-			if f.contains("@") and f.get_slice("@", 0) in layouts:
+			# "<variant>_<class>.ghost": the variant is the layout, or "<layout>@<time>-<weather>"
+			var stem := f.trim_suffix(".ghost")
+			var cut := stem.rfind("_")
+			if f.ends_with(".ghost") and cut > 0 and stem.left(cut).get_slice("@", 0) in RALLY_GONE:
 				DirAccess.remove_absolute(gd + "/" + f)
-	# (the events list is built after the save loads, so read the stages from the tiers here)
-	for ti in RALLY_TIERS.size():
-		var rows: Array = RALLY_TIERS[ti].events
-		for k in rows.size():
-			var id := "rally_%s_%d" % [RALLY_TIERS[ti].cls, k + 1]
-			if str(rows[k][0]) in layouts and save.rally.has(id):
-				(save.rally[id] as Dictionary).erase("best")
+	var keep := []
+	for vid in save.variants:
+		if not str(vid).get_slice("@", 0) in RALLY_GONE:
+			keep.append(vid)
+	save.variants = keep
 
 
 ## Write the save safely: to a temporary file first, read it back, then swap it in and keep
@@ -1727,124 +1704,6 @@ func drift_tier_was_open(ti: int, just_won: String) -> bool:
 	return n >= 3
 
 
-# ------------------------------------------------------------------ rally (update 112)
-func _build_rally() -> void:
-	_rally_events.clear()
-	for ti in RALLY_TIERS.size():
-		var tier: Dictionary = RALLY_TIERS[ti]
-		for k in tier.events.size():
-			var row: Array = tier.events[k]
-			_rally_events.append({"id": "rally_%s_%d" % [tier.cls, k + 1], "cls": tier.cls, "tier": ti, "name": row[3], "track": row[0],
-				"time": row[1], "weather": row[2], "reward": int(CLASS_PAY[tier.cls] * 0.9)})
-
-
-func rally_events() -> Array:
-	return _rally_events
-
-
-func rally_event(id: String) -> Dictionary:
-	for e in _rally_events:
-		if e.id == id:
-			return e
-	return {}
-
-
-func rally_state(id: String) -> Dictionary:
-	return save.rally.get(id, {})
-
-
-func rally_tier_open(ti: int) -> bool:
-	if ti <= 0:
-		return true
-	var n := 0
-	for e in _rally_events:
-		if int(e.tier) == ti - 1 and int(rally_state(e.id).get("medal", 0)) >= 1:
-			n += 1
-	return n >= 3
-
-
-func rally_medals(ti: int) -> Array:
-	var out := []
-	for e in _rally_events:
-		if int(e.tier) == ti:
-			out.append(int(rally_state(e.id).get("medal", 0)))
-	return out
-
-
-## Eight rivals for a stage, the same every time it is run: [name, car id] each, cars of the class.
-func rally_rivals(id: String, cls_id: String) -> Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(id + "rally")
-	var pool: Array = cars.filter(func(x): return can_reach(x.id, cls_id))
-	if pool.is_empty():
-		pool = cars.duplicate()
-	var names := RALLY_DRIVERS.duplicate()
-	for i in names.size():
-		var j := rng.randi() % names.size()
-		var t = names[i]
-		names[i] = names[j]
-		names[j] = t
-	var out := []
-	for i in 8:
-		var c: Dictionary = pool[rng.randi() % pool.size()]
-		out.append([names[i], str(c.id)])
-	return out
-
-
-func start_rally(e: Dictionary) -> void:
-	var car := current()
-	if not class_ok(car, e.cls) or not rally_tier_open(int(e.tier)):
-		push_warning("start_rally: %s is not class %s, or the tier is shut" % [car, e.cls])
-		return
-	return_page = "rally"
-	pending = {"mode": "tt", "event": "", "rally": e.id, "track": e.track, "laps": 1, "car": car, "field": [],
-		"grid": "mid", "reward": e.reward, "cls": e.cls, "goal": 0, "round": 0,
-		"weather": e.weather, "time": e.time, "tyres": false}
-	_set_variant()
-	_go_race()
-
-
-## The pay for a stage: the step up to a better medal than before, a tenth of the medal's worth
-## for a repeat.
-func rally_result(p: Dictionary, r: Dictionary, mult: float, notes: Array) -> Dictionary:
-	var id: String = p.rally
-	var medal := clampi(int(r.get("medal", 0)), 0, 3)
-	var t := float(r.get("best_lap", 0.0))
-	var st: Dictionary = rally_state(id)
-	var old_medal := int(st.get("medal", 0))
-	var old_best := float(st.get("best", 0.0))
-	var earned := 0
-	if medal > old_medal:
-		earned = int(p.reward * (RALLY_PAY[medal] - RALLY_PAY[old_medal]) * mult)
-		notes.append(["", "Bronze", "Silver", "Gold"][medal] + " for the first time")
-	elif medal > 0:
-		earned = int(p.reward * RALLY_PAY[medal] * 0.1 * mult)
-	if t > 0.0 and (old_best <= 0.0 or t < old_best):
-		if old_best > 0.0:
-			notes.append("New best stage time, %.2f s quicker" % (old_best - t))
-		st.best = t
-	if int(r.get("rally_pos", 0)) == 1:
-		st.wins = int(st.get("wins", 0)) + 1
-	st.medal = maxi(old_medal, medal)
-	st.runs = int(st.get("runs", 0)) + 1
-	save.rally[id] = st
-	var e := rally_event(id)
-	if not e.is_empty() and medal >= 1 and old_medal == 0:
-		var ti := int(e.tier)
-		if ti + 1 < RALLY_TIERS.size() and rally_tier_open(ti + 1) and _rally_opened_by(ti + 1, id):
-			notes.append("%s rally stages are open" % RALLY_TIERS[ti + 1].cls)
-	return {"earned": earned, "success": medal >= 1}
-
-
-## Whether this stage's first medal is the one that opened the tier.
-func _rally_opened_by(ti: int, just_won: String) -> bool:
-	var n := 0
-	for e in _rally_events:
-		if int(e.tier) == ti - 1 and e.id != just_won and int(rally_state(e.id).get("medal", 0)) >= 1:
-			n += 1
-	return n < 3
-
-
 # ------------------------------------------------------------------ drag (build 33)
 func _build_drag() -> void:
 	_drag_events.clear()
@@ -2787,13 +2646,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 				earned = int(p.reward * mult) if success else int(p.reward * 0.15 * mult)
 		"tt":
 			var medal: int = r.get("medal", 0)
-			if p.has("rally") and not p.has("daily"):
-				var rr := rally_result(p, r, mult, notes)
-				earned = int(rr.earned)
-				success = bool(rr.success)
-			else:
-				earned = int(p.reward * [0.0, 0.35, 0.6, 1.0][medal] * mult)
-				success = medal >= (2 if p.has("daily") else 1)
+			earned = int(p.reward * [0.0, 0.35, 0.6, 1.0][medal] * mult)
+			success = medal >= (2 if p.has("daily") else 1)
 		"drift":
 			if p.has("daily"):
 				# a daily run keeps the campaign's medals and ghosts out of it (update 43)
@@ -3061,7 +2915,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 ## midnight to midnight in Arizona time), adds up drift points from every run that counts while
 ## it's on, and puts its car in the garage the moment the total reaches the target. The car can't
 ## be bought or sold: it's only ever won here. Points that count: a drift event's or daily drift
-## run's score, and in races, rally stages and time trials the drift part of every banked style
+## run's score, and in races and time trials the drift part of every banked style
 ## chain (multiplier included). Test drives and Stunt Park have nothing at stake and count nothing.
 const SPECIAL_EVENTS := [
 	{"id": "drift_dec26", "car": "Event_Hoon", "kind": "drift", "target": 1000000,

@@ -173,52 +173,6 @@ ROUTES = {
                dict(type='clocktower', s=1178, side=-1, off=18), dict(type='awnings', s0=1380, s1=1670),
                dict(type='housebridge', s=2172), dict(type='gate', s=2930), dict(type='boulevard', s0=3060, s1=3900)],
     ),
-    # rally (update 112): a gravel forest stage with crests and jumps, hairpins down the hill, a creek bridge,
-    # quick valley flicks, a big jump, square corners and a long left to the flying finish.
-    # Build 135 (Jesse: "it doesnt feel like a rally game. Even the track doesnt sell to me as a rally
-    # track"): rebuilt as a real stage. 6 m wide (was 8.5), 2.8 km (was 4.4), a bend every 105 m on
-    # average (was 170) and most of them running straight into the next, so the co-driver calls
-    # "into"; short straights, crests that hide the next bend, hairpins down a steep hillside.
-    'pinewood': dict(
-        name='Pinewood Pass', city='Kettle Forest', inspired='a gravel forest stage', theme='forest', width=6.0, surface='gravel',
-        segs=[
-            ('S', 110),                                                                          # Forest Gate, to 110
-            ('L', 60, 45), ('S', 25), ('R', 45, 60), ('S', 20), ('L', 35, 70), ('S', 40),
-            ('R', 80, 35), ('S', 30), ('L', 50, 50), ('S', 75),                                  # The Esses, Gate Jump, to 530
-            ('R', 28, 85), ('S', 45), ('L', 70, 40), ('S', 35), ('R', 55, 50), ('S', 25),
-            ('L', 40, 70), ('S', 85), ('R', 120, 25), ('S', 40),                                 # Crest Run, Birch Crest, to 999
-            ('L', 16, 165), ('S', 60), ('R', 16, 165), ('S', 55), ('L', 18, 160), ('S', 45),
-            ('R', 45, 70), ('S', 55),                                                            # Hairpin Hill, checkpoint 1, to 1412
-            ('S', 30), ('R', 400, 8), ('S', 30),                                                 # Creek Bridge, to 1527
-            ('R', 60, 45), ('L', 50, 55), ('S', 20), ('R', 40, 65), ('L', 65, 40), ('S', 30),
-            ('R', 90, 30), ('S', 40), ('L', 35, 80), ('S', 120),                                 # Valley Flicks, Big Jump, to 2019
-            ('R', 20, 90), ('S', 60), ('L', 20, 90), ('S', 70), ('R', 28, 95), ('S', 40),
-            ('L', 55, 110), ('S', 50),                                                           # Sawmill Squares, checkpoint 2, to 2454
-            ('R', 70, 50), ('S', 30), ('L', 45, 65), ('S', 50), ('R', 110, 30),                  # Long Left
-        ],                                                                                       # Flying finish: straight to 2844
-        finish=2844.0,
-        cps=[1385.0, 2080.0],
-        # (rework, Dec 13: Jesse found it flat) a real hill road: up a wooded hillside from the valley,
-        # along a ridge, down the switchbacks into the creek gorge, and out up the far side
-        elev=[(-300, 26), (0, 27), (110, 29), (300, 37), (530, 47), (700, 54), (850, 59), (999, 62), (1060, 57),
-              (1130, 48), (1200, 39), (1280, 28), (1360, 18), (1430, 11), (1442, 10), (1497, 10), (1530, 11),
-              (1650, 18), (1800, 27), (1930, 35), (2019, 40), (2200, 45), (2350, 47), (2454, 45), (2600, 40),
-              (2750, 35), (2844, 33), (3144, 32)],
-        # the hillside across the road (metres from the start, rise per metre to the right of travel, fall
-        # per metre both ways from a ridge): a positive slope climbs away on the right and drops on the left
-        side=[(-300, 0.0, -0.12), (80, 0.0, -0.1), (180, 0.42, 0.0), (600, 0.42, 0.0), (700, 0.0, 0.2), (940, 0.0, 0.2),
-              (1000, 0.0, 0.0), (1300, 0.0, -0.1), (1380, 0.0, -0.35), (1520, 0.0, -0.35), (1600, -0.38, 0.0),
-              (1980, -0.38, 0.0), (2060, 0.0, 0.1), (2400, 0.0, 0.1), (2480, 0.3, 0.0), (3144, 0.3, 0.0)],
-        terrain=dict(seed=7, hills=46.0, rim=40.0, creek=(1470, -2.4)),
-        # (metres from the start line, height, run-up, drop): a kicker on the smoothed road, the drop
-        # shorter than the run-up so the car leaves the ground at speed
-        jumps=[(495, 1.5, 28, 15), (600, 1.2, 26, 14), (865, 1.0, 30, 26), (1960, 2.3, 34, 17), (2170, 0.8, 26, 22),
-               (2760, 0.9, 30, 24)],
-        deck=[(1442, 1497, -2.0)],
-        water=[],
-        tunnels=[],
-        marks=[dict(type='pines', s0=-250, s1=3094), dict(type='bridge', s0=1442, s1=1497), dict(type='lodge', s=2974, side=1)],
-    ),
 }
 
 
