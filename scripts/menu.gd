@@ -4606,6 +4606,9 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 		["bias", "Brake bias (front)", 0.5, 0.78, tune.get("bias", game.base(id).brake_bias), "More rear bias rotates the car under braking.", func(x): return "%d%%" % int(x * 100)],
 		["arb_f", "Front anti-roll bar", 0.0, 1.0, tune.get("arb_f", game.base(id).arb_f), "Stiffer front: more understeer, sharper response.", func(x): return "%d%%" % int(x * 100)],
 		["arb_r", "Rear anti-roll bar", 0.0, 1.0, tune.get("arb_r", game.base(id).arb_r), "Stiffer rear: more rotation, less stable.", func(x): return "%d%%" % int(x * 100)],
+		# camber (build 140): degrees, from the car's own stock (Perf.camber_stock)
+		["camber_f", "Front camber", Perf.CAMBER_MIN, Perf.CAMBER_MAX, tune.get("camber_f", Perf.camber_stock(game.base(id)).x), "More negative: the front holds more in bends (best near -2.5°) and turns in sharper, but brakes a little worse.", func(x): return "%.1f°" % x],
+		["camber_r", "Rear camber", Perf.CAMBER_MIN, Perf.CAMBER_MAX, tune.get("camber_r", Perf.camber_stock(game.base(id)).y), "More negative: the rear holds more in bends, steadier. Closer to 0: more traction out of slow bends and an easier slide.", func(x): return "%.1f°" % x],
 		["diff", "Differential lock", 0.0, 1.0, tune.get("diff", game.base(id).lsd if game.base(id).diff == "lsd" else 0.0), "More lock: better traction, more push in slow bends.", func(x): return "%d%%" % int(x * 100)],
 		["steer", "Steering lock", 18.0, 40.0, tune.get("steer", game.base(id).steer_lock), "Maximum wheel angle.", func(x): return "%d°" % int(x)],
 		["ride", "Ride height", -0.05, 0.05, tune.get("ride", 0.0), "Lower: less body roll and, with wings, more downforce, but it can bottom out over kerbs. Higher: more travel for kerbs and bumps.", func(x): return "Stock" if absf(x) < 0.001 else "%+d mm" % int(round(x * 1000.0))],

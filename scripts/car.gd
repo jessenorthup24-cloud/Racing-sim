@@ -554,6 +554,11 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	var mu: float = spec.tire_mu * tyre_grip() * Perf.ARCADE_GRIP
 	var grip_f: float = spec.get("grip_f", 1.0)
 	var grip_r: float = spec.get("grip_r", 1.0)
+	# camber (build 140): sideways and straight-line grip at each end, 1.0 at stock camber
+	var lat_f: float = spec.get("lat_f", 1.0)
+	var lat_r: float = spec.get("lat_r", 1.0)
+	var lon_f: float = spec.get("lon_f", 1.0)
+	var lon_r: float = spec.get("lon_r", 1.0)
 	var stiff: float = spec.tire_stiff
 	if wear_on:
 		tyre_wear = minf(1.0, tyre_wear + absf(speed) * dt * wear_per_m + dt * 0.0015 * clampf(slip_max - 1.1, 0.0, 1.5))
@@ -617,11 +622,11 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 				else:
 					fn = 1.0 - (1.0 - slide_w) * smoothstep(1.0, 4.0, s_tot)
 				fn = fn * fmax / s_tot
-			var fx = fn * sx
-			var fy := -fn * sy * (corner_k if w.front else 1.0 + (corner_k - 1.0) * CORNER_REAR)
+			var fx = fn * sx * (lon_f if w.front else lon_r)
+			var fy := -fn * sy * (corner_k if w.front else 1.0 + (corner_k - 1.0) * CORNER_REAR) * (lat_f if w.front else lat_r)
 			fx -= signf(vx) * roll_k * w.fz * clampf(absf(vx), 0.0, 1.0)
 			# wheel dynamics, implicit in the tyre's local slip stiffness so low speeds stay stable
-			var slope = fmax * PI * 0.5 / (k_peak * peak_g) * (cos(s_tot * PI * 0.5) if s_tot < 1.0 else 0.04)
+			var slope = fmax * PI * 0.5 / (k_peak * peak_g) * (cos(s_tot * PI * 0.5) if s_tot < 1.0 else 0.04) * (lon_f if w.front else lon_r)
 			var damp = 1.0 + h * slope * w.radius * w.radius / (w.inertia * denom)
 			var om = w.omega + (w.drive_t - fx * w.radius) / w.inertia * h / damp
 			var bd = w.brake_t / w.inertia * h
@@ -1262,7 +1267,9 @@ func _process(delta: float) -> void:
 		var y = w.mount.y - (w.travel - w.comp) if w.contact else w.mount.y - w.travel
 		w.pivot.position = Vector3(w.pos.x, y, w.pos.z)
 		w.spin += w.omega * delta
-		w.pivot.rotation = Vector3(0, -_wheel_vis_angle(w) if w.front else 0.0, 0)
+		# camber (build 140): the tops of the wheels lean in by the tuned angle
+		var cam: float = deg_to_rad(float(spec.get("camber_f" if w.front else "camber_r", -1.0)))
+		w.pivot.rotation = Vector3(0, -_wheel_vis_angle(w) if w.front else 0.0, cam if w.left else -cam)
 		if w.mesh:
 			# spin about the axle, keeping the wheel's own orientation (left wheels are mirrored)
 			var bb: Basis = Basis(Vector3.RIGHT, -fposmod(w.spin, TAU)) * w.mesh_basis

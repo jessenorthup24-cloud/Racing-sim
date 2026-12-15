@@ -109,6 +109,32 @@ static func preset_tune(base: Dictionary, i: int, ride: float = 0.0) -> Dictiona
 	return t
 
 
+## Camber (build 140, Jesse: "we need to add camber to tuning"): degrees, front and rear, 0 to -4.
+## A tyre leaning in stands flatter on the road when the body rolls in a bend, so more negative
+## camber holds more sideways at that end, best near -2.5; it also stands on less of its tread in a
+## straight line, so it brakes and puts power down a little worse. Stock cars sit near -1 (race
+## cars near -2.5), and stock camber changes nothing from the handling before build 140: the grip
+## below is measured against the car's own stock camber.
+const CAMBER_MIN := -4.0
+const CAMBER_MAX := 0.0
+const CAMBER_LAT := 0.10    # sideways grip gained at the best camber over none (10%)
+const CAMBER_BEST := -2.5
+const CAMBER_LON := 0.025   # straight-line grip lost per degree
+
+
+static func camber_stock(base: Dictionary) -> Vector2:
+	return Vector2(-2.8, -2.0) if bool(base.get("race", false)) else Vector2(-1.2, -1.0)
+
+
+static func camber_lat(c: float) -> float:
+	var x := (c - CAMBER_BEST) / CAMBER_BEST
+	return 1.0 + CAMBER_LAT * (1.0 - x * x)
+
+
+static func camber_lon(c: float) -> float:
+	return 1.0 - CAMBER_LON * absf(c)
+
+
 const TUNE_DEFAULT := {"final": 1.0, "bias": -1.0, "arb_f": -1.0, "arb_r": -1.0, "aero": 1.0, "diff": -1.0, "steer": -1.0, "ride": 0.0}
 
 
@@ -161,6 +187,14 @@ static func build(base: Dictionary, upg: Dictionary = {}, tune: Dictionary = {},
 	var shift := clampf(0.1 * ((float(s.arb_f) - float(base.arb_f)) - (float(s.arb_r) - float(base.arb_r))), -0.1, 0.1)
 	s.grip_f = 1.0 - shift
 	s.grip_r = 1.0 + shift
+	# camber (build 140): sideways and straight-line grip at each end, against stock camber
+	var cs := camber_stock(base)
+	s.camber_f = clampf(float(tune.get("camber_f", cs.x)), CAMBER_MIN, CAMBER_MAX)
+	s.camber_r = clampf(float(tune.get("camber_r", cs.y)), CAMBER_MIN, CAMBER_MAX)
+	s.lat_f = camber_lat(s.camber_f) / camber_lat(cs.x)
+	s.lat_r = camber_lat(s.camber_r) / camber_lat(cs.y)
+	s.lon_f = camber_lon(s.camber_f) / camber_lon(cs.x)
+	s.lon_r = camber_lon(s.camber_r) / camber_lon(cs.y)
 	var df: float = tune.get("diff", -1.0)
 	if df >= 0.0:
 		s.lsd = df

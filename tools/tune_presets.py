@@ -31,13 +31,19 @@ ALL = H + D + ["straight"]
 DUR = {"bend": 3.6, "slow": 3.6, "lift": 3.6, "exit": 3.6, "flick": 3.2, "trail": 2.2, "hsb": 3.6,
        "d_skill": 4.6, "d_lift": 4.6, "d_yank": 4.6, "d_long": 8.6, "d_switch": 7.6, "straight": 50.0, "launch": 30.0}
 LIM = {"arb_f": (0.0, 1.0), "arb_r": (0.0, 1.0), "bias": (0.5, 0.78), "steer": (18.0, 40.0),
-       "diff": (0.0, 1.0), "final": (0.85, 1.15), "aero": (0.5, 1.5)}
+       "diff": (0.0, 1.0), "final": (0.85, 1.15), "aero": (0.5, 1.5),
+       "camber_f": (-4.0, 0.0), "camber_r": (-4.0, 0.0)}
 NAMES = ["Stock", "Agile", "Stable", "Drift", "Top speed"]
 
 
 def clamp(k, v):
     lo, hi = LIM[k]
     return round(min(hi, max(lo, v)), 3)
+
+
+def stock_camber(c):
+    """Perf.camber_stock: race cars sit near -2.5 degrees, road cars near -1."""
+    return (-2.8, -2.0) if c.get("race") else (-1.2, -1.0)
 
 
 def stock_tune(c):
@@ -300,6 +306,11 @@ def note(c, i, t, m, s):
         bits.append(f"final drive x{t['final']:.2f}")
     if "aero" in t and abs(t["aero"] - 1.0) > 0.01:
         bits.append(f"downforce {pc(t['aero'])}%")
+    cf, cr = stock_camber(c)
+    if abs(t.get("camber_f", cf) - cf) > 0.04:
+        bits.append(f"front camber {cf:.1f} to {t['camber_f']:.1f}°")
+    if abs(t.get("camber_r", cr) - cr) > 0.04:
+        bits.append(f"rear camber {cr:.1f} to {t['camber_r']:.1f}°")
     what = ""
     tr = int(round((g(m, "exit", "dv") / max(0.5, g(s, "exit", "dv")) - 1) * 100))
     if i == 1:
@@ -324,6 +335,93 @@ def note(c, i, t, m, s):
     return ("On this car: " + ", ".join(bits) + ". " if bits else "") + effect, effect
 
 
+# ---------------------------------------------------------------- camber (build 140)
+def camber_axes(i, c):
+    """Camber steps tried on top of a car's current preset: Agile leans the front in (more front
+    grip turns it in) and may free the rear; Stable leans the rear in; Drift leans the front in hard
+    and stands the rear up so it lets go. Top speed keeps stock camber."""
+    cf, cr = stock_camber(c)
+
+    def setk(k, vals):
+        return lambda t: [dict(t, **{k: clamp(k, v)}) for v in vals]
+    if i == 1:
+        return [setk("camber_f", [cf, -2.0, -2.5, -3.0, -3.5]), setk("camber_r", [cr, cr + 0.5, cr + 1.0, cr - 0.5])]
+    if i == 2:
+        return [setk("camber_r", [cr, -1.5, -2.0, -2.5, -3.0]), setk("camber_f", [cf, cf + 0.4, cf - 0.5, cf - 1.0])]
+    if i == 3:
+        return [lambda t: [dict(t, camber_f=f, camber_r=r) for f in (cf, -2.5, -3.5) for r in (cr, -0.5, 0.0)],
+                setk("camber_f", [t_ for t_ in (-2.0, -3.0, -4.0)])]
+    return []
+
+
+def camber_main(args, cars, ids):
+    """Keep each car's presets and search camber alone on Agile, Stable and Drift; a camber is kept
+    only where it beats the preset as it was by a clear margin, so the rest stay at stock camber."""
+    t0 = time.time()
+    cur = json.load(open(args.out))
+    scen0 = sorted(set(H + D))
+    stock = run_batch([{"key": f"{cid}|0", "car": cid, "tune": stock_tune(cars[cid]), "scen": scen0} for cid in ids], args, "cstock")
+    print(f"stock: {len(stock)} runs, {time.time() - t0:.0f} s", flush=True)
+    best = {}
+    for cid in ids:
+        for i in (1, 2, 3):
+            t = dict(stock_tune(cars[cid]))
+            t.update(cur[cid][str(i)]["tune"])
+            best[(cid, i)] = [t, None, None]
+    res = run_batch([{"key": f"{cid}|{i}|s", "car": cid, "tune": b[0], "scen": SCEN[i]} for (cid, i), b in best.items()], args, "cs0")
+    for (cid, i), b in best.items():
+        b[1] = res[f"{cid}|{i}|s"]
+        b[2] = SCORE[i](b[1], stock[f"{cid}|0"])
+    base_score = {k: b[2] for k, b in best.items()}
+    ax = {(cid, i): camber_axes(i, cars[cid]) for (cid, i) in best}
+    step = 0
+    while True:
+        items, cand = [], {}
+        for key, b in best.items():
+            if step >= len(ax[key]):
+                continue
+            seen = {json.dumps(b[0], sort_keys=True)}
+            for n, t in enumerate(ax[key][step](b[0])):
+                sig = json.dumps(t, sort_keys=True)
+                if sig in seen:
+                    continue
+                seen.add(sig)
+                k = f"{key[0]}|{key[1]}|c{step}|{n}"
+                cand[k] = (key, t)
+                items.append({"key": k, "car": key[0], "tune": t, "scen": SCEN[key[1]]})
+        if not items:
+            break
+        res = run_batch(items, args, f"cstep{step}")
+        for k, (key, t) in cand.items():
+            m = res[k]
+            sc = SCORE[key[1]](m, stock[f"{key[0]}|0"])
+            if sc > best[key][2] + args.margin:
+                best[key] = [t, m, sc]
+        print(f"camber step {step}: {len(items)} runs, {time.time() - t0:.0f} s", flush=True)
+        step += 1
+    changed = 0
+    rows = []
+    for (cid, i), b in best.items():
+        cf, cr = stock_camber(cars[cid])
+        t = {k: v for k, v in b[0].items() if k != "ride"}
+        same = abs(t.get("camber_f", cf) - cf) < 0.04 and abs(t.get("camber_r", cr) - cr) < 0.04
+        if same:
+            t.pop("camber_f", None)
+            t.pop("camber_r", None)
+        if same or b[2] <= base_score[(cid, i)] + args.margin:
+            continue
+        for k in ("camber_f", "camber_r"):
+            if k in t and abs(t[k] - (cf if k == "camber_f" else cr)) < 0.04:
+                t.pop(k)
+        nt, eff = note(cars[cid], i, t, b[1], stock[f"{cid}|0"])
+        cur[cid][str(i)] = {"tune": t, "note": nt, "effect": eff}
+        changed += 1
+        rows.append(f"{cid},{NAMES[i]},{t.get('camber_f', cf)},{t.get('camber_r', cr)},{base_score[(cid, i)]:.4f},{b[2]:.4f}")
+    open(os.path.join(args.work, "camber.csv"), "w").write("car,preset,camber_f,camber_r,score_before,score_after\n" + "\n".join(rows) + "\n")
+    json.dump(dict({"_about": cur.get("_about", "")}, **{k: cur[k] for k in sorted(cur) if k != "_about"}), open(args.out, "w"), indent=0, separators=(",", ":"))
+    print(f"camber: {changed} of {len(best)} presets now set camber, {time.time() - t0:.0f} s, wrote {args.out}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cars", default="")
@@ -332,6 +430,8 @@ def main():
     ap.add_argument("--work", default="/tmp/presets")
     ap.add_argument("--out", default=os.path.join(ROOT, "data", "presets.json"))
     ap.add_argument("--renote", action="store_true", help="only rewrite the notes in --out from --work's before/after runs")
+    ap.add_argument("--camber", action="store_true", help="keep the presets in --out and search camber alone on Agile, Stable and Drift (build 140)")
+    ap.add_argument("--margin", type=float, default=0.005, help="--camber: how much better a camber must score to be kept")
     args = ap.parse_args()
     os.makedirs(args.work, exist_ok=True)
     cars = {c["id"]: c for c in json.load(open(os.path.join(ROOT, "data", "cars.json")))}
@@ -347,6 +447,10 @@ def main():
         json.dump(cur, open(args.out, "w"), indent=0, separators=(",", ":"))
         return
     ids = args.cars.split(",") if args.cars else sorted(cars)
+    if args.camber:
+        cur_ids = set(json.load(open(args.out)))
+        camber_main(args, cars, [cid for cid in ids if cid in cur_ids])
+        return
     t0 = time.time()
 
     # before: stock and the old presets on every car, every scenario
