@@ -183,6 +183,13 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	if OS.get_environment("APEX_RIM") != "":
 		game.fit_rim(game.current(), OS.get_environment("APEX_RIM"))
 		show_id = ""
+	if OS.get_environment("APEX_SET") != "":
+		# shots and tests: settings as key=value pairs, e.g. "controls=tilt,camera=4" (build 138)
+		for kv in OS.get_environment("APEX_SET").split(","):
+			var k := kv.get_slice("=", 0)
+			var raw := kv.get_slice("=", 1)
+			var j := JSON.new()
+			game.save.settings[k] = j.data if j.parse(raw) == OK else raw
 	if OS.get_environment("APEX_OWN") != "":
 		# shots and tests: own these cars too (the parked ones in the garage hall, build 137)
 		var keep: String = game.current()

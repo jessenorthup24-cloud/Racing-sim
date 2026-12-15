@@ -254,7 +254,7 @@ func default_save() -> Dictionary:
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "sfx": 0.9, "engine": 0.9, "music": 0.6,
-			"haptics": true, "haptics_level": 2, "wheel_sens": 1.0, "difficulty": 1, "damage": true, "tilt_invert": false,
+			"haptics": true, "haptics_level": 2, "wheel_sens": 1.0, "difficulty": 1, "damage": true, "tilt_invert": false, "tilt_horizon": 2,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
 			"show_fps": false, "touch_layout": {}, "songs_off": [], "radio": true,
 		},
@@ -666,7 +666,9 @@ func _sanitize() -> void:
 	st.wheel_sens = clampf(st.wheel_sens, 0.5, 2.0)
 	st.units = st.units if st.units in ["mph", "kmh"] else "mph"
 	st.line = st.line if st.line in ["off", "braking", "full"] else "full"
-	st.camera = clampi(st.camera, 0, 3)
+	# 0..4: the cockpit (4) came in update 106 and a save kept clamping it back to Bumper (build 138)
+	st.camera = clampi(st.camera, 0, 4)
+	st.tilt_horizon = clampi(int(st.get("tilt_horizon", 2)), 0, 2)
 	st.quality = clampi(st.quality, 0, 2)
 	st.difficulty = clampi(st.difficulty, 0, DIFFS.size() - 1)
 	# update 77 (Jesse): the game always runs at a locked 30 and frame rate is no longer a setting,

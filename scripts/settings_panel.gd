@@ -14,7 +14,9 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	# the tilt rows only show with tilt steering, where they do something (polish pass 5)
 	var tilt_rows := [slider_row("Tilt sensitivity", 0.5, 2.0, game.setting("steer_sens"), func(x): game.set_setting("steer_sens", x)),
 		toggle_row(game, "Invert tilt", "tilt_invert", "Only if tilting right steers left on your phone"),
-		button_row("Calibrate tilt", "Set straight ahead and full lock, then try it", "Calibrate", func(): pass)]
+		button_row("Calibrate tilt", "Set straight ahead and full lock, then try it", "Calibrate", func(): pass),
+		# horizon tilt (build 138): the view turns back against the phone so the horizon stays level
+		choice_row("Level horizon", ["Off", "Half", "Full"], clampi(int(game.setting("tilt_horizon")), 0, 2), func(i): game.set_setting("tilt_horizon", i))]
 	# calibration sets sensitivity and invert, so the two rows above follow it when it closes (update 54)
 	var cal_b: Button = tilt_rows[2].get_child(tilt_rows[2].get_child_count() - 1)
 	cal_b.pressed.connect(func():

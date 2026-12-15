@@ -23,6 +23,11 @@ var _cabin_scale := 0.4
 var _cabin_sun: DirectionalLight3D = null
 ## the head turns into the corner and toward where a sliding car is going (update 121)
 var head_yaw := 0.0
+## Horizon tilt (build 138): with tilt steering the view rolls the way the phone turns, so the road's
+## horizon stays level with the real world. race sets horizon_want (radians, + with the phone's right
+## edge down) while the player steers, 0 otherwise; _roll eases to it.
+var horizon_want := 0.0
+var _roll := 0.0
 
 
 static func next_mode(m: int) -> int:
@@ -181,6 +186,7 @@ func _physics_process(delta: float) -> void:
 	var xf: Transform3D = car.global_transform
 	var b := xf.basis
 	var spd: float = car.linear_velocity.length()
+	_roll = lerpf(_roll, horizon_want, 1.0 - exp(-delta * 14.0))
 	if intro > 0.0:
 		intro -= delta
 		var a := intro * 0.45 + 1.2
@@ -221,11 +227,13 @@ func _physics_process(delta: float) -> void:
 	elif not look_hold:
 		_look_t -= delta
 	var free := looking()
+	var placed := true   # whether the branch below set the view afresh this tick (horizon roll)
 	var cut := _shot(drag_shot) if _side_view() and drag_shot != "side" else []
 	if not cut.is_empty():
 		# a hard cut to the new angle, then it rides with the car
 		global_position = cut[0]
 		_pos = cut[0]
+		placed = false
 		look_at(cut[1], Vector3.UP)
 		if _shot_now != drag_shot:
 			_shot_now = drag_shot
@@ -239,6 +247,7 @@ func _physics_process(delta: float) -> void:
 		_pos = _pos.lerp(des, 1.0 - exp(-delta * 2.0))
 		global_position = _pos
 		look_at(car.global_position + side_fwd * 0.3 + Vector3.UP * (d.height * 0.4), Vector3.UP)
+		placed = false   # the drag side shot is a camera on a stand: no horizon roll
 	elif mode <= 1 or (free and mode != 4):
 		# look along the nose, leaning a little toward the direction of travel in slides
 		var nose := _flat(-b.z, _dir)
@@ -270,6 +279,7 @@ func _physics_process(delta: float) -> void:
 		look_at(car.global_position + od * ahead + Vector3.UP * (d.height * 0.55), Vector3.UP)
 	elif mode == 4:
 		# the cockpit: placed in _process, once the car's body has leaned for this frame
+		placed = _cockpit() == null
 		if _cockpit() == null:
 			var sp := cam_spot(car.car_id)
 			var p := Vector3(0, sp[0], sp[1]) if sp.size() == 4 else Vector3(0, d.height * 0.84, d.front * 0.05)
@@ -284,6 +294,10 @@ func _physics_process(delta: float) -> void:
 		var sp := cam_spot(car.car_id)
 		var p := Vector3(0, sp[2], sp[3]) if sp.size() == 4 else Vector3(0, 0.55, -d.front - 0.1)
 		global_transform = xf * Transform3D(Basis(), p)
+	if placed and absf(_roll) > 0.0005:
+		# rolling the camera's right side down turns the picture the other way on screen, which
+		# undoes the phone's turn in your hands
+		rotate_object_local(Vector3.BACK, -_roll)
 	var tf := 60.0 + clampf(spd * 3.6 / 300.0, 0.0, 1.0) * 14.0
 	if mode == 4:
 		# the cockpit: a natural eye's view, not a fisheye (Jesse, update 107: no super wide fov;
@@ -381,6 +395,8 @@ func _process(delta: float) -> void:
 	var xf := Transform3D(neck * eye.basis * head * Basis(Vector3.BACK, -float(car.lat_g) * 0.008), eo + _sway)
 	# the body shakes with the engine (update 112); the seat soaks up most of it
 	global_transform = car.model.global_transform * car.shake_undo(0.7) * xf
+	if absf(_roll) > 0.0005:
+		rotate_object_local(Vector3.BACK, -_roll)   # horizon tilt (build 138)
 	var sc := get_tree().current_scene
 	cockpit.rain = 1.0 if sc != null and sc.get("wet") == true else 0.0
 	cockpit.tick(delta, get_tree().get_nodes_in_group("cars"))

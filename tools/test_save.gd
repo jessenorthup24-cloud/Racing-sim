@@ -182,6 +182,21 @@ func _run() -> void:
 	g.free()
 	g = _game()
 	check("wheel: bad values clamped", int(g.setting("haptics_level")) == 3 and absf(float(g.setting("wheel_sens")) - 2.0) < 1e-6)
+	# build 138: the cockpit camera (4) survives a reload; horizon tilt defaults to Full and clamps
+	check("horizon tilt: defaults to Full", int(g.setting("tilt_horizon")) == 2)
+	g.set_setting("camera", 4)
+	g.set_setting("tilt_horizon", 1)
+	g.save_game()
+	g.free()
+	g = _game()
+	check("camera: cockpit kept after reload", int(g.setting("camera")) == 4)
+	check("horizon tilt: Half kept", int(g.setting("tilt_horizon")) == 1)
+	g.save.settings.tilt_horizon = 7
+	g.save.settings.camera = 9
+	g.save_game()
+	g.free()
+	g = _game()
+	check("horizon tilt, camera: bad values clamped", int(g.setting("tilt_horizon")) == 2 and int(g.setting("camera")) == 4)
 	g.free()
 	# 6b. lap records and ghosts from before the street circuits were reshaped (build 10) go, once
 	_wipe()

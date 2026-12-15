@@ -62,6 +62,10 @@ var fps_l: Label
 var _fps_t := 0.0
 var tilt := false
 var tilt_invert := false
+## Horizon tilt (build 138): how much of the phone's own roll the camera takes back, so the road's
+## horizon stays level with the real world while you steer by tilting. 0 off, 0.5 half, 1 full.
+var horizon := 1.0
+var _fake_roll := 0.0
 var tilt_value := 0.0
 var _tilt_zero := 0.0
 var _tilt_f := 0.0
@@ -93,6 +97,7 @@ func setup(r, c) -> void:
 	var game := get_node("/root/Game")
 	if OS.get_environment("APEX_CONTROLS") in ["buttons", "tilt", "wheel"]:
 		game.save.settings.controls = OS.get_environment("APEX_CONTROLS")   # test hook
+	_fake_roll = deg_to_rad(float(OS.get_environment("APEX_TILT_DEG"))) if OS.get_environment("APEX_TILT_DEG") != "" else 0.0
 	_read_steer_settings(game)
 	manual = not game.setting("auto_gears")
 	root = Control.new()
@@ -144,6 +149,7 @@ func _read_steer_settings(game) -> void:
 	tilt = game.setting("controls") == "tilt"
 	wheel_mode = game.setting("controls") == "wheel"
 	tilt_invert = bool(game.setting("tilt_invert"))
+	horizon = [0.0, 0.5, 1.0][clampi(int(game.setting("tilt_horizon")), 0, 2)]
 	sens = game.setting("steer_sens")
 	wheel_sens = float(game.setting("wheel_sens"))
 
@@ -1137,6 +1143,9 @@ func steer_input() -> float:
 
 
 func _roll() -> float:
+	if _fake_roll != 0.0:
+		# test hook (APEX_TILT_DEG): the phone held level until the race starts, then turned
+		return _fake_roll if race != null and str(race.get("phase")) == "racing" else 0.0
 	var g := Input.get_gravity()
 	if g.length() < 0.5:
 		g = Input.get_accelerometer()
@@ -1145,6 +1154,16 @@ func _roll() -> float:
 		return _tilt_zero
 	_sensor_t = 0.0
 	return asin(clampf(g.x / g.length(), -1.0, 1.0))
+
+
+## The phone's roll from straight ahead (radians, + with the right edge down), times the horizon
+## setting: what the camera rolls by so the horizon stays level as the phone turns. 0 unless
+## steering by tilt. Read after steer_input, which smooths it.
+func horizon_roll() -> float:
+	if not tilt or horizon <= 0.0:
+		return 0.0
+	var a := -_tilt_f if tilt_invert else _tilt_f
+	return clampf(a, -0.7, 0.7) * horizon
 
 
 ## Take the current hold as straight ahead.

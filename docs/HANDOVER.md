@@ -6,7 +6,9 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 
 ## Where things live
 
-- Game source: github.com/jessenorthup24-cloud/Racing-sim, branch main.
+- Game source: github.com/jessenorthup24-cloud/Racing-sim. Builds up to 132 are on main; builds
+  133 to 138 are on branch claude/determined-fermi-o03ei4 (not merged into main yet, all shipped
+  as update packs). Start from whichever branch carries the highest build in data/build.json.
 - Update packs: github.com/jessenorthup24-cloud/racing-sim-updates. The phone reads
   `manifest.json` there and downloads `packs/build-N.pck`; a card in the menu offers Download and
   Restart now.
@@ -40,6 +42,10 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 - Screenshots: xvfb with `--rendering-driver vulkan --rendering-method mobile --resolution
   1280x720` and APEX_MENU_SHOTS="garage,dealer,tap:Info" (writes /tmp/menu) or APEX_SHOTS.
 - Tests write to the dev save in ~/.local/share/godot/app_userdata/; keep a copy and put it back.
+- Shot hooks: APEX_OWN=Car_067,Car_158 gives cars (they park in the garage bays), APEX_SET=
+  controls=tilt,camera=4 sets settings for menu shots, APEX_CAMS=0,4 switches race camera per shot,
+  APEX_CONTROLS=tilt with APEX_TILT_DEG=20 fakes the phone's tilt in a race (horizon tilt).
+- Run the test scripts one at a time: they share user://save.json.
 
 ## Data made by tools (rerun after changing cars or scripts/perf.gd)
 

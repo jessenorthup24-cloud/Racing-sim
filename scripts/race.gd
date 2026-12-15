@@ -1098,13 +1098,17 @@ func _physics_process(delta: float) -> void:
 			skill.step(delta)
 		if rivals:
 			rivals.step(delta)
-	# player input
+	# player input; the camera's horizon follows the phone only while you're steering (build 138)
+	cam.horizon_want = 0.0
 	if drag_mode:
 		if phase == "lights":
 			var dg: float = 1.0 if hud.gas or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) else _pad_gas_amount()
 			drag_mode.pre_step(delta, dg)
 	elif player:
 		if (phase == "finished" and player_finished) or (autopilot and not stunt):
+			if autopilot and hud.tilt and phase == "racing":
+				hud.steer_input()   # test runs: the horizon still follows a faked tilt (APEX_TILT_DEG)
+				cam.horizon_want = hud.horizon_roll()
 			if not ais.has(player):
 				var ai := AI.new()
 				ai.setup(player, track, 0.9, 0.3, 7)
@@ -1303,6 +1307,7 @@ func _player_input(delta: float) -> void:
 	var thr := 1.0 if hud.gas else 0.0
 	var brk := 1.0 if hud.brake else 0.0
 	var steer: float = hud.steer_input()
+	cam.horizon_want = hud.horizon_roll()
 	if Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP):
 		thr = 1.0
 	if Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN):

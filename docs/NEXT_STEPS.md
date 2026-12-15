@@ -2,8 +2,15 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 137 is 138. Builds 133 to 137 are shipped (OTA packs need no signing key:
+Next free build after 138 is 139. Builds 133 to 138 are shipped (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Horizon tilt (build 138): check on the phone
+
+With Tilt steering the view rolls against the phone (Settings, Level horizon, Full by default).
+Check with Jesse that Full feels right at speed and in the cockpit; if it makes anyone queasy,
+default to Half (game.gd default_save "tilt_horizon": 1). The roll uses the same smoothed reading
+as the steering, so there should be no lag between the phone and the horizon.
 
 ## Garage parked cars (build 137): check on the phone
 
