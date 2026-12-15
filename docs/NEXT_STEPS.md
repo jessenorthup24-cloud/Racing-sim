@@ -2,8 +2,14 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 136 is 137. Builds 133 to 136 are shipped (OTA packs need no signing key:
+Next free build after 137 is 138. Builds 133 to 137 are shipped (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Garage parked cars (build 137): check on the phone
+
+The garage hall now parks the player's other cars in the bays (menu._park_cars, PARK_MAX [4, 8, 14]
+for Low/Medium/High). Each is a whole car model drawn behind the turntable: check the menu still
+holds 30 fps on the S24 Ultra on High with a full garage, and drop PARK_MAX[2] if not.
 
 ## Rally: taken out (Jesse 2026-12-15)
 

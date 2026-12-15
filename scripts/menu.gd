@@ -95,6 +95,8 @@ func _ready() -> void:
 	_apply_safe_area()
 	_opening()
 	game.money_changed.connect(func(_v): _refresh_money())
+	_park_cars()
+	game.garage_changed.connect(_park_cars)
 	game.pad_mode_changed.connect(func(on):
 		if on:
 			_pad_focus()
@@ -181,6 +183,14 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	if OS.get_environment("APEX_RIM") != "":
 		game.fit_rim(game.current(), OS.get_environment("APEX_RIM"))
 		show_id = ""
+	if OS.get_environment("APEX_OWN") != "":
+		# shots and tests: own these cars too (the parked ones in the garage hall, build 137)
+		var keep: String = game.current()
+		for oid in OS.get_environment("APEX_OWN").split(","):
+			if game.by_id.has(oid) and not game.owned(oid):
+				game.give_car(oid)
+		if keep != "":
+			game.set_current(keep)
 	if OS.get_environment("APEX_CAR") != "":
 		if not game.save.owned.has(OS.get_environment("APEX_CAR")):
 			game.give_car(OS.get_environment("APEX_CAR"))
@@ -396,6 +406,7 @@ func _showroom() -> void:
 	# Build 132 (Jesse: "you are in this luxury garage when you boot up the game"): the black
 	# floor is now a low round display plinth in the middle of his garage, fixtures and all.
 	_garage_room()
+	_bay_pools()
 	var floor := MeshInstance3D.new()
 	var pm := CylinderMesh.new()
 	pm.top_radius = PLINTH_R
@@ -477,6 +488,7 @@ func _garage_room() -> void:
 	var pivot := Node3D.new()
 	pivot.rotation.y = atan2(-0.62, 0.78)
 	add_child(pivot)
+	_hall_pivot = pivot
 	var hall: Node3D = load("res://assets/garage/garage.glb").instantiate()
 	# the marble's top is 0.2 m up in the model; sink it so the plinth stands proud of it
 	hall.position.y = -0.2 - PLINTH_H
@@ -491,17 +503,18 @@ func _garage_room() -> void:
 				continue
 			m = m.duplicate()
 			# night in the hall: the pale stone and plaster are toned down so the car stays the
-			# brightest thing on screen and the warm strips glow against them
+			# brightest thing on screen and the warm strips glow against them (build 137, Jesse:
+			# "could use better lighting": a step brighter all round, still evening)
 			match m.resource_name:
 				"emission":
-					m.emission_energy_multiplier = 3.2
+					m.emission_energy_multiplier = 4.2
 				"marble":
 					m.roughness = 0.22
-					m.albedo_color = Color(0.5, 0.48, 0.46)
+					m.albedo_color = Color(0.6, 0.58, 0.55)
 				"ivory", "cream", "stone":
-					m.albedo_color = m.albedo_color * Color(0.45, 0.45, 0.47)
+					m.albedo_color = m.albedo_color * Color(0.62, 0.61, 0.6)
 				"oak", "wood", "frame":
-					m.albedo_color = m.albedo_color * Color(0.6, 0.6, 0.6)
+					m.albedo_color = m.albedo_color * Color(0.75, 0.73, 0.7)
 				"glass":
 					m.albedo_color = Color(0.03, 0.06, 0.1)
 					m.roughness = 0.12
@@ -518,7 +531,7 @@ func _garage_room() -> void:
 		o.position = lamps[i]
 		o.omni_range = 20.0
 		o.omni_attenuation = 1.1
-		o.light_energy = 3.0 if count == 2 else 2.2
+		o.light_energy = 3.8 if count == 2 else 2.9
 		o.light_specular = 0.5
 		o.light_color = Color(1.0, 0.86, 0.68)
 		o.light_cull_mask = GARAGE_LAYER
@@ -544,6 +557,140 @@ func _garage_room() -> void:
 	add_child(rim)
 
 
+## The garage's 25 parking bays (build 137, Jesse: "the background garage could use better
+## lighting. Maybe you can put some of the players owned cars in the parking slots"), read off
+## garage.glb's bay pads: [x, z, the pad's long axis in degrees from +x toward +z] in the hall's
+## own frame (before the pivot turns it). West bays run 155 degrees, east bays 25.
+const BAYS_W := [-33.3, -27.75, -22.2, -16.65, -11.1, -5.55, 0.0, 5.55, 11.1, 16.65, 22.2, 27.75, 33.3]
+const BAYS_E := [-30.52, -24.98, -19.42, -13.87, -8.32, -2.78, 2.77, 8.32, 13.88, 19.42, 24.98, 30.52]
+const BAY_X := 10.65
+const BAY_Y := 0.22 - 0.2 - PLINTH_H   # the pad's top: 0.22 m up in the model, which sits 0.2 + PLINTH_H down
+## Parked cars by graphics setting: Low, Medium, High. Each is a whole car model in view.
+const PARK_MAX := [4, 8, 14]
+var _hall_pivot: Node3D
+var _parked := {}          # car id -> the parked model (or null while it loads)
+var _bays: Array = []      # [x, z, deg] in the order they fill: the ones in view first
+var _park_order: Array = []   # the parked car ids, bay by bay
+
+
+## Bays in the order they fill: down the hall in front of the camera (-z), nearest first from the
+## ones that show whole on screen (the two closest sit half off the screen's edges), then those two,
+## then the ones behind the camera.
+func _bay_order() -> Array:
+	var all := []
+	for z in BAYS_W:
+		all.append([-BAY_X, float(z), 155.0])
+	for z in BAYS_E:
+		all.append([BAY_X, float(z), 25.0])
+	var ahead := all.filter(func(b): return b[1] < -7.0)
+	var edge := all.filter(func(b): return b[1] < -1.5 and b[1] >= -7.0)
+	var behind := all.filter(func(b): return b[1] >= -1.5)
+	ahead.sort_custom(func(a, b): return a[1] > b[1])
+	edge.sort_custom(func(a, b): return a[1] < b[1])
+	behind.sort_custom(func(a, b): return a[1] < b[1])
+	return ahead + edge + behind
+
+
+## A soft pool of light on every bay, as if a downlight hung over each one: drawn, not lit (one
+## multimesh of additive quads), so it costs nothing on the phone and needs none of the eight lights
+## the Mobile renderer allows a mesh.
+func _bay_pools() -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var quad := PlaneMesh.new()
+	quad.size = Vector2(7.2, 3.6)
+	mm.mesh = quad
+	var bays := _bay_order()
+	mm.instance_count = bays.size()
+	for i in bays.size():
+		var b: Array = bays[i]
+		var t := Transform3D(Basis(Vector3.UP, -deg_to_rad(float(b[2]))), Vector3(b[0], BAY_Y + 0.012, b[1]))
+		mm.set_instance_transform(i, t)
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var m := ShaderMaterial.new()
+	m.shader = Shader.new()
+	m.shader.code = """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+uniform vec3 col = vec3(1.0, 0.78, 0.52);
+uniform float energy = 0.3;
+void fragment(){
+	vec2 q = (UV - 0.5) * 2.0;
+	float r = length(q * vec2(1.0, 1.05));
+	float k = 1.0 - smoothstep(0.15, 1.0, r);
+	ALBEDO = col * energy * k * k;
+}"""
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.layers = GARAGE_LAYER
+	_hall_pivot.add_child(mi)
+
+
+## Park the owned cars that aren't on the plinth in the bays, the ones in view first, as many as
+## the graphics setting allows. Called when the garage changes; models load in the background one
+## at a time so opening the menu doesn't hitch.
+func _park_cars() -> void:
+	if _hall_pivot == null or game == null:
+		return
+	if _bays.is_empty():
+		_bays = _bay_order()
+	var want: Array = game.save.owned.keys().filter(func(id): return game.by_id.has(id) and str(id) != game.current())
+	# the latest bought first, so a new car shows up near the front
+	want.reverse()
+	want = want.slice(0, PARK_MAX[clampi(game.quality(), 0, 2)])
+	_park_order = want
+	for id in _parked.keys():
+		if not id in want:
+			if is_instance_valid(_parked[id]):
+				_parked[id].queue_free()
+			_parked.erase(id)
+	for i in want.size():
+		var id: String = want[i]
+		if _parked.has(id):
+			_place_parked(id, i)
+			continue
+		_parked[id] = null
+		_load_parked(id)
+
+
+func _place_parked(id: String, i: int) -> void:
+	var n = _parked.get(id)
+	if n == null or not is_instance_valid(n) or i >= _bays.size():
+		return
+	var b: Array = _bays[i]
+	var a := deg_to_rad(float(b[2]))
+	# the pad's long axis points into the wall; the car backs in and faces the aisle
+	var fwd := -Vector2(cos(a), sin(a))
+	n.position = Vector3(b[0], BAY_Y, b[1]) - Vector3(fwd.x, 0.0, fwd.y) * 0.35
+	n.rotation = Vector3(0.0, atan2(-fwd.x, -fwd.y), 0.0)
+	n.visible = id != show_id
+
+
+func _load_parked(id: String) -> void:
+	var path := "res://assets/cars/" + str(game.base(id).file)
+	ResourceLoader.load_threaded_request(path)
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		await get_tree().process_frame
+		if not is_inside_tree() or not _parked.has(id):
+			return
+	var scn = ResourceLoader.load_threaded_get(path)
+	if not (scn is PackedScene) or not _parked.has(id) or _parked[id] != null:
+		return
+	var inst: Node3D = (scn as PackedScene).instantiate()
+	_fix_mats(inst)
+	if game.rim(id) != "":
+		CarRims.apply_static(inst, game.base(id), game.base(game.rim(id)))
+	CarPaint.repaint(inst, id, game.paint(id))
+	CarDecals.ride_visual(inst, game.ride(id))
+	for mi in inst.find_children("*", "GeometryInstance3D", true, false):
+		# lit by the hall's lamps, not the plinth's fixtures; no shadows
+		(mi as GeometryInstance3D).layers = GARAGE_LAYER
+		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hall_pivot.add_child(inst)
+	_parked[id] = inst
+	_place_parked(id, _park_order.find(id))
+
+
 func _fixtures() -> void:
 	const N := 6
 	const RAD := 4.6
@@ -554,9 +701,10 @@ func _fixtures() -> void:
 	housing.radial_segments = 16
 	housing.rings = 1
 	var hm := StandardMaterial3D.new()
-	hm.albedo_color = Color(0.16, 0.16, 0.18)
-	hm.metallic = 0.7
-	hm.roughness = 0.3
+	# brushed aluminium (build 137: the near-black cans read as dark blobs in front of the car)
+	hm.albedo_color = Color(0.5, 0.5, 0.52)
+	hm.metallic = 0.35
+	hm.roughness = 0.45
 	var lens := CylinderMesh.new()
 	lens.top_radius = 0.125
 	lens.bottom_radius = 0.125
@@ -579,6 +727,7 @@ func _fixtures() -> void:
 		var base := MeshInstance3D.new()
 		base.mesh = stand
 		base.material_override = hm
+		base.layers = 1 | GARAGE_LAYER   # the hall's lamps catch the fixtures too
 		base.position = pos + Vector3(0, 0.06, 0)
 		base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(base)
@@ -589,6 +738,7 @@ func _fixtures() -> void:
 		var can := MeshInstance3D.new()
 		can.mesh = housing
 		can.material_override = hm
+		can.layers = 1 | GARAGE_LAYER
 		can.rotation.x = -PI * 0.5
 		can.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		head.add_child(can)
@@ -647,6 +797,9 @@ func show_car(id: String) -> void:
 	if id == show_id or id == "":
 		return
 	show_id = id
+	for pid in _parked:
+		if _parked[pid] != null and is_instance_valid(_parked[pid]):
+			_parked[pid].visible = pid != id
 	# the swap is a slide across the showroom floor: the car on show glides out to one side as the
 	# next glides in from the other and settles, all while the turntable keeps turning
 	var side := _slide_dir()
@@ -3787,7 +3940,8 @@ func _upgrades(v: VBoxContainer, id: String) -> void:
 			var nc := Perf.pi_class(new_pi)
 			var info := UI.vbox(0)
 			info.add_child(UI.label(u.levels[lv + 1], 14, UI.TEXT, UI.body(600), HORIZONTAL_ALIGNMENT_RIGHT))
-			var pil := UI.label("PI %d → %d%s" % [cur_pi, new_pi, (", class " + nc.id) if nc.id != cls_now.id else ""], 12, UI.GOLD if nc.id != cls_now.id else UI.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT)
+			# build 137: a part that doesn't move the rating says so, rather than "PI 305 → 305"
+			var pil := UI.label(("PI stays %d" % cur_pi) if new_pi == cur_pi else "PI %d → %d%s" % [cur_pi, new_pi, (", class " + nc.id) if nc.id != cls_now.id else ""], 12, UI.GOLD if nc.id != cls_now.id else UI.MUTED, null, HORIZONTAL_ALIGNMENT_RIGHT)
 			info.add_child(pil)
 			# what it does down a drag strip (update 96): PI is lap pace, so grip parts raise it
 			# without making the car any quicker in a straight line
