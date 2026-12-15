@@ -6,7 +6,7 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 
 ## Where things live
 
-- Game source: github.com/jessenorthup24-cloud/Racing-sim, branch main (builds 133 to 138 were
+- Game source: github.com/jessenorthup24-cloud/Racing-sim, branch main (builds 133 to 141 were
   made on claude/determined-fermi-o03ei4 and merged into main on 2026-12-15). Work on a session
   branch, then merge it into main when Jesse says so, so main always carries the latest build.
   Check that data/build.json on main matches the manifest's build before starting.
