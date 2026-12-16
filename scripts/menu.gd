@@ -13,6 +13,8 @@ const GameS = preload("res://scripts/game.gd")
 const Emblems := preload("res://scripts/emblems.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Variants = preload("res://scripts/variants.gd")
+const Trophies = preload("res://scripts/trophies.gd")
+const TrophyCard = preload("res://scripts/trophy_card.gd")
 
 var game
 var ui: Control
@@ -83,6 +85,9 @@ var show_inst: Node3D
 var _title_start := Callable()
 var _titled := false
 var _after_title: Array[Callable] = []
+var cards_filter := 0        # trophy album (build 142): 0 all, 1 collected, 2 still to earn
+var _cards_armed := false    # set once the menu is up: page changes check for new trophy cards
+var _revealing := false      # a card unlock is on screen
 
 
 func _ready() -> void:
@@ -159,6 +164,11 @@ func _ready() -> void:
 	if game.load_source == "backup" and not game.get_meta("load_note", false):
 		game.set_meta("load_note", true)
 		_later(func(): _toast("Your last save could not be read, so the previous copy was restored.", 6.0))
+	# trophy cards (build 142): cards earned in the race just run (or waiting from before) are
+	# revealed once the menu has settled
+	_later(func(): get_tree().create_timer(0.9).timeout.connect(func():
+		_cards_armed = true
+		_check_cards()))
 	if OS.get_environment("APEX_MENU_SHOTS") != "":
 		_menu_shots.call_deferred(OS.get_environment("APEX_MENU_SHOTS").split(","))
 
@@ -217,9 +227,53 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	if OS.get_environment("APEX_RIDE") != "":
 		game.set_tune(game.current(), "ride", float(OS.get_environment("APEX_RIDE")))
 		show_id = ""
+	# trophy cards (build 142): APEX_CARDS=tc01,tc19 collects those, APEX_CARDS_NEW=tc40 also
+	# leaves them to be revealed by a "reveal" shot; other shots keep the reveal away
+	game.set_meta("no_reveal", true)
+	for env_k in ["APEX_CARDS", "APEX_CARDS_NEW"]:
+		if OS.get_environment(env_k) != "":
+			for cid in OS.get_environment(env_k).split(","):
+				if Trophies.def(cid).is_empty():
+					continue
+				if not cid in game.save.trophies:
+					game.save.trophies.append(cid)
+				if env_k == "APEX_CARDS_NEW" and not cid in game.save.trophy_new:
+					game.save.trophy_new.append(cid)
 	var n := 1
 	for p in pages:
 		var parts := p.split(":")
+		if parts[0] == "cardview":
+			_go("cards")
+			_card_modal(Trophies.def(parts[1]))
+			for i in 20:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_cardview_%s.png" % [n, parts[1]])
+			n += 1
+			_close_modal()
+			continue
+		if parts[0] == "reveal":
+			# the unlock: frames through the slide, the flip and the confetti, then collect
+			game.remove_meta("no_reveal")
+			_check_cards()
+			var t0 := Time.get_ticks_msec()
+			var ats := [250, 700, 1250, 1500, 1750, 2300, 3200]
+			if OS.get_environment("APEX_REVEAL_AT") != "":
+				ats = Array(OS.get_environment("APEX_REVEAL_AT").split(",")).map(func(x): return int(x))
+			for at in ats:
+				while Time.get_ticks_msec() - t0 < at:
+					await get_tree().process_frame
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_reveal_%04d.png" % [n, at])
+			for rv in get_tree().root.find_children("*", "Control", true, false):
+				if rv.has_method("_collect"):
+					rv._collect()
+			for i in 20:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_reveal_collect.png" % n)
+			n += 1
+			continue
 		if parts[0] == "tap":
 			var bt := _find_button(ui, parts[1])
 			if bt == null:
@@ -1051,7 +1105,7 @@ func _build_ui() -> void:
 	ui.add_child(rail)
 	nav_rail = rail
 	# update 101 (Jesse): the race modes moved behind one Race button, so the rail is six words
-	for item in [["home", "Home"], ["race", "Race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["settings", "Settings"]]:
+	for item in [["home", "Home"], ["race", "Race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["cards", "Trophies"], ["settings", "Settings"]]:
 		var b := Button.new()
 		b.text = item[1]
 		# bigger words and taller rows, easier to hit on a phone (build 35, Jesse)
@@ -1499,6 +1553,8 @@ func _go(p: String) -> void:
 			_page_dealer()
 		"daily":
 			_page_daily()
+		"cards":
+			_page_cards()
 		"settings":
 			_page_settings()
 		"profile":
@@ -1506,6 +1562,8 @@ func _go(p: String) -> void:
 	if _refresh and keep > 0 and is_instance_valid(_page_sc):
 		_keep_scroll(_page_sc, keep)
 	_refresh = false
+	if _cards_armed:
+		_check_cards.call_deferred()
 
 
 ## The side menu entry a page belongs to: the race modes all light Race (update 101).
@@ -5320,6 +5378,185 @@ func _page_daily() -> void:
 			gh.add_child(UI.money(int(g[5]), 18, UI.GOLD))
 		gp.add_child(gh)
 		v.add_child(gp)
+
+
+# ------------------------------------------------------------------ trophy cards (build 142)
+## Collect any trophy reached outside a race (cars bought, upgrades fitted) and reveal every card
+## not yet shown: the slide-up, flip and confetti, one card after another.
+func _check_cards() -> void:
+	if _revealing or _titled or not is_inside_tree():
+		return
+	if not Trophies.claim(game).is_empty():
+		game.save_game()
+		_refresh_money()
+	var nw: Array = game.save.get("trophy_new", [])
+	if nw.is_empty():
+		return
+	if game.has_meta("no_reveal"):   # test hook
+		return
+	_revealing = true
+	_close_modal()
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var rv := TrophyCard.Reveal.new()
+	layer.add_child(rv)
+	if nav_buttons.has("cards"):
+		var b: Button = nav_buttons["cards"]
+		rv.fly_to = b.get_global_rect().get_center()
+	rv.start(game, nw, func(id: String):
+		game.save.trophy_new.erase(id)
+		game.save_game()
+		if nav_buttons.has("cards"):
+			var nb: Button = nav_buttons["cards"]
+			nb.pivot_offset = nb.size * 0.5
+			var pt := nb.create_tween()
+			pt.tween_property(nb, "scale", Vector2.ONE * 1.14, 0.1)
+			pt.tween_property(nb, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		if page == "cards":
+			_go("cards"), func():
+		_revealing = false
+		layer.queue_free()
+		_pad_focus())
+
+
+func _page_cards() -> void:
+	var w: float = clampf(content.size.x if content.size.x > 600.0 else 1040.0, 640.0, 1120.0)
+	var v := _page_panel(w)
+	var got: Array = game.save.trophies
+	var all: Array = Trophies.defs()
+	var hh := UI.hbox(16)
+	var lv := UI.vbox(2)
+	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lv.add_child(UI.heading("Trophy Cards", 40))
+	var sub := UI.label("Every trophy pays out and puts a classic car card in your album. Tap a card to look closer.", 14, UI.MUTED)
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lv.add_child(sub)
+	hh.add_child(lv)
+	var rv := UI.vbox(4)
+	rv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var cnt := UI.label("%d / %d" % [got.size(), all.size()], 34, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_RIGHT)
+	rv.add_child(cnt)
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(200, 6)
+	var k := float(got.size()) / maxf(float(all.size()), 1.0)
+	bar.draw.connect(func():
+		bar.draw_rect(Rect2(Vector2.ZERO, bar.size), Color(1, 1, 1, 0.1))
+		bar.draw_rect(Rect2(Vector2.ZERO, Vector2(bar.size.x * k, bar.size.y)), UI.GOLD))
+	rv.add_child(bar)
+	rv.add_child(UI.label("$%s earned from cards" % GameS.fmt_money(Trophies.earned(game)), 13, UI.GOLD, UI.body(600), HORIZONTAL_ALIGNMENT_RIGHT))
+	hh.add_child(rv)
+	v.add_child(hh)
+	var tabs := UI.hbox(8)
+	for i in 3:
+		var b := Button.new()
+		b.text = ["All", "Collected", "To earn"][i]
+		b.custom_minimum_size = Vector2(110, 40)
+		UI.paint(b, i == cards_filter)
+		var fi := i
+		b.pressed.connect(func():
+			UI._click()
+			cards_filter = fi
+			_go("cards"))
+		tabs.add_child(b)
+	v.add_child(tabs)
+	var k_card := 0.5
+	var cell := TrophyCard.SIZE * k_card
+	var grid := GridContainer.new()
+	grid.columns = maxi(int((w - 56.0 + 12.0) / (cell.x + 12.0)), 3)
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 12)
+	v.add_child(grid)
+	var shown := 0
+	for c in all:
+		var have: bool = str(c.id) in got
+		if (cards_filter == 1 and not have) or (cards_filter == 2 and have):
+			continue
+		shown += 1
+		var b := Button.new()
+		b.flat = true
+		b.custom_minimum_size = cell
+		b.focus_mode = Control.FOCUS_ALL
+		var face: Control
+		if have:
+			face = TrophyCard.front(c)
+		else:
+			face = TrophyCard.back(c, {"value": Trophies.value(game, str(c.key)), "prog": Trophies.progress(game, c)})
+			face.modulate = Color(1, 1, 1, 0.85)
+		var hold := TrophyCard.scaled(face, k_card)
+		hold.set_anchors_preset(Control.PRESET_FULL_RECT)
+		b.add_child(hold)
+		UI.press_fx(b, 0.95)
+		var cc: Dictionary = c
+		b.pressed.connect(func():
+			UI._click()
+			_card_modal(cc))
+		grid.add_child(b)
+	if shown == 0:
+		v.add_child(UI.label("All 50 collected. Nothing left to earn." if cards_filter == 2 else "No cards yet. Race to earn your first.", 16, UI.MUTED))
+	UI.stagger(grid, 0.012, 0.22)
+
+
+## One card up close: tap it to turn it over (a locked card shows what it takes).
+func _card_modal(c: Dictionary) -> void:
+	_close_modal()
+	var have := Trophies.has(game, str(c.id))
+	modal = ColorRect.new()
+	(modal as ColorRect).color = Color(0.015, 0.018, 0.03, 0.86)
+	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(modal)
+	var vs: Vector2 = ui.size
+	var kk := clampf((vs.y - 120.0) / TrophyCard.SIZE.y, 0.8, 1.3)
+	var hold := Control.new()
+	hold.size = TrophyCard.SIZE
+	hold.pivot_offset = TrophyCard.SIZE * 0.5
+	hold.scale = Vector2(kk, kk)
+	hold.position = Vector2(vs.x * 0.5, vs.y * 0.5 - 24) - TrophyCard.SIZE * 0.5
+	modal.add_child(hold)
+	var lock := {} if have else {"value": Trophies.value(game, str(c.key)), "prog": Trophies.progress(game, c)}
+	var fr: Control = TrophyCard.front(c, true) if have else null
+	var bk: Control = TrophyCard.back(c, lock)
+	hold.add_child(bk)
+	if fr:
+		hold.add_child(fr)
+		bk.visible = false
+	var hint := UI.label("Tap the card to turn it over" if have else "Still to earn", 13, UI.MUTED, UI.body(500), HORIZONTAL_ALIGNMENT_CENTER)
+	hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	hint.offset_top = -40
+	hint.offset_bottom = -18
+	modal.add_child(hint)
+	var close := UI.button("Close", _close_modal, false, 140, 46)
+	close.position = Vector2(vs.x - 170, vs.y - 70)
+	modal.add_child(close)
+	var flipping := [false]
+	modal.gui_input.connect(func(ev: InputEvent):
+		var tap: bool = (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT)
+		if not tap or modal == null:
+			return
+		var r := Rect2(hold.position + TrophyCard.SIZE * 0.5 * (Vector2.ONE - hold.scale), TrophyCard.SIZE * hold.scale)
+		if not r.has_point((ev as InputEventMouseButton).position):
+			_close_modal()
+			return
+		if fr == null or flipping[0]:
+			return
+		flipping[0] = true
+		var sfx := get_node_or_null("/root/Sfx")
+		if sfx:
+			sfx.ui("racing", "checkpoint", -10.0)
+		var tw := hold.create_tween()
+		tw.tween_property(hold, "scale:x", 0.0, 0.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func():
+			fr.visible = not fr.visible
+			bk.visible = not fr.visible)
+		tw.tween_property(hold, "scale:x", kk, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(func(): flipping[0] = false))
+	UI.fade_in(modal, 0.18)
+	hold.modulate.a = 0.0
+	var tw2 := hold.create_tween()
+	tw2.tween_property(hold, "modulate:a", 1.0, 0.2)
+	tw2.parallel().tween_property(hold, "position:y", hold.position.y, 0.3).from(hold.position.y + 30).set_trans(UI.TRANS).set_ease(UI.EASE)
+	if game.pad_mode:
+		close.grab_focus.call_deferred()
 
 
 # ------------------------------------------------------------------ settings

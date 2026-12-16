@@ -4,7 +4,7 @@ extends SceneTree
 ## Races are not loaded (Game reports RACE_START instead). Restores the save afterwards.
 
 const FILES := ["user://save.json", "user://save.bak.json", "user://save.tmp.json"]
-const PAGES := ["home", "race", "career", "series", "drift", "drag", "quick", "garage", "dealer", "daily", "settings"]
+const PAGES := ["home", "race", "career", "series", "drift", "drag", "quick", "garage", "dealer", "daily", "cards", "settings"]
 var stash := {}
 var menu
 var game

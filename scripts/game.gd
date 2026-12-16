@@ -10,6 +10,7 @@ const CarDecals = preload("res://scripts/car_decals.gd")
 const CarGlow = preload("res://scripts/car_glow.gd")
 const CarRims = preload("res://scripts/car_rims.gd")
 const Toon = preload("res://scripts/toon.gd")
+const Trophies = preload("res://scripts/trophies.gd")
 const SAVE_PATH := "user://save.json"
 const VERSION := "0.3.0"
 const FPS := 30   # locked, evenly paced (update 77: not a setting any more)
@@ -250,7 +251,7 @@ func default_save() -> Dictionary:
 		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "gifts": [], "profile": {"name": "", "emblem": "piston_skull"},
-		"rivals": {}, "nemesis": "", "special": {},
+		"rivals": {}, "nemesis": "", "special": {}, "trophies": [], "trophy_new": [],
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -624,6 +625,7 @@ func _sanitize() -> void:
 		if not str(g) in claimed:
 			claimed.append(str(g))
 	save.goals_claimed = claimed
+	Trophies.sanitize(save)   # trophy cards (build 142)
 	# settings: right type, valid choice
 	var st: Dictionary = save.settings
 	for sk in def.settings:
@@ -2899,6 +2901,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 	if p.has("daily") and success:
 		if not p.daily in save.daily.done:
 			save.daily.done.append(p.daily)
+			st0.dailies = int(st0.get("dailies", 0)) + 1   # counted for the trophy cards (build 142)
 			earned += int(p.reward * mult)
 			notes.append("Daily challenge complete")
 			lines.append(["Daily challenge", int(p.reward * mult)])
@@ -2972,9 +2975,16 @@ func finish_race(r: Dictionary) -> Dictionary:
 	for g in goals:
 		notes.append("Goal: %s +$%s" % [g[0], fmt_money(g[1])])
 		lines.append(["Goal: %s" % g[0], int(g[1])])
+	# trophy cards (build 142): this race's counters, then any card it earned; the menu reveals them
+	Trophies.on_race(self, p, r, pos, racing, gained)
+	var cards := Trophies.claim(self)
+	for c in cards:
+		notes.append("Trophy card: %s +$%s" % [c.title, fmt_money(int(c.reward))])
+		lines.append(["Trophy card: %s" % c.title, int(c.reward)])
 	save_game()
 	last_result = {"earned": earned, "notes": notes, "success": success, "champ": champ_info, "repair": repair_cost(car),
-		"xp": xp, "level": lv1, "level_up": lv1 > lv0, "level_cash": level_cash, "goals": goals, "lines": lines}
+		"xp": xp, "level": lv1, "level_up": lv1 > lv0, "level_cash": level_cash, "goals": goals, "lines": lines,
+		"cards": cards.map(func(c): return str(c.id))}
 	if not sp_info.is_empty():
 		last_result["special"] = sp_info
 	if tier_c != "" and not tier_before and career_tier_done(tier_c):

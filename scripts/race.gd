@@ -82,6 +82,8 @@ var rline: Node3D
 var photo   # pause menu photo mode (update 69)
 var grid_pos := 1
 var passes := 0   # on-track position changes (test log)
+var top_kmh := 0.0   # trophy cards (build 142): the player's top speed and nitrous shots this race
+var nos_used := 0
 var _order: Array = []
 var ghost: Node3D
 var wet := false
@@ -1048,6 +1050,8 @@ func _physics_process(delta: float) -> void:
 			if hold <= 0.0:
 				_go()
 	elif phase == "racing" or phase == "finished":
+		if phase == "racing" and player and not player_finished:
+			top_kmh = maxf(top_kmh, player.speed_abs * 3.6)
 		race_time += delta
 		if _t_launch != "" and player and race_time < 2.6:
 			if _t_launch == "release":
@@ -1351,6 +1355,7 @@ func player_nos() -> void:
 	if not nitrous or player == null or phase != "racing" or player_finished:
 		return
 	if player.fire_nos():
+		nos_used += 1
 		get_node("/root/Sfx").ui("racing", "boost_pickup", -7.0)
 
 
@@ -2320,7 +2325,8 @@ func _show_results() -> void:
 			fastest = false
 	var res := {"position": ppos if not (cfg.mode in ["tt", "practice", "test"]) else 0, "best_lap": st.best, "damage": player.damage.duplicate(),
 		"contacts": contacts, "medal": _medal(st.best), "order": rows, "distance": st.progress, "grid": grid_pos,
-		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0}
+		"fastest": fastest and cars.size() > 1, "rewinds": rewind.used if rewind else 0,
+		"top_kmh": int(top_kmh), "nos_used": nos_used}
 	if rivals:
 		res.rivals = rivals.result()
 	if skill:
@@ -2371,7 +2377,7 @@ func _show_results() -> void:
 			print("RIVALRES ", rivals.result())
 		for r in rows:
 			print("RESULT P%d %-14s %-32s time %s best %s" % [r.pos, r.name, r.car, GameS.fmt_time(r.time), GameS.fmt_time(r.best)])
-		print("PLAYER contacts ", contacts, " damage ", player.damage)
+		print("PLAYER contacts ", contacts, " damage ", player.damage, " top_kmh %.0f nos %d" % [top_kmh, nos_used])
 		for c in cars:
 			var d = ais.get(c)
 			print("AISTAT %-14s %-28s hits %d car_hits %d respawns %d spins %d back %.1f turns %d" % [String(d.name) if d else "?", c.spec.name, c.get_meta("hits", 0), c.get_meta("car_hits", 0), d.respawns if d else -1, d.spins if d else -1, d.back_t if d else 0.0, d.turnarounds if d else 0])

@@ -2,8 +2,15 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 141 is 142. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 142 is 143. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Trophy cards (build 142): check on the phone
+
+Check the reveal runs smoothly at 30 fps on the S24 (rays shader, foil shader and ~275 confetti
+pieces), that the album scrolls well with 50 cards, and that Jesse likes the names, facts and
+trophies (all in tools/gen_trophies.py; rerun it, then reimport). Players with an old save get
+every card they already qualify for at once, revealed one after another.
 
 ## Camber (build 140): check on the phone
 
