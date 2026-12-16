@@ -2,16 +2,16 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 145 is 146. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 146 is 147. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
-## Walkable garage hub (build 145): check on the phone
+## Walkable garage hub (builds 145-146): check on the phone
 
 Walking speed and the camera's swing on the S24, tap accuracy on small things (the plinth car,
 the goals board), and frame time in the hall (props, three live screens, the character) and in
 Lo-Fi Customs (six work lamps on High, the bay spot's shadow, the probe). Jesse to judge the
-layout: every station's spot is one line in hub._hall_props / _build_customs. Ideas not done:
-bump/footstep sounds, the character sitting in the racing seat at the dealer, a car driving
+layout: every station's spot is one line in hub._hall_props / _build_customs. Movement weight is all in hub.gd's ACCEL, DECEL, TURN_WALK, TURN_RUN and
+TURN_CLIP_SPEED, easy to move either way. Ideas not done: the character sitting in the racing seat at the dealer, a car driving
 out of the bay when a race starts, more of the pack's props (arcades and consoles left out:
 their screen art leans on real products).
 

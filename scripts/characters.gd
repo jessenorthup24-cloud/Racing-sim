@@ -14,8 +14,22 @@ extends RefCounted
 const Toon = preload("res://scripts/toon.gd")
 const DIR := "res://assets/characters/models/"
 const ANIM_DIR := "res://assets/characters/anims/"
-const CLIPS := ["idle", "walking", "running"]
-## walk and run speeds the clips were made at (m/s, from their hips' travel per loop)
+## Every clip of Jesse's two locomotion packs (build 146: "use all animations we can and animation
+## blending for a natural weighty movement"). Loops: idle, walk, run, the walking and running
+## strafes. Once: the jump and the turns on the spot (men 90 and 180 degrees, women 90; the
+## women's "turn (2)" files carry no hip turn and are left out).
+const LOOPS := ["idle", "walking", "running", "left_strafe", "right_strafe", "left_strafe_walk", "right_strafe_walk"]
+const ONCE := ["jump", "left_turn", "right_turn", "left_turn_90", "right_turn_90"]
+## the speeds each gender's clips were made at (m/s, from the hips' travel per loop), measured
+const SPEEDS := {
+	"m": {"walk": 1.54, "run": 4.04, "strafe_walk": 1.6, "strafe": 4.08},
+	"f": {"walk": 1.55, "run": 3.48, "strafe_walk": 1.8, "strafe": 3.34},
+}
+## the turns: clip -> degrees (left +), as measured from the hips; the men's plain turn is a half turn
+const TURNS := {
+	"m": {"left_turn_90": 90.0, "right_turn_90": -90.0, "left_turn": 180.0, "right_turn": -180.0},
+	"f": {"left_turn": 90.0, "right_turn": -90.0},
+}
 const WALK_SPEED := 1.54
 const RUN_SPEED := 4.04
 
@@ -81,12 +95,18 @@ static func gender(id: String) -> String:
 	return str(c[2]) if not c.is_empty() else "m"
 
 
-## The clips for a gender, with the hips held in place. Made once.
+## The clips for a gender, with the hips held in place. Made once. A turn on the spot also
+## has its turn taken out of the hips and kept as a curve (meta "yaw": [times, radians]): the hub
+## turns the whole character along that curve, so the feet step round where they stand and the
+## body ends facing the new way with no snap back.
 static func library(g: String) -> AnimationLibrary:
 	if _libs.has(g):
 		return _libs[g]
 	var lib := AnimationLibrary.new()
-	for clip in CLIPS:
+	var turns: Dictionary = TURNS.get(g, {})
+	for clip in LOOPS + ONCE:
+		if clip.contains("turn") and not turns.has(clip):
+			continue
 		var path: String = ANIM_DIR + ("female/" if g == "f" else "male/") + str(clip) + ".fbx"
 		if not ResourceLoader.exists(path):
 			continue
@@ -104,14 +124,120 @@ static func library(g: String) -> AnimationLibrary:
 			for k in an.track_get_key_count(hip):
 				var p: Vector3 = an.track_get_key_value(hip, k)
 				an.track_set_key_value(hip, k, Vector3(p0.x, p.y, p0.z))
-		an.loop_mode = Animation.LOOP_LINEAR
+		if turns.has(clip):
+			var rt := an.find_track(NodePath("Skeleton3D:Hips"), Animation.TYPE_ROTATION_3D)
+			if rt >= 0 and an.track_get_key_count(rt) > 1:
+				var times := PackedFloat32Array()
+				var yaws := PackedFloat32Array()
+				var q0: Quaternion = an.track_get_key_value(rt, 0)
+				var y0 := 2.0 * atan2(q0.y, q0.w)
+				var prev := 0.0
+				for k in an.track_get_key_count(rt):
+					var q: Quaternion = an.track_get_key_value(rt, k)
+					var y := prev + wrapf(2.0 * atan2(q.y, q.w) - y0 - prev, -PI, PI)   # unwrapped
+					prev = y
+					times.append(an.track_get_key_time(rt, k))
+					yaws.append(y)
+					an.track_set_key_value(rt, k, Quaternion(Vector3.UP, -y) * q)
+				# scale to the clean 90 / 180 the clip is meant to turn
+				var want := deg_to_rad(float(turns[clip]))
+				var got := yaws[yaws.size() - 1]
+				if absf(got) > 0.1:
+					for k in yaws.size():
+						yaws[k] *= want / got
+				an.set_meta("yaw", [times, yaws])
+		an.loop_mode = Animation.LOOP_LINEAR if clip in LOOPS else Animation.LOOP_NONE
 		lib.add_animation(clip, an)
 	_libs[g] = lib
 	return lib
 
 
+## The turn a clip has made by time t (radians, left +).
+static func turn_yaw(an: Animation, t: float) -> float:
+	if an == null or not an.has_meta("yaw"):
+		return 0.0
+	var c: Array = an.get_meta("yaw")
+	var times: PackedFloat32Array = c[0]
+	var yaws: PackedFloat32Array = c[1]
+	if t <= times[0]:
+		return yaws[0]
+	for k in range(1, times.size()):
+		if t <= times[k]:
+			var f := (t - times[k - 1]) / maxf(times[k] - times[k - 1], 0.0001)
+			return lerpf(yaws[k - 1], yaws[k], f)
+	return yaws[yaws.size() - 1]
+
+
+## The blend tree that moves a character (build 146):
+##   loco    idle -> walk -> run, by ground speed (synced cycles), a time scale above the run speed
+##   strafe  running and walking sidesteps either way, by sideways speed (left +)
+##   side    loco and strafe mixed by how much of the motion is sideways
+##   turn    a turn on the spot fired over the top (which one by "turnsel")
+##   jump    the jump fired over everything
+static func _tree(g: String) -> AnimationNodeBlendTree:
+	var sp: Dictionary = SPEEDS[g]
+	var bt := AnimationNodeBlendTree.new()
+	var loco := AnimationNodeBlendSpace1D.new()
+	loco.sync = true
+	loco.min_space = 0.0
+	loco.max_space = float(sp.run)
+	for pt in [["idle", 0.0], ["walking", float(sp.walk)], ["running", float(sp.run)]]:
+		var an := AnimationNodeAnimation.new()
+		an.animation = pt[0]
+		loco.add_blend_point(an, pt[1])
+	bt.add_node("loco", loco, Vector2(0, 0))
+	var ts := AnimationNodeTimeScale.new()
+	bt.add_node("ts", ts, Vector2(200, 0))
+	bt.connect_node("ts", 0, "loco")
+	var st := AnimationNodeBlendSpace1D.new()
+	st.sync = true
+	st.min_space = -float(sp.strafe)
+	st.max_space = float(sp.strafe)
+	for pt in [["right_strafe", -float(sp.strafe)], ["right_strafe_walk", -float(sp.strafe_walk)], ["idle", 0.0], ["left_strafe_walk", float(sp.strafe_walk)], ["left_strafe", float(sp.strafe)]]:
+		var an := AnimationNodeAnimation.new()
+		an.animation = pt[0]
+		st.add_blend_point(an, pt[1])
+	bt.add_node("strafe", st, Vector2(0, 200))
+	var side := AnimationNodeBlend2.new()
+	bt.add_node("side", side, Vector2(400, 100))
+	bt.connect_node("side", 0, "ts")
+	bt.connect_node("side", 1, "strafe")
+	var sel := AnimationNodeTransition.new()
+	sel.xfade_time = 0.0
+	var turns: Array = TURNS[g].keys()
+	sel.input_count = turns.size()
+	for i in turns.size():
+		sel.set_input_name(i, turns[i])
+		var an := AnimationNodeAnimation.new()
+		an.animation = turns[i]
+		bt.add_node("t_" + turns[i], an, Vector2(400, 300 + i * 80))
+	bt.add_node("turnsel", sel, Vector2(600, 300))
+	for i in turns.size():
+		bt.connect_node("turnsel", i, "t_" + turns[i])
+	var tts := AnimationNodeTimeScale.new()
+	bt.add_node("turnspeed", tts, Vector2(750, 300))
+	bt.connect_node("turnspeed", 0, "turnsel")
+	var turn := AnimationNodeOneShot.new()
+	turn.fadein_time = 0.12
+	turn.fadeout_time = 0.22
+	bt.add_node("turn", turn, Vector2(900, 100))
+	bt.connect_node("turn", 0, "side")
+	bt.connect_node("turn", 1, "turnspeed")
+	var ja := AnimationNodeAnimation.new()
+	ja.animation = "jump"
+	bt.add_node("jump_clip", ja, Vector2(900, 300))
+	var jump := AnimationNodeOneShot.new()
+	jump.fadein_time = 0.15
+	jump.fadeout_time = 0.3
+	bt.add_node("jump", jump, Vector2(1100, 100))
+	bt.connect_node("jump", 0, "turn")
+	bt.connect_node("jump", 1, "jump_clip")
+	bt.connect_node("output", 0, "jump")
+	return bt
+
+
 ## A character ready to stand in the world: the model, its palette material fixed, and an
-## AnimationPlayer named "Anim" with the idle, walk and run clips, playing idle. Faces +z.
+## AnimationTree named "Anim" blending every clip (see _tree). Faces +z.
 static func make(id: String) -> Node3D:
 	var c := info(id)
 	if c.is_empty():
@@ -138,16 +264,16 @@ static func make(id: String) -> Node3D:
 				d.rim_tint = 0.5
 				Toon.std(d)
 				m.set_surface_override_material(i, d)
-	var ap := AnimationPlayer.new()
-	ap.name = "Anim"
-	model.add_child(ap)
-	ap.add_animation_library("", library(str(c[2])))
-	if ap.has_animation("idle"):
-		ap.play("idle")
+	var tree := AnimationTree.new()
+	tree.name = "Anim"
+	model.add_child(tree)   # root_node ".." is the model, where the Skeleton3D lives
+	tree.add_animation_library("", library(str(c[2])))
+	tree.tree_root = _tree(str(c[2]))
+	tree.set_meta("g", str(c[2]))
+	tree.active = true
 	return root
 
 
-## The character's AnimationPlayer.
-static func anim(ch: Node) -> AnimationPlayer:
-	var n := ch.find_child("Anim", true, false)
-	return n as AnimationPlayer
+## The character's AnimationTree (see _tree for its parameters).
+static func anim(ch: Node) -> AnimationTree:
+	return ch.find_child("Anim", true, false) as AnimationTree

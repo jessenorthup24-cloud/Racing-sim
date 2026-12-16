@@ -244,8 +244,116 @@ func _hub_test() -> void:
 			_go("home")
 		for f in 10:
 			await get_tree().process_frame
+	# the stick (here the up arrow) walks straight ahead, and stays on the floor
+	_go("home")
+	hub.spawn("hall")
+	for f in 5:
+		await get_tree().process_frame
+	var p0: Vector3 = hub.player.global_position
+	Input.action_press("ui_up", 1.0)
+	for f in 90:
+		await get_tree().process_frame
+	Input.action_release("ui_up")
+	var moved: float = hub.player.global_position.distance_to(p0)
+	var on_mesh: Vector3 = NavigationServer3D.map_get_closest_point(hub.get_world_3d().navigation_map, hub.player.global_position)
+	if moved > 2.0 and Vector2(on_mesh.x, on_mesh.z).distance_to(Vector2(hub.player.global_position.x, hub.player.global_position.z)) < 0.05:
+		ok += 1
+		print("HUB TEST: stick walk OK (%.1f m)" % moved)
+	else:
+		bad += 1
+		print("HUB TEST: stick walk FAILED (%.2f m)" % moved)
+	# standing on the dealer's spot, A opens it
+	for st in hub.stations:
+		if st.id == "dealer":
+			hub.spawn("hall", st.stand, st.face)
+	for f in 5:
+		await get_tree().process_frame
+	var ev := InputEventAction.new()
+	ev.action = "ui_accept"
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	for f in 240:
+		await get_tree().process_frame
+		if page == "dealer":
+			break
+	if page == "dealer":
+		ok += 1
+		print("HUB TEST: A at the desk OK")
+	else:
+		bad += 1
+		print("HUB TEST: A at the desk FAILED near=%s" % hub._near.get("id", ""))
+	_go("home")
+	print("HUB TEST: turns on the spot during the walks: %d" % hub.turns_played)
+	# a walk back the way you came starts with a turn on the spot, and ends facing the new way
+	hub.spawn("hall", hub._hw(0, 20), hub._hdir(0, -1))
+	await get_tree().process_frame
+	var t0n: int = hub.turns_played
+	hub.walk_to(hub._hw(0, 26), "")
+	var turned := false
+	for f in 400:
+		await get_tree().process_frame
+		turned = turned or hub._turning != ""
+		if hub._path.is_empty() and hub._turning == "" and hub._speed < 0.01 and f > 20:
+			break
+	var dist_left: float = Vector2(hub.player.global_position.x, hub.player.global_position.z).distance_to(Vector2(hub._hw(0, 26).x, hub._hw(0, 26).z))
+	if turned and hub.turns_played > t0n and dist_left < 0.3:
+		ok += 1
+		print("HUB TEST: turn then walk OK (%s)" % hub._g)
+	else:
+		bad += 1
+		print("HUB TEST: turn then walk FAILED turned=%s left=%.2f" % [turned, dist_left])
+	# a short step to the side is a sidestep, still facing ahead
+	hub.spawn("hall", hub._hw(0, 20), hub._hdir(0, -1))
+	await get_tree().process_frame
+	var h0: float = hub._heading
+	hub.walk_to(hub._hw(-1.5, 20), "")
+	var strafed := false
+	for f in 300:
+		await get_tree().process_frame
+		strafed = strafed or absf(hub._lat) > 0.5
+		if hub._strafe_to == Vector3.INF and f > 5:
+			break
+	var off: float = Vector2(hub.player.global_position.x, hub.player.global_position.z).distance_to(Vector2(hub._hw(-1.5, 20).x, hub._hw(-1.5, 20).z))
+	if strafed and absf(wrapf(hub._heading - h0, -PI, PI)) < 0.05 and off < 0.2:
+		ok += 1
+		print("HUB TEST: sidestep OK")
+	else:
+		bad += 1
+		print("HUB TEST: sidestep FAILED strafed=%s off=%.2f turn=%.2f" % [strafed, off, wrapf(hub._heading - h0, -PI, PI)])
+	# the jump plays
+	hub.jump()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if bool(hub._anim.get("parameters/jump/active")):
+		ok += 1
+		print("HUB TEST: jump OK")
+	else:
+		bad += 1
+		print("HUB TEST: jump FAILED")
+	# both rigs: a woman too
+	hub.set_character("SM_Character_Women_Coat")
+	hub.spawn("hall", hub._hw(0, 20), hub._hdir(0, -1))
+	await get_tree().process_frame
+	hub.walk_to(hub._hw(0.4, 27), "")
+	var fturn := false
+	for f in 400:
+		await get_tree().process_frame
+		fturn = fturn or hub._turning != ""
+		if hub._path.is_empty() and hub._turning == "" and f > 20:
+			break
+	if fturn and hub._g == "f":
+		ok += 1
+		print("HUB TEST: woman turns and walks OK")
+	else:
+		bad += 1
+		print("HUB TEST: woman FAILED")
+	hub.set_character(str(game.save.character))
 	Engine.time_scale = 1.0
 	print("HUB TEST DONE ok=%d bad=%d" % [ok, bad])
+	if OS.get_environment("APEX_HUB_TEST") == "race":
+		# and out of the hub into a race: the menu (hub and all) must leave cleanly
+		game.start_quick("riviera", 1, 3, 1)
+		return
 	get_tree().quit()
 
 
@@ -329,6 +437,45 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	var n := 1
 	for p in pages:
 		var parts := p.split(":")
+		if parts[0] == "hubmove":
+			# hubmove:<turn|strafe|run|jump>: a frame in the middle of the move, from the side
+			_go("home")
+			hub.spawn("hall", hub._hw(0, 18), hub._hdir(0, -1))
+			for i in 5:
+				await get_tree().process_frame
+			var kind := parts[1]
+			match kind:
+				"turn":
+					hub.walk_to(hub._hw(0, 24), "")
+				"strafe":
+					hub.walk_to(hub._hw(-2.0, 18), "")
+				"run":
+					hub.walk_to(hub._hw(-4.5, -14.0), "")
+				"jump":
+					hub.jump()
+			for i in 2000:
+				await get_tree().process_frame
+				var ready := false
+				match kind:
+					"turn":
+						ready = hub._turning != "" and hub._turn_t > 0.45
+					"strafe":
+						ready = absf(hub._lat) > 1.1
+					"run":
+						ready = hub._speed > 3.0 and absf(hub._yaw_rate) > 0.25
+					"jump":
+						var jl: float = hub._anim.get_animation("jump").length
+						ready = hub._jump_t < jl - 0.75
+				if ready:
+					break
+			hub._yaw = hub._heading + PI * 0.5   # side on
+			hub._pitch = 0.18
+			hub._dist = 3.6
+			hub._place_cam(1.0)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_move_%s.png" % [n, kind])
+			n += 1
+			continue
 		if parts[0] == "hub" or parts[0] == "charsel":
 			# the walking garage (build 145): hub:<hall|customs>:<x>:<z>:<facing deg>[:<cam yaw deg>:<pitch>:<dist>]
 			# in the place's own frame; charsel[:<id>] the character picker
@@ -1129,7 +1276,7 @@ func _process(delta: float) -> void:
 		return   # the car stands still in the service bay
 	# slow turntable; a swipe across the showroom spins it and it eases back to the slow turn
 	var rs := 0.0
-	for j in Input.get_connected_joypads():
+	for j in (Input.get_connected_joypads() if page != "home" else []):
 		var ax := Input.get_joy_axis(j, JOY_AXIS_RIGHT_X)
 		if absf(ax) > 0.2:
 			rs = ax
@@ -1402,6 +1549,7 @@ func _build_hub_hud() -> void:
 	pause.add_theme_font_override("font", UI.display(700))
 	pause.add_theme_font_size_override("font_size", 22)
 	pause.custom_minimum_size = Vector2(150, 54)
+	pause.focus_mode = Control.FOCUS_NONE   # A and the arrows belong to walking
 	pause.position = Vector2(22, 20)
 	UI.paint(pause, true, Color(0.05, 0.06, 0.09, 0.72), 27, Vector4(18, 8, 20, 8), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.18))
 	pause.pressed.connect(func():
@@ -1421,6 +1569,7 @@ func _hub_on(on: bool) -> void:
 		return
 	hub.set_active(on)
 	if on:
+		_pad_focus.call_deferred()
 		var cur: String = game.current()
 		if cur != "" and show_id != cur:
 			show_car(cur)
@@ -1570,6 +1719,7 @@ func _character_modal(first: bool) -> void:
 		game.save_game()
 		_close_modal()
 		hub.preview(false)
+		hub.jump()   # a little hop for the new look
 		if first and (not game.save.starter or game.save.owned.is_empty()):
 			_starter_modal()
 		else:
@@ -3759,6 +3909,11 @@ func _close_modal() -> void:
 ## Controller: put focus on something sensible on the page or dialog in front.
 func _pad_focus() -> void:
 	if not game.pad_mode:
+		return
+	if page == "home" and modal == null:
+		var fo := get_viewport().gui_get_focus_owner()
+		if fo:
+			fo.release_focus()   # walking the hub: the stick moves the player, not the focus
 		return
 	var where: Node = modal if modal else content
 	for sc in where.find_children("*", "ScrollContainer", true, false):

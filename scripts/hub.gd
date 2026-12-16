@@ -31,8 +31,13 @@ signal use_station(action: String)
 const CUSTOMS_AT := Vector3(0, 0, 420)   # the shop stands far off in the same world, out of sight
 const CUSTOMS_FLOOR := 0.18
 const CUSTOMS_LAYER := 16
-const WALK := 1.75
-const RUN := 4.0
+## weight (build 146): how fast the player gets going and stops (m/s per s), how fast they can
+## turn walking and at a run (rad/s), and the turns on the spot played a little brisker
+const ACCEL := 2.6
+const DECEL := 3.6
+const TURN_WALK := 6.5
+const TURN_RUN := 3.2
+const TURN_CLIP_SPEED := 1.3
 const CAM_DIST := 4.6
 const CAM_H := 1.45
 
@@ -42,7 +47,21 @@ var space := "hall"
 var active := false
 var player: Node3D
 var _ch: Node3D
-var _anim: AnimationPlayer
+var _anim: AnimationTree
+var _sp: Dictionary = Characters.SPEEDS["m"]
+var _g := "m"
+var _yaw_rate := 0.0
+var _accel := 0.0
+var _lat := 0.0              # sideways speed while side-stepping (left +)
+var _strafe_to := Vector3.INF
+var _turning := ""           # the turn on the spot playing
+var _turn_t := 0.0
+var _turn_from := 0.0
+var _turn_k := 1.0
+var _turn_then := Callable()
+var _jump_t := 0.0
+var _side_w := 0.0
+var turns_played := 0       # for the hub test
 var _clip := ""
 var cam: Camera3D
 var _yaw := 0.0
@@ -70,6 +89,19 @@ var _hint: Label
 var _bubble: Label
 var _busy := false         # a transition is running
 var _boards := {}          # board id -> SubViewport (live screens)
+# polish (build 146)
+var _touch := {}           # touch index -> where the finger is now (pinch zoom)
+var _rings: Array = []     # [station, ring] floor markers
+var _prompt: Label         # what the nearest desk does, over it
+var _near := {}            # the station the player stands at, if any
+var _tall := {}            # space -> [[world xz, radius]]: posts the camera keeps in front of
+var _steps: AudioStreamPlayer
+var _step_streams: Array = []
+var _step_t := 0.0
+var _amb: AudioStreamPlayer
+var _amb_t := 8.0
+var _user_dist := CAM_DIST
+var _cards_l: Label3D
 
 
 func setup(m) -> void:
@@ -88,6 +120,10 @@ func setup(m) -> void:
 	add_child(cam)
 	_make_marker()
 	_make_hud()
+	_make_rings()
+	_hall_lamps()
+	_make_audio()
+	_tall["customs"] = [[Vector2(_cw(3.3, 0.8).x, _cw(3.3, 0.8).z), 0.35], [Vector2(_cw(7.3, 0.8).x, _cw(7.3, 0.8).z), 0.35]]
 	spawn("hall")
 
 
@@ -383,6 +419,7 @@ func _hall_props() -> void:
 	prop("pendant", t, Vector3(0, 4.35, 1.05))
 	prop("plant_leafy", t, Vector3(1.55, 0, 0.6))
 	_sign(t, "TROPHIES", Vector3(0, 2.75, 0), 64)
+	_cards_l = _sign(t, "", Vector3(0, 2.52, 0.32), 30, Color(1.0, 0.86, 0.5))
 	_station("cards", "hall", _hw(3.85, -13.0), _hdir(1, 0), _hw(5.5, -13.0, 1.2), 1.7, "cards", "Trophy cards")
 	# --- the race board: a big screen on the far wall, and the goals board beside it
 	var rb := Node3D.new()
@@ -441,6 +478,9 @@ func _hall_props() -> void:
 
 ## Fill the live screens: the race board, the goals board and the dealer's monitor.
 func refresh_boards() -> void:
+	if _cards_l:
+		var tr: GDScript = load("res://scripts/trophies.gd")
+		_cards_l.text = "%d / %d CARDS" % [game.save.trophies.size(), tr.defs().size()]
 	var r := _screen_root("race")
 	if r:
 		var bg := ColorRect.new()
@@ -771,17 +811,20 @@ func set_character(id: String) -> void:
 	_ch = Characters.make(id)
 	player.add_child(_ch)
 	_anim = Characters.anim(_ch)
-	_clip = ""
-	_play("idle")
+	_g = str(_anim.get_meta("g", "m"))
+	_sp = Characters.SPEEDS[_g]
+	_turning = ""
+	_jump_t = 0.0
+	_lat = 0.0
+	_strafe_to = Vector3.INF
 
 
-func _play(clip: String, speed := 1.0) -> void:
-	if _anim == null:
-		return
-	if clip != _clip:
-		_clip = clip
-		_anim.play(clip, 0.22)
-	_anim.speed_scale = speed
+func walk_speed() -> float:
+	return float(_sp.walk)
+
+
+func run_speed() -> float:
+	return float(_sp.run)
 
 
 ## Put the player at a place's entrance (or a given spot), facing into it.
@@ -789,6 +832,11 @@ func spawn(sp: String, at := Vector3.INF, face := Vector3.ZERO) -> void:
 	space = sp
 	_path = PackedVector3Array()
 	_target = ""
+	_speed = 0.0
+	_lat = 0.0
+	_strafe_to = Vector3.INF
+	_turning = ""
+	_turn_then = Callable()
 	if at == Vector3.INF:
 		if sp == "hall":
 			at = _hw(0, 34.5)
@@ -812,9 +860,16 @@ func set_active(on: bool) -> void:
 	if _hud:
 		_hud.visible = on
 	if on:
+		_dist = _user_dist
 		cam.make_current()
 		_place_cam(1.0)
 		refresh_boards()
+		if game.pad_mode:
+			_hint.text = "Left stick to walk  ·  Ⓐ to use  ·  Start for pause"
+		# coming back from a page: up out of black, so the cut to the walking camera is soft
+		if not _busy:
+			_fade.color.a = 1.0
+			create_tween().tween_property(_fade, "color:a", 0.0, 0.3)
 	else:
 		_press.clear()
 		_marker.visible = false
@@ -848,12 +903,17 @@ func _make_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = UI.theme()
 	_hud.add_child(root)
-	_hint = UI.label("Tap to walk  ·  Drag to look around", 16, Color(UI.TEXT, 0.8), UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	_hint = UI.label("Tap to walk  ·  Tap a desk, board or car to use it  ·  Drag to look around", 16, Color(UI.TEXT, 0.8), UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
 	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_hint.offset_top = -64
 	_hint.offset_bottom = -30
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_hint)
+	_prompt = UI.label("", 19, UI.CTA_TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	_prompt.add_theme_stylebox_override("normal", UI.sb(Color(1.0, 0.78, 0.36, 0.95), Color(0, 0, 0, 0), 16, 0, Vector4(16, 6, 16, 6)))
+	_prompt.visible = false
+	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_prompt)
 	_bubble = UI.label("", 20, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
 	_bubble.add_theme_stylebox_override("normal", UI.sb(Color(0.05, 0.06, 0.09, 0.82), Color(1, 1, 1, 0.16), 14, 1, Vector4(16, 6, 16, 6)))
 	_bubble.visible = false
@@ -873,6 +933,17 @@ func _make_hud() -> void:
 ## The menu hands its unhandled input here while the hub is up.
 func handle_input(event: InputEvent) -> bool:
 	if not active or _busy or _preview:
+		return false
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_START:
+		menu._go("settings")
+		return true
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_Y:
+		jump()
+		return true
+	if event.is_action_pressed("ui_accept") and not event is InputEventMouseButton:
+		if not _near.is_empty():
+			_go_station(_near)
+			return true
 		return false
 	var idx := -1
 	var pos := Vector2.ZERO
@@ -901,10 +972,15 @@ func handle_input(event: InputEvent) -> bool:
 		return false
 	if pressed:
 		_press[idx] = [pos, Time.get_ticks_msec(), false]
+		_touch[idx] = pos
+		if _press.size() == 2:
+			for k in _press:
+				_press[k][2] = true   # a second finger: a pinch, not a tap
 		return true
 	if released:
 		var pr = _press.get(idx)
 		_press.erase(idx)
+		_touch.erase(idx)
 		if pr != null and not pr[2] and Time.get_ticks_msec() - int(pr[1]) < 450:
 			tap(pos)
 		return true
@@ -916,8 +992,14 @@ func handle_input(event: InputEvent) -> bool:
 			_yaw -= motion.x * 0.0065
 			_pitch = clampf(_pitch + motion.y * 0.004, 0.05, 0.95)
 			_cam_follow = false
-		elif _press.size() == 2:
-			_dist = clampf(_dist - motion.y * 0.01, 2.6, 7.0)
+		elif _press.size() == 2 and _touch.size() == 2:
+			var ks := _touch.keys()
+			var before: float = (_touch[ks[0]] as Vector2).distance_to(_touch[ks[1]])
+			_touch[idx] = pos
+			var after: float = (_touch[ks[0]] as Vector2).distance_to(_touch[ks[1]])
+			_dist = clampf(_dist * before / maxf(after, 1.0), 2.6, 7.5)
+			_user_dist = _dist
+		_touch[idx] = pos
 		return true
 	return false
 
@@ -926,6 +1008,10 @@ func handle_input(event: InputEvent) -> bool:
 func tap(pos: Vector2) -> void:
 	var from := cam.project_ray_origin(pos)
 	var dir := cam.project_ray_normal(pos)
+	# a tap on the player: a jump
+	if _ray_sphere(from, dir, player.global_position + Vector3(0, 0.95, 0), 0.45) >= 0.0 and _path.is_empty() and _strafe_to == Vector3.INF:
+		jump()
+		return
 	var best := {}
 	var best_t := INF
 	for s in _all_stations():
@@ -993,6 +1079,18 @@ func walk_to(p: Vector3, action: String) -> void:
 	var map := get_world_3d().navigation_map
 	var from := player.global_position
 	var to := NavigationServer3D.map_get_closest_point(map, p)
+	_strafe_to = Vector3.INF
+	# a short step to the side is a sidestep, still facing the same way (the strafe clips)
+	var d := Vector3(to.x - from.x, 0, to.z - from.z)
+	var fwd := Vector3(sin(_heading), 0, cos(_heading))
+	if _speed < 0.3 and _turning == "" and d.length() > 0.25 and d.length() < 2.4 and absf(d.normalized().dot(fwd)) < 0.45:
+		_path = PackedVector3Array()
+		_strafe_to = Vector3(to.x, from.y, to.z)
+		_target = action
+		if action == "":
+			_face_dir = Vector3.ZERO
+		_cam_follow = true
+		return
 	_path = NavigationServer3D.map_get_path(map, from, to, true)
 	_pi = 0
 	_target = action
@@ -1024,41 +1122,15 @@ func _bubble_text(t: String) -> void:
 func _process(delta: float) -> void:
 	if not active:
 		return
-	var moving := false
-	if _path.size() >= 2 and _pi < _path.size():
-		var pos := player.global_position
-		var nxt: Vector3 = _path[_pi]
-		nxt.y = pos.y
-		var to := nxt - pos
-		var left := 0.0
-		for k in range(_pi, _path.size() - 1):
-			left += (_path[k] as Vector3).distance_to(_path[k + 1])
-		left += to.length()
-		var want := RUN if left > 7.0 else WALK
-		_speed = move_toward(_speed, want, delta * 6.0)
-		if to.length() < 0.12:
-			_pi += 1
-			if _pi >= _path.size():
-				_path = PackedVector3Array()
-				_arrive()
-		else:
-			var step := minf(_speed * delta, to.length())
-			player.global_position = pos + to.normalized() * step
-			var h := atan2(to.x, to.z)
-			_heading = lerp_angle(_heading, h, minf(1.0, delta * 10.0))
-			moving = true
-	if not moving:
-		_speed = move_toward(_speed, 0.0, delta * 8.0)
-		if _face_dir != Vector3.ZERO and _target == "":
-			_heading = lerp_angle(_heading, atan2(_face_dir.x, _face_dir.z), minf(1.0, delta * 8.0))
+	var moving := _locomote(delta)
+	var rs := _right_stick() if not _preview else Vector2.ZERO
+	if rs != Vector2.ZERO:
+		_yaw -= rs.x * delta * 2.2
+		_pitch = clampf(_pitch + rs.y * delta * 1.2, 0.05, 0.95)
+		_cam_follow = false
 	player.global_position.y = floor_y(space)
 	player.rotation.y = _heading
-	if _speed > 2.6:
-		_play("running", _speed / Characters.RUN_SPEED)
-	elif _speed > 0.2:
-		_play("walking", _speed / Characters.WALK_SPEED)
-	else:
-		_play("idle")
+	_animate(delta)
 	if _cam_follow and moving and not _preview:
 		_yaw = lerp_angle(_yaw, _heading + PI, minf(1.0, delta * 1.6))
 	_place_cam(delta)
@@ -1074,6 +1146,17 @@ func _process(delta: float) -> void:
 		_marker.visible = false
 	if _hint.modulate.a > 0.0 and moving:
 		_hint.create_tween().tween_property(_hint, "modulate:a", 0.0, 0.8)
+	_near = _nearest() if not moving else {}
+	for r in _rings:
+		var st: Dictionary = r[0]
+		(r[1] as MeshInstance3D).visible = st.space == space and not _preview
+		var want_n := 1.0 if (not _near.is_empty() and _near.id == st.id) else 0.0
+		var cur: float = move_toward(float(r[2]), want_n, delta * 4.0)
+		if cur != float(r[2]):
+			r[2] = cur
+			(r[1] as GeometryInstance3D).set_instance_shader_parameter("near", cur)
+	_update_prompt()
+	_sounds(delta, moving)
 
 
 func _arrive() -> void:
@@ -1082,23 +1165,43 @@ func _arrive() -> void:
 	_bubble_text("")
 	if action == "":
 		return
-	# turn to it, then use it
+	# turn to face it (a real turn on the spot when it's well round), then use it
 	var f := _face_dir
+	var err := wrapf(atan2(f.x, f.z) - _heading, -PI, PI)
+	if absf(err) > deg_to_rad(50.0):
+		_start_turn(err, func(): _use(action))
+		return
 	var tw := create_tween()
+	var h0 := _heading
 	tw.tween_method(func(k: float):
-		_heading = lerp_angle(_heading, atan2(f.x, f.z), k), 0.0, 1.0, 0.25)
+		_heading = h0 + err * k, 0.0, 1.0, 0.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_callback(func(): _use(action))
 
 
 func _use(action: String) -> void:
-	_play("idle")
 	match action:
 		"customs":
 			_travel("customs")
 		"hall":
 			_travel("hall")
 		_:
-			use_station.emit(action)
+			if action.begins_with("car:"):
+				use_station.emit(action)
+				return
+			# lean in toward the desk and dip to black, then the page opens out of it
+			_busy = true
+			_user_dist = _dist
+			var tw := create_tween()
+			tw.set_parallel(true)
+			tw.tween_property(self, "_dist", maxf(2.4, _dist * 0.6), 0.28).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+			tw.tween_property(_fade, "color:a", 1.0, 0.24).set_delay(0.06)
+			tw.set_parallel(false)
+			tw.tween_callback(func():
+				_busy = false
+				use_station.emit(action)
+				if not active:
+					_dist = _user_dist
+				create_tween().tween_property(_fade, "color:a", 0.0, 0.3))
 
 
 ## Through the doors: the roll-up doors lift, a fade, and the other place.
@@ -1140,6 +1243,17 @@ func _place_cam(delta: float) -> void:
 		local.z = clampf(local.z, r.position.y + 0.4, r.end.y - 0.4)
 		local.y = minf(local.y, float(b[2]) - 0.4)
 		want = reg.global_transform * local
+	# keep the camera this side of a post rather than behind it
+	for c in _tall.get(space, []):
+		var a2 := Vector2(tgt.x, tgt.z)
+		var b2 := Vector2(want.x, want.z)
+		var ab := b2 - a2
+		var l2 := ab.length_squared()
+		if l2 < 0.01:
+			continue
+		var tt := clampf((c[0] - a2).dot(ab) / l2, 0.0, 1.0)
+		if (a2 + ab * tt).distance_to(c[0]) < float(c[1]) + 0.25 and tt > 0.05:
+			want = tgt.lerp(want, clampf(tt - (float(c[1]) + 0.4) / sqrt(l2), 0.2, 1.0))
 	if delta >= 1.0:
 		cam.global_position = want
 	else:
@@ -1147,7 +1261,306 @@ func _place_cam(delta: float) -> void:
 	cam.look_at(tgt, Vector3.UP)
 
 
-# ------------------------------------------------------------------ character preview
+# ------------------------------------------------------------------ movement with weight (build 146)
+## One step of moving the player: the stick, a sidestep, or the path, with acceleration, braking
+## ahead of the stop, a limited turning rate (slower at a run), slowing while the heading is off,
+## and a turn on the spot before setting off the other way. Returns whether they're moving.
+func _locomote(delta: float) -> bool:
+	var map := get_world_3d().navigation_map
+	var pos := player.global_position
+	var want_dir := Vector3.ZERO
+	var want_speed := 0.0
+	var prev := _speed
+	if _jump_t > 0.0:
+		_jump_t -= delta
+	var stick := _stick() if (menu.modal == null and not _busy and not _preview) else Vector2.ZERO
+	if _turning != "":
+		_update_turn(delta)
+		_speed = move_toward(_speed, 0.0, DECEL * 2.0 * delta)
+		_yaw_rate = 0.0
+		return false
+	if stick != Vector2.ZERO:
+		_path = PackedVector3Array()
+		_strafe_to = Vector3.INF
+		_target = ""
+		_face_dir = Vector3.ZERO
+		_bubble_text("")
+		var cf := Vector3(-sin(_yaw), 0, -cos(_yaw))
+		var cr := Vector3(-cf.z, 0, cf.x)
+		want_dir = (cr * stick.x - cf * stick.y).normalized()
+		want_speed = run_speed() if stick.length() > 0.85 else walk_speed() * clampf(stick.length() / 0.6, 0.4, 1.0)
+		_cam_follow = true
+	elif _strafe_to != Vector3.INF:
+		# sidestep: the feet go sideways, the body keeps facing ahead
+		var to := Vector3(_strafe_to.x - pos.x, 0, _strafe_to.z - pos.z)
+		var left_v := Vector3(cos(_heading), 0, -sin(_heading))   # the character's left
+		var side := to.dot(left_v)
+		if absf(side) < 0.05 or to.length() < 0.06:
+			_lat = 0.0
+			_strafe_to = Vector3.INF
+			_arrive()
+			return false
+		var want_lat := signf(side) * minf(float(_sp.strafe), sqrt(2.0 * DECEL * absf(side)) + 0.1)
+		_lat = move_toward(_lat, want_lat, (ACCEL if absf(want_lat) > absf(_lat) else DECEL) * delta)
+		var np := pos + (left_v * _lat + to.normalized() * 0.0) * delta
+		player.global_position = NavigationServer3D.map_get_closest_point(map, np)
+		_speed = 0.0
+		return absf(_lat) > 0.05
+	elif _path.size() >= 2 and _pi < _path.size():
+		var nxt: Vector3 = _path[_pi]
+		var to := Vector3(nxt.x - pos.x, 0, nxt.z - pos.z)
+		while _pi < _path.size() - 1 and to.length() < 0.4:
+			_pi += 1
+			nxt = _path[_pi]
+			to = Vector3(nxt.x - pos.x, 0, nxt.z - pos.z)
+		var left := to.length()
+		for k in range(_pi, _path.size() - 1):
+			left += (_path[k] as Vector3).distance_to(_path[k + 1])
+		if _pi >= _path.size() - 1 and to.length() < 0.1:
+			player.global_position = Vector3(nxt.x, pos.y, nxt.z)
+			_path = PackedVector3Array()
+			_speed = 0.0
+			_arrive()
+			return false
+		want_dir = to.normalized()
+		var cruise := run_speed() if left > 7.0 else walk_speed()
+		want_speed = minf(cruise, sqrt(2.0 * DECEL * left) + 0.12)
+	_lat = move_toward(_lat, 0.0, DECEL * delta)
+	if want_dir != Vector3.ZERO:
+		var err := wrapf(atan2(want_dir.x, want_dir.z) - _heading, -PI, PI)
+		# from a standstill, well round: a turn on the spot first (for the stick only a U-turn)
+		if _speed < 0.3 and absf(err) > deg_to_rad(120.0 if stick != Vector2.ZERO else 65.0):
+			_start_turn(err)
+			return false
+		var rate := lerpf(TURN_WALK, TURN_RUN, clampf(_speed / run_speed(), 0.0, 1.0))
+		var dh := clampf(err, -rate * delta, rate * delta)
+		_heading += dh
+		_yaw_rate = lerpf(_yaw_rate, dh / maxf(delta, 0.0001), minf(1.0, delta * 10.0))
+		want_speed *= clampf(cos(err), 0.3, 1.0)
+	else:
+		_yaw_rate = lerpf(_yaw_rate, 0.0, minf(1.0, delta * 8.0))
+		if _face_dir != Vector3.ZERO and _target == "":
+			_heading = lerp_angle(_heading, atan2(_face_dir.x, _face_dir.z), minf(1.0, delta * 4.0))
+	if _jump_t > 0.0:
+		want_speed = 0.0
+	_speed = move_toward(_speed, want_speed, (ACCEL if want_speed > _speed else DECEL) * delta)
+	_accel = lerpf(_accel, (_speed - prev) / maxf(delta, 0.0001), minf(1.0, delta * 6.0))
+	if _speed > 0.01:
+		var np := pos + Vector3(sin(_heading), 0, cos(_heading)) * _speed * delta
+		player.global_position = NavigationServer3D.map_get_closest_point(map, np)
+	return _speed > 0.05
+
+
+## A turn on the spot toward err (radians, left +): the 90 or (men) 180 degree clip, its own
+## turn curve scaled to the angle wanted; then is called when it's done.
+func _start_turn(err: float, then := Callable()) -> void:
+	var turns: Dictionary = Characters.TURNS[_g]
+	var best := ""
+	var best_d := INF
+	for clip in turns:
+		var a := deg_to_rad(float(turns[clip]))
+		if signf(a) != signf(err):
+			continue
+		var dd := absf(absf(a) - absf(err))
+		if dd < best_d:
+			best_d = dd
+			best = clip
+	if best == "" or _anim == null:
+		_heading += err
+		if then.is_valid():
+			then.call()
+		return
+	_turning = best
+	turns_played += 1
+	_turn_t = 0.0
+	_turn_from = _heading
+	_turn_k = clampf(err / deg_to_rad(float(turns[best])), 0.55, 1.4)
+	_turn_then = then
+	_speed = 0.0
+	_anim.set("parameters/turnsel/transition_request", best)
+	_anim.set("parameters/turnspeed/scale", TURN_CLIP_SPEED)
+	_anim.set("parameters/turn/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+
+func _update_turn(delta: float) -> void:
+	_turn_t += delta * TURN_CLIP_SPEED
+	var an := _anim.get_animation(_turning) if _anim else null
+	var length := an.length if an else 0.0
+	_heading = _turn_from + Characters.turn_yaw(an, _turn_t) * _turn_k
+	# done a touch before the clip ends, so walking blends in as the last step lands
+	if _turn_t >= length - 0.12:
+		_heading = _turn_from + Characters.turn_yaw(an, length) * _turn_k
+		_turning = ""
+		var then := _turn_then
+		_turn_then = Callable()
+		if then.is_valid():
+			then.call()
+
+
+## Jump on the spot (tap your own character, or Y on a pad, or after picking a character).
+func jump() -> void:
+	if _anim == null or _jump_t > 0.0 or _turning != "":
+		return
+	var an := _anim.get_animation("jump")
+	_jump_t = an.length if an else 1.5
+	_anim.set("parameters/jump/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+
+
+## Feed the blend tree, and lean the body into turns and with a change of speed.
+func _animate(delta: float) -> void:
+	if _anim == null:
+		return
+	var run := run_speed()
+	_anim.set("parameters/loco/blend_position", minf(_speed, run))
+	_anim.set("parameters/ts/scale", maxf(1.0, _speed / run))
+	_anim.set("parameters/strafe/blend_position", _lat)
+	var w := absf(_lat) / maxf(absf(_lat) + _speed, 0.001) if (absf(_lat) + _speed) > 0.02 else 0.0
+	_side_w = move_toward(_side_w, w, delta * 5.0)
+	_anim.set("parameters/side/blend_amount", _side_w)
+	var roll := clampf(-_yaw_rate * _speed * 0.03, -0.13, 0.13)
+	var pitch := clampf(_accel * 0.022, -0.05, 0.07)
+	_ch.rotation.z = lerpf(_ch.rotation.z, roll, minf(1.0, delta * 6.0))
+	_ch.rotation.x = lerpf(_ch.rotation.x, pitch, minf(1.0, delta * 6.0))
+
+
+# ------------------------------------------------------------------ polish (build 146)
+const RING := """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+instance uniform float near = 0.0;
+void fragment() {
+	float d = length(UV - 0.5) * 2.0;
+	float band = smoothstep(0.66, 0.78, d) * (1.0 - smoothstep(0.86, 0.98, d));
+	float inner = (1.0 - smoothstep(0.0, 0.8, d)) * 0.18;
+	float pulse = 0.55 + 0.45 * sin(TIME * 2.6);
+	float a = band * (0.35 + 0.65 * near) * mix(pulse, 1.0, near) + inner * near;
+	ALBEDO = vec3(1.0, 0.72, 0.32) * a * 1.4;
+}
+"""
+
+
+## A soft gold ring on the floor where each desk, board and door is used from: it pulses
+## gently, and lights up when the player stands on it.
+func _make_rings() -> void:
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1.3, 1.3)
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = RING
+	pm.material = sm
+	for st in stations:
+		var mi := MeshInstance3D.new()
+		mi.mesh = pm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		mi.global_position = Vector3(st.stand.x, floor_y(st.space) + 0.012, st.stand.z)
+		_rings.append([st, mi, 0.0])
+
+
+## Warm light pooled on the desks, the lounge and the locker, so the hub's corners read
+## (Medium and High: plain omni lights, no shadows).
+func _hall_lamps() -> void:
+	if int(game.quality()) < 1:
+		return
+	for l in [[-5.75, -13.0, 2.7, 6.0, 1.6], [5.1, -13.0, 2.7, 6.0, 1.6], [4.9, 24.0, 2.6, 6.5, 1.5], [-5.1, 24.0, 2.6, 5.5, 1.3], [5.9, 22.5, 1.5, 3.0, 0.9]]:
+		var o := OmniLight3D.new()
+		o.light_color = Color(1.0, 0.8, 0.58)
+		o.omni_range = l[3]
+		o.omni_attenuation = 1.4
+		o.light_energy = l[4]
+		o.light_specular = 0.4
+		o.shadow_enabled = false
+		add_child(o)
+		o.global_position = _hw(l[0], l[1], l[2])
+
+
+func _make_audio() -> void:
+	for k in 3:
+		var w := load("res://assets/sfx/hub/step_%d.wav" % (k + 1))
+		if w:
+			_step_streams.append(w)
+	_steps = AudioStreamPlayer.new()
+	_steps.max_polyphony = 2
+	add_child(_steps)
+	_amb = AudioStreamPlayer.new()
+	add_child(_amb)
+
+
+func _sfx_db() -> float:
+	var v = game.setting("sfx") if game.has_method("setting") else 0.9
+	return linear_to_db(maxf(0.01, float(v) if v != null else 0.9))
+
+
+## Footfalls in time with the walk or run cycle, and now and then an impact wrench in the shop.
+func _sounds(delta: float, moving: bool) -> void:
+	var v := maxf(_speed, absf(_lat))
+	if (v > 0.25 or _turning != "") and _anim and not _step_streams.is_empty() and _jump_t <= 0.0:
+		# a footfall per stride: 0.79 m at a walk, 1.41 m at a run (the clips' own steps)
+		var stride := lerpf(0.79, 1.41, clampf((v - walk_speed()) / (run_speed() - walk_speed()), 0.0, 1.0))
+		_step_t += (delta / 0.42) if _turning != "" else (v * delta / stride)
+		if _step_t >= 1.0:
+			_step_t -= 1.0
+			_steps.stream = _step_streams[randi() % _step_streams.size()]
+			_steps.pitch_scale = randf_range(0.9, 1.1) * (1.05 if v > 2.6 else 1.0)
+			_steps.volume_db = (-13.0 if v > 2.6 else (-19.0 if _turning != "" else -17.0)) + _sfx_db()
+			_steps.play()
+	else:
+		_step_t = 0.0
+	if space == "customs":
+		_amb_t -= delta
+		if _amb_t <= 0.0:
+			_amb_t = randf_range(14.0, 30.0)
+			_amb.stream = load("res://assets/sfx/others/impact_wrench_0%d.ogg" % (1 + randi() % 2))
+			_amb.volume_db = -22.0 + _sfx_db()
+			_amb.pitch_scale = randf_range(0.95, 1.05)
+			_amb.play()
+
+
+## The stick (or arrow keys, D-pad): walk straight where it points, relative to the camera.
+func _stick() -> Vector2:
+	var v := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
+	for j in Input.get_connected_joypads():
+		var a := Vector2(Input.get_joy_axis(j, JOY_AXIS_LEFT_X), Input.get_joy_axis(j, JOY_AXIS_LEFT_Y))
+		if a.length() > v.length():
+			v = a
+	return v if v.length() > 0.2 else Vector2.ZERO
+
+
+func _right_stick() -> Vector2:
+	for j in Input.get_connected_joypads():
+		var a := Vector2(Input.get_joy_axis(j, JOY_AXIS_RIGHT_X), Input.get_joy_axis(j, JOY_AXIS_RIGHT_Y))
+		if a.length() > 0.2:
+			return a
+	return Vector2.ZERO
+
+
+## The station whose spot the player stands on (within 1.6 m), in this place.
+func _nearest() -> Dictionary:
+	var best := {}
+	var bd := 1.6
+	for st in _all_stations():
+		if st.space != space:
+			continue
+		var d := Vector2(st.stand.x - player.global_position.x, st.stand.z - player.global_position.z).length()
+		if d < bd:
+			bd = d
+			best = st
+	return best
+
+
+func _update_prompt() -> void:
+	var show := not _near.is_empty() and _target == "" and _path.is_empty() and not _busy and menu.modal == null
+	if show:
+		var at: Vector3 = _near.pick + Vector3(0, 0.55, 0)
+		if cam.is_position_behind(at):
+			show = false
+		else:
+			_prompt.text = ("Ⓐ  " + str(_near.label)) if game.pad_mode else (str(_near.label) + "  ›")
+			_prompt.reset_size()
+			_prompt.position = cam.unproject_position(at) - _prompt.size * Vector2(0.5, 1.0)
+	_prompt.visible = show
+
+
+
 var _preview := false
 
 
