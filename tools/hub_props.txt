@@ -1,0 +1,4 @@
+1:41:desk_black:1.6 1:218:desk_wood:1.5 1:193:gaming_chair:1.32 1:220:office_chair 1:22:monitor_curved:1.0 1:48:monitor 1:196:keyboard 1:23:laptop
+1:173:cup_gold:0.42 1:181:cup_silver:0.42 1:197:cup_bronze:0.42 1:174:plinth_gold:0.36 1:182:plinth_silver:0.36 1:198:plinth_bronze:0.36 1:175:medal_a 1:183:medal_b 1:199:medal_c
+1:2:locker:2.0 1:115:sofa 1:258:jukebox 1:24:foosball 1:90:coffee_machine 1:84:side_table 1:34:plant_tall 1:35:plant_palm 1:50:plant_leafy 1:119:rug:3.2 1:225:clock:0.6 1:226:pendant:1.2 1:163:art_city:2.4 1:207:art_river:2.0 1:12:fridge 1:52:bin 1:47:floor_lamp 1:309:corkboard:1.4
+1:11:drawer_chest:1.2 1:88:drawer_cab 27:8:car_battery:0.32 27:10:extinguisher:0.6 27:6:generator:0.8 27:11:first_aid:0.4 27:16:wrench:0.3 31:28:cable_reel:0.6 31:33:gear:0.4 31:35:bolts:0.25 22:43:crate:1.0

@@ -81,14 +81,37 @@ func _run() -> void:
 	menu = (load("res://scenes/menu.tscn") as PackedScene).instantiate()
 	root.add_child(menu)
 	await _frames(3)
-	# first launch: the starter choice
-	print("ACTION starter modal: choose first car")
-	var sc := _page_controls()
-	for c in sc:
-		if c is Button and c.text.to_upper() == "CHOOSE":
+	# first launch: the character (build 145), then the starter car
+	for step in ["character modal: choose", "starter modal: choose first car"]:
+		print("ACTION " + step)
+		var sc := _page_controls()
+		for c in sc:
+			if c is Button and c.text.to_upper() == "CHOOSE":
+				_press(c)
+				break
+		await _frames(3)
+	print("STATE character=%s" % game.save.character)
+	# the hub's own dialogs: the character picker at the locker and a tapped car
+	for dlg in ["locker", "car"]:
+		menu._go("home")
+		await _frames(2)
+		if dlg == "locker":
+			menu._character_modal(false)
+		else:
+			menu._hub_car_modal(game.current())
+		await _frames(2)
+		for c in _page_controls():
+			if not is_instance_valid(c) or not c.is_visible_in_tree() or (c is BaseButton and c.disabled):
+				continue
+			var lab := _label(c)
+			if lab.to_upper() in ["CHOOSE", "KEEP CURRENT", "CLOSE", "TUNE & UPGRADE", "DRIVE THIS CAR"]:
+				continue
+			print("ACTION hub %s: %s" % [dlg, lab])
 			_press(c)
-			break
-	await _frames(3)
+			await _frames(1)
+		menu._close_modal()
+		menu.hub.preview(false)
+		await _frames(2)
 	print("STATE owned=%d current=%s money=%d" % [game.save.owned.size(), game.current(), game.money()])
 	game.add_money(3000000)
 	# every page, and the sub-states that change what a page shows

@@ -20,6 +20,11 @@ var game
 var ui: Control
 var content: Control
 var page := "home"
+const Hub = preload("res://scripts/hub.gd")
+const Characters = preload("res://scripts/characters.gd")
+var hub                     # the walkable garage (build 145); page "home" is walking in it
+var _stage := Transform3D() # where the showroom stage stands: the hall's plinth, or the shop's bay
+var _hub_hud: Control
 var nav_buttons := {}
 var money_l: Label
 var toast_box: Control
@@ -97,6 +102,12 @@ func _ready() -> void:
 		game.music.play("menu")
 	_showroom()
 	_build_ui()
+	hub = Hub.new()
+	hub.name = "Hub"
+	add_child(hub)
+	hub.setup(self)
+	hub.use_station.connect(_hub_use)
+	_build_hub_hud()
 	_apply_safe_area()
 	_opening()
 	game.money_changed.connect(func(_v): _refresh_money())
@@ -116,7 +127,10 @@ func _ready() -> void:
 		ota.check()
 		_update_card.call_deferred()
 	_load_quick_picks()
-	if not game.save.starter or game.save.owned.is_empty():
+	if str(game.save.character) == "":
+		# build 145: who walks the garage comes first, then the first car
+		_character_modal(true)
+	elif not game.save.starter or game.save.owned.is_empty():
 		_starter_modal()
 	else:
 		# back where the race was started from (career event list, quick race, goals),
@@ -171,6 +185,68 @@ func _ready() -> void:
 		_check_cards()))
 	if OS.get_environment("APEX_MENU_SHOTS") != "":
 		_menu_shots.call_deferred(OS.get_environment("APEX_MENU_SHOTS").split(","))
+	if OS.get_environment("APEX_HUB_TEST") != "":
+		_hub_test.call_deferred()
+
+
+## Headless check of the hub (build 145): from the hall's doors the player walks to every desk,
+## board, locker and doorway in turn, and each must open what it stands for.
+func _hub_test() -> void:
+	for i in 10:
+		await get_tree().process_frame
+	if str(game.save.character) == "":
+		game.save.character = str(Characters.ids()[0])
+		_close_modal()
+		hub.preview(false)
+	if not game.save.starter or game.save.owned.is_empty():
+		game.give_car(game.starter_choices()[0])
+		game.save.starter = true
+		_close_modal()
+	_go("home")
+	Engine.time_scale = 4.0
+	var ok := 0
+	var bad := 0
+	var order := ["dealer", "cards", "race", "daily", "locker", "car", "to_customs", "toolbox", "office", "to_hall"]
+	for sid in order:
+		var st: Dictionary = {}
+		for s in hub._all_stations():
+			if s.id == sid or (sid == "car" and str(s.id) == "plinth"):
+				st = s
+		if st.is_empty():
+			print("HUB TEST: %s MISSING" % sid)
+			bad += 1
+			continue
+		var t0 := Time.get_ticks_msec()
+		hub._go_station(st)
+		var done := false
+		for f in 2400:
+			await get_tree().process_frame
+			var act: String = st.action
+			if act.begins_with("car:") or act == "locker":
+				done = modal != null
+			elif act == "customs" or act == "hall":
+				done = hub.space == act and not hub._busy
+			else:
+				done = page == act
+			if done:
+				break
+		var secs := (Time.get_ticks_msec() - t0) * 0.004
+		if done:
+			ok += 1
+			print("HUB TEST: %s OK (%.1fs walk)" % [sid, secs])
+		else:
+			bad += 1
+			print("HUB TEST: %s FAILED at %s page=%s pos=%s" % [sid, hub.space, page, hub.player.global_position])
+		if modal:
+			_close_modal()
+			hub.preview(false)
+		if page != "home":
+			_go("home")
+		for f in 10:
+			await get_tree().process_frame
+	Engine.time_scale = 1.0
+	print("HUB TEST DONE ok=%d bad=%d" % [ok, bad])
+	get_tree().quit()
 
 
 func _menu_shots(pages: PackedStringArray) -> void:
@@ -179,6 +255,17 @@ func _menu_shots(pages: PackedStringArray) -> void:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png("/tmp/menu/00_start.png")
+	if str(game.save.character) == "":
+		# shots and tests skip the character pick (build 145): APEX_CHARACTER or the first
+		var chosen := OS.get_environment("APEX_CHARACTER")
+		game.save.character = chosen if not Characters.info(chosen).is_empty() else str(Characters.ids()[0])
+		hub.set_character(str(game.save.character))
+		_close_modal()
+		hub.preview(false)
+		if not game.save.starter:
+			_starter_modal()
+		for i in 4:
+			await get_tree().process_frame
 	if modal and not game.save.starter:
 		game.give_car(game.starter_choices()[0])
 		game.save.starter = true
@@ -242,6 +329,44 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	var n := 1
 	for p in pages:
 		var parts := p.split(":")
+		if parts[0] == "hub" or parts[0] == "charsel":
+			# the walking garage (build 145): hub:<hall|customs>:<x>:<z>:<facing deg>[:<cam yaw deg>:<pitch>:<dist>]
+			# in the place's own frame; charsel[:<id>] the character picker
+			_go("home")
+			if parts[0] == "charsel":
+				_character_modal(false)
+				if parts.size() > 1:
+					hub.set_character(parts[1])
+			else:
+				var sp := parts[1]
+				if hub.space != sp:
+					hub.spawn(sp)
+					hub_space_changed(sp)
+				var at: Vector3 = hub._hw(float(parts[2]), float(parts[3])) if sp == "hall" else hub._cw(float(parts[2]), float(parts[3]))
+				var face_a := deg_to_rad(float(parts[4])) if parts.size() > 4 else 0.0
+				var face: Vector3 = (hub._hdir(sin(face_a), cos(face_a)) if sp == "hall" else Vector3(sin(face_a), 0, cos(face_a)))
+				hub.spawn(sp, at, face)
+				if parts.size() > 5:
+					hub._yaw = hub._heading + PI + deg_to_rad(float(parts[5]))
+					hub._pitch = float(parts[6]) if parts.size() > 6 else hub._pitch
+					hub._dist = float(parts[7]) if parts.size() > 7 else hub._dist
+					hub._place_cam(1.0)
+			for i in 30:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_%s.png" % [n, p.replace(":", "_")])
+			if OS.get_environment("APEX_HUB_BOARDS") != "":
+				for k in hub._boards:
+					hub._boards[k].get_texture().get_image().save_png("/tmp/menu/board_%s.png" % k)
+				hub.player.get_node("Blob").visible = false
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_noblob.png" % n)
+			n += 1
+			if parts[0] == "charsel":
+				_close_modal()
+				hub.preview(false)
+			continue
 		if parts[0] == "cardview":
 			_go("cards")
 			_card_modal(Trophies.def(parts[1]))
@@ -915,13 +1040,17 @@ func _place_cam() -> void:
 		var tgt := Vector3(0, 0.55, 0)
 		# stay inside the garage hall (build 132): under its ceiling and clear of the side walls
 		var dist := minf(_orb_dist, minf(6.4 / maxf(sin(_orb_pitch), 0.01), 14.0 / maxf(cos(_orb_pitch), 0.01)))
-		cam.position = tgt + Vector3(sin(_orb_yaw) * cos(_orb_pitch), sin(_orb_pitch), cos(_orb_yaw) * cos(_orb_pitch)) * dist
-		cam.look_at(tgt, Vector3.UP)
+		if _stage != Transform3D():
+			dist = minf(dist, 4.2)   # the shop is smaller than the hall
+		cam.position = _stage * (tgt + Vector3(sin(_orb_yaw) * cos(_orb_pitch), sin(_orb_pitch), cos(_orb_yaw) * cos(_orb_pitch)) * dist)
+		cam.look_at(_stage * tgt, Vector3.UP)
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
 		return
-	cam.position = Vector3(-d * 0.62, d * CAM_RISE, d * 0.78)
-	cam.look_at(Vector3(0, 0.5, 0), Vector3.UP)
+	if _stage != Transform3D():
+		d = minf(d, 8.5)
+	cam.position = _stage * Vector3(-d * 0.62, d * CAM_RISE, d * 0.78)
+	cam.look_at(_stage * Vector3(0, 0.5, 0), Vector3.UP)
 	# push the car toward the right of the screen, the panels live on the left; the dealer
 	# puts it in the middle, a little up from the car strip along the bottom
 	cam.h_offset = -(_cam_len * 0.62 + 1.6) * (1.0 - _cam_center)
@@ -996,6 +1125,8 @@ func _process(delta: float) -> void:
 	if _inspect:
 		_inspect_pad(delta)
 		return
+	if hub and hub.space == "customs":
+		return   # the car stands still in the service bay
 	# slow turntable; a swipe across the showroom spins it and it eases back to the slow turn
 	var rs := 0.0
 	for j in Input.get_connected_joypads():
@@ -1040,6 +1171,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif page != "home":
 			UI._click()
 			_go("home")
+		else:
+			# in the hub, Back is the pause: the settings
+			UI._click()
+			_go("settings")
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventJoypadButton and event.pressed and modal == null:
@@ -1052,6 +1187,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			UI._click()
 			_go(order[(k - 1 + order.size()) % order.size()])
 	if modal:
+		return
+	if page == "home" and hub and hub.handle_input(event):
+		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch:
 		var vs := get_viewport().get_visible_rect().size
@@ -1159,7 +1297,7 @@ func _build_ui() -> void:
 	ui.add_child(rail)
 	nav_rail = rail
 	# update 101 (Jesse): the race modes moved behind one Race button, so the rail is six words
-	for item in [["home", "Home"], ["race", "Race"], ["garage", "Garage"], ["dealer", "Dealer"], ["daily", "Goals"], ["cards", "Trophies"], ["settings", "Settings"]]:
+	for item in [["home", "Garage"], ["race", "Race"], ["garage", "Workshop"], ["dealer", "Dealer"], ["daily", "Goals"], ["cards", "Trophies"], ["settings", "Settings"]]:
 		var b := Button.new()
 		b.text = item[1]
 		# bigger words and taller rows, easier to hit on a phone (build 35, Jesse)
@@ -1249,6 +1387,202 @@ func _build_ui() -> void:
 	toast_box.custom_minimum_size = Vector2(520, 0)
 	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(toast_box)
+
+
+# ------------------------------------------------------------------ the hub (build 145)
+## The few controls over the walking garage: the pause (the settings) in the top corner.
+func _build_hub_hud() -> void:
+	_hub_hud = Control.new()
+	_hub_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hub_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(_hub_hud)
+	ui.move_child(_hub_hud, content.get_index())
+	var pause := Button.new()
+	pause.text = "II   Pause"
+	pause.add_theme_font_override("font", UI.display(700))
+	pause.add_theme_font_size_override("font_size", 22)
+	pause.custom_minimum_size = Vector2(150, 54)
+	pause.position = Vector2(22, 20)
+	UI.paint(pause, true, Color(0.05, 0.06, 0.09, 0.72), 27, Vector4(18, 8, 20, 8), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.TEXT, Color(1, 1, 1, 0.18))
+	pause.pressed.connect(func():
+		UI._click()
+		_go("settings"))
+	_hub_hud.add_child(pause)
+	_hub_hud.visible = false
+
+
+## Walking (the hub) or a page: the hub's camera and player, or the showroom camera.
+func _hub_on(on: bool) -> void:
+	if hub == null:
+		return
+	if _hub_hud:
+		_hub_hud.visible = on
+	if on == hub.active:
+		return
+	hub.set_active(on)
+	if on:
+		var cur: String = game.current()
+		if cur != "" and show_id != cur:
+			show_car(cur)
+	else:
+		cam.make_current()
+		_place_cam()
+
+
+## A desk, board, locker or car the player walked up to.
+func _hub_use(action: String) -> void:
+	if modal or page != "home":
+		return
+	if action.begins_with("car:"):
+		_hub_car_modal(action.substr(4))
+		return
+	UI._click()
+	match action:
+		"locker":
+			_character_modal(false)
+		_:
+			_go(action)
+
+
+## Through the doors to Lo-Fi Customs and back: the showroom stage (the car, and where the page
+## camera looks from) moves to the shop's service bay with the player.
+func hub_space_changed(to: String) -> void:
+	if to == "customs":
+		var bay: Vector3 = hub.bay_xf().origin
+		_stage = Transform3D(Basis(Vector3.UP, atan2(0.78, -0.62)), bay)
+		turntable.global_transform = Transform3D(Basis(Vector3.UP, PI + 0.35), bay)   # nose to the doors
+	else:
+		_stage = Transform3D()
+		turntable.global_transform = Transform3D(Basis(Vector3.UP, _spin), Vector3.ZERO)
+	var cur: String = game.current()
+	if cur != "" and show_id != cur:
+		show_car(cur)
+
+
+## Tapped a car in the hall: drive it, or take it to the workshop.
+func _hub_car_modal(id: String) -> void:
+	var b: Dictionary = game.base(id)
+	var cur: bool = id == game.current()
+	var v := _modal(460)
+	v.add_child(UI.heading(str(b.name), 34))
+	v.add_child(UI.label("Your car right now" if cur else "Parked in your garage", 16, UI.MUTED, UI.body(600)))
+	if not cur:
+		v.add_child(UI.button("Drive this car", func():
+			game.set_current(id)
+			_close_modal()
+			show_car(id)
+			_toast("%s is on the stand" % b.name), true, 0, 52))
+	v.add_child(UI.button("Tune & upgrade", func():
+		if not cur:
+			game.set_current(id)
+		_close_modal()
+		_go("garage"), cur, 0, 48))
+	v.add_child(UI.button("Close", _close_modal, false, 0, 44))
+
+
+var _ch_filter := "all"
+var _ch_list: Array = []
+var _ch_idx := 0
+
+
+## Pick who walks the garage: on the first start, and at the locker. The character stands in front
+## of the camera; the arrows step through the outfits.
+func _character_modal(first: bool) -> void:
+	_close_modal()
+	page = "home"
+	_set_full(true, 1.0)
+	_hub_on(true)
+	if _hub_hud:
+		_hub_hud.visible = false
+	var was: String = str(game.save.character)
+	hub.preview(true, first)
+	modal = Control.new()
+	modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui.add_child(modal)
+	var p := UI.panel(Vector4(30, 20, 30, 22), Color(0.07, 0.08, 0.11, 0.9), 22)
+	p.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	p.custom_minimum_size = Vector2(760, 0)
+	p.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.offset_left = -380
+	p.offset_right = 380
+	p.offset_bottom = -18
+	modal.add_child(p)
+	var v := UI.vbox(10)
+	p.add_child(v)
+	var top := UI.hbox(14)
+	v.add_child(top)
+	var ttl := UI.label("Choose your driver" if first else "Change character", 30, UI.TEXT, UI.display(700))
+	ttl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(ttl)
+	var chips := {}
+	for f in [["all", "All"], ["m", "Men"], ["f", "Women"]]:
+		var key: String = f[0]
+		var cb := Button.new()
+		cb.text = f[1]
+		cb.custom_minimum_size = Vector2(92, 42)
+		cb.add_theme_font_override("font", UI.display(600))
+		cb.add_theme_font_size_override("font_size", 18)
+		top.add_child(cb)
+		chips[key] = cb
+	var row := UI.hbox(16)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(row)
+	var prev := UI.button("‹", func(): pass, false, 76, 64)
+	row.add_child(prev)
+	var mid := UI.vbox(2)
+	mid.custom_minimum_size = Vector2(300, 0)
+	row.add_child(mid)
+	var nm := UI.label("", 34, UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	mid.add_child(nm)
+	var cnt := UI.label("", 15, UI.MUTED, UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	mid.add_child(cnt)
+	var nxt := UI.button("›", func(): pass, false, 76, 64)
+	row.add_child(nxt)
+	var choose := UI.button("Choose", func(): pass, true, 190, 60)
+	row.add_child(choose)
+	var show := func():
+		var id: String = _ch_list[_ch_idx]
+		nm.text = Characters.display_name(id)
+		cnt.text = "%s  ·  %d of %d" % ["Man" if Characters.gender(id) == "m" else "Woman", _ch_idx + 1, _ch_list.size()]
+		hub.set_character(id)
+	var refilter := func(f: String, keep: String):
+		_ch_filter = f
+		_ch_list = Characters.ids().filter(func(i): return f == "all" or Characters.gender(i) == f)
+		_ch_idx = maxi(_ch_list.find(keep), 0)
+		for k in chips:
+			UI.paint(chips[k], k == f, UI.CTA, 21, Vector4(12, 6, 12, 6), UI.CTA_TEXT, Color(1, 1, 1, 0.06), Color(1, 1, 1, 0.14), UI.MUTED)
+		show.call()
+	for k in chips:
+		var key: String = k
+		(chips[k] as Button).pressed.connect(func():
+			UI._click()
+			refilter.call(key, _ch_list[_ch_idx] if not _ch_list.is_empty() else ""))
+	prev.pressed.connect(func():
+		_ch_idx = (_ch_idx - 1 + _ch_list.size()) % _ch_list.size()
+		show.call())
+	nxt.pressed.connect(func():
+		_ch_idx = (_ch_idx + 1) % _ch_list.size()
+		show.call())
+	choose.pressed.connect(func():
+		game.save.character = _ch_list[_ch_idx]
+		game.save_game()
+		_close_modal()
+		hub.preview(false)
+		if first and (not game.save.starter or game.save.owned.is_empty()):
+			_starter_modal()
+		else:
+			_go("home"))
+	if not first:
+		var cancel := UI.button("Keep current", func():
+			hub.set_character(was)
+			_close_modal()
+			hub.preview(false)
+			_go("home"), false, 0, 42)
+		v.add_child(cancel)
+	refilter.call("all", was if was != "" else str(Characters.ids()[0]))
+	UI.fade_in(modal, 0.25)
 
 
 ## Cold start: the key art with "Tap to start". Returning from a race skips it.
@@ -1569,7 +1903,7 @@ func _go(p: String) -> void:
 	if p == "garage" and page != "garage":
 		_garage_from = page if page not in ["", "dealer"] else "home"
 	# the garage keeps its car to the right of its panel; the dealer and Race screen centre it
-	_set_full(p in FULL, 0.3 if p == "garage" else 1.0)
+	_set_full(p in FULL or p == "home", 0.3 if p == "garage" else 1.0)
 	if is_instance_valid(upd_card):
 		upd_card.visible = not p in FULL
 	_refresh = p == page and content.get_child_count() > 0
@@ -1577,6 +1911,7 @@ func _go(p: String) -> void:
 	if _refresh and is_instance_valid(_page_sc):
 		keep = _page_sc.scroll_vertical
 	page = p
+	_hub_on(p == "home")
 	for k in nav_buttons:
 		var b: Button = nav_buttons[k]
 		UI.paint(b, k == _nav_key(p), Color(0, 0, 0, 0), 10, Vector4(14, 8, 14, 8), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)
@@ -1586,7 +1921,7 @@ func _go(p: String) -> void:
 	_clear()
 	match p:
 		"home":
-			_page_home()
+			pass   # the hub: walking round the garage (build 145)
 		"race":
 			_page_race()
 		"career":

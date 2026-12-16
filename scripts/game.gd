@@ -251,7 +251,7 @@ func default_save() -> Dictionary:
 		"career": {}, "champ": {}, "records": {}, "variants": [], "daily": {"date": "", "done": []}, "series_done": [], "drift": {}, "drag": {},
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "gifts": [], "profile": {"name": "", "emblem": "piston_skull"},
-		"rivals": {}, "nemesis": "", "special": {}, "trophies": [], "trophy_new": [],
+		"rivals": {}, "nemesis": "", "special": {}, "trophies": [], "trophy_new": [], "character": "",
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps60": false, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -411,6 +411,9 @@ func _sanitize() -> void:
 			save[k] = def[k]
 	save.money = maxi(int(save.money), 0)
 	save.xp = maxi(int(save.xp), 0)
+	# the hub's walking character (build 145): one of the list, or none yet (asked on start)
+	if save.character != "" and (load("res://scripts/characters.gd") as GDScript).info(save.character).is_empty():
+		save.character = ""
 	# drag runs before build 39 could log a negative distance
 	if save.stats.has("distance"):
 		save.stats.distance = maxf(float(save.stats.distance), 0.0)
