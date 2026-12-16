@@ -45,6 +45,7 @@ uniform float far = 120.0;
 uniform float fps = 15.0;
 // update 63: up to four spots where something just happened (xyz, w = how excited, 0..1)
 uniform vec4 burst[4];
+varying float foot;
 
 vec3 xf(vec4 r0, vec4 r1, vec4 r2, vec4 v) {
 	return vec3(dot(r0, v), dot(r1, v), dot(r2, v));
@@ -85,6 +86,7 @@ void vertex() {
 		p.y += 0.13 * ex * max(sin(TIME * 8.5 + c.z * 1.7), 0.0);
 	}
 	VERTEX = p * clamp((far - d) / 15.0, 0.0, 1.0);
+	foot = p.y;
 	NORMAL = normalize(n);
 	// this person's colour sheet: 2 x 6 cells of the atlas, each the used corner of one sheet
 	float cell = floor(c.w);
@@ -94,7 +96,9 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = texture(pal, UV).rgb;
+	// grounding (build 143, Jesse's graphics brief): shade gathers toward the feet, the way the
+	// ground and the people either side block the light, so nobody looks pasted onto the concrete
+	ALBEDO = texture(pal, UV).rgb * mix(0.42, 1.0, smoothstep(0.0, 0.95, foot));
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.2;
 }

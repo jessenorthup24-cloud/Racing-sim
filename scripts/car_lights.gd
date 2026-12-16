@@ -14,6 +14,7 @@ var head_pts := []  # centres of the left and right headlamps, in this node's sp
 var night := false
 var _brake := -1.0
 var _rev := -1.0
+var _flare_ms := -100000   # when the brake last went on hard: the lamps spike, then settle (build 143)
 
 
 ## The lamps for car `id`, or null when the car has no lamp data.
@@ -101,10 +102,16 @@ func brake_level() -> float:
 
 func update(brake: float, reversing: bool) -> void:
 	var b := clampf(brake, 0.0, 1.0)
-	if mats[TAIL] and absf(b - _brake) > 0.02:
+	var now := Time.get_ticks_msec()
+	# the brake-light flare (build 143, Jesse's graphics brief): stabbing the brake spikes the
+	# lamps well past their held brightness for a moment, so the glow flashes before it settles
+	if b > 0.35 and _brake <= 0.35:
+		_flare_ms = now
+	var flare := exp(-float(now - _flare_ms) / 180.0) if b > 0.2 else 0.0
+	if mats[TAIL] and (absf(b - _brake) > 0.02 or flare > 0.02):
 		_brake = b
 		var run := 1.4 if night else 0.7
-		_apply(TAIL, 0.75 + b * 0.25, run + b * (5.0 if night else 4.0))
+		_apply(TAIL, 0.75 + b * 0.25, run + b * (5.0 if night else 4.0) + flare * (6.0 if night else 5.0))
 	var r := 1.0 if reversing else 0.0
 	if mats[REV] and r != _rev:
 		_rev = r

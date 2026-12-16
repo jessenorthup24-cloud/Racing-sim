@@ -44,6 +44,9 @@ common/physics_jitter_fix=0.0
 [rendering]
 
 renderer/rendering_method="mobile"
+reflections/reflection_atlas/reflection_size=256
+reflections/reflection_atlas/reflection_size.mobile=256
+reflections/reflection_atlas/reflection_count=4
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=1
 lights_and_shadows/directional_shadow/size=2048

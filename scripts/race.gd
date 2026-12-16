@@ -741,7 +741,9 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		c.steer_assist = game.setting("steer_assist")
 		c.auto_gears = game.setting("auto_gears")
 		c.impact.connect(_on_player_impact)
-		if builder.night or builder.dusk or builder.fog:
+		# the real headlight spot on High only (build 143); every car paints its own pool on the
+		# road (car_shadow.gd beam), which costs no light
+		if (builder.night or builder.dusk or builder.fog) and _q >= 2:
 			var hl := SpotLight3D.new()
 			hl.spot_range = 70.0
 			hl.spot_angle = 32.0

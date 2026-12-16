@@ -8,6 +8,7 @@ const CarPaint = preload("res://scripts/car_paint.gd")
 const CarLights = preload("res://scripts/car_lights.gd")
 const CarDecals = preload("res://scripts/car_decals.gd")
 const CarRims = preload("res://scripts/car_rims.gd")
+const CarShadow = preload("res://scripts/car_shadow.gd")
 const AIR := 1.225
 const G := 9.81
 const LOAD_SENS := 0.09
@@ -75,6 +76,9 @@ var nos_hex := "3d7bff"  # flame colour
 var nos_fx: Node3D = null
 var _launch_rpm := 0.0
 var _zone := Vector2.ZERO   # launch_zone(), worked out once per spec
+var contact_shadow: MeshInstance3D = null
+var _beam: MeshInstance3D = null
+var _shadow_fade := 1.0
 var drift_assist := false
 var drift := 0.0
 var drift_beta := 0.0            # signed slide angle in radians (negative: tail out to the left)
@@ -364,6 +368,10 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 			mi.transform = Transform3D(w.mesh_basis, -(w.mesh_basis * w.hub))
 			w.mesh = mi
 	_body_mesh = model.find_child("Body*", true, false) as MeshInstance3D
+	# contact shadow (build 143): a soft dark patch where the car meets the ground
+	contact_shadow = CarShadow.make(W, L)
+	contact_shadow.position = Vector3(0, wheels[0].pos.y - wheels[0].radius + 0.025, -(dims.front + dims.rear) * 0.5)
+	add_child(contact_shadow)
 	_ray_q.collision_mask = 1
 	_ray_q.exclude = [get_rid()]
 	_ray_q.hit_from_inside = false
@@ -411,6 +419,14 @@ func set_night(on: bool) -> void:
 		m.emission_energy_multiplier = 0.25 if lamps else (2.6 if on else 0.6)
 	if lamps:
 		lamps.set_night(on)
+	# the headlights' pool on the road ahead (build 143), riding with the contact shadow so it
+	# stays on the ground and fades with it in the air
+	if on and _beam == null and contact_shadow:
+		_beam = CarShadow.beam(float(spec.dims.width))
+		contact_shadow.add_child(_beam)
+		_beam.position = Vector3(0, 0.01, (-float(spec.dims.front) - 6.6) - contact_shadow.position.z)
+	if _beam:
+		_beam.visible = on
 
 
 # ---------------------------------------------------------------- physics
@@ -783,8 +799,10 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 		elif not stability_on and b_abs > deg_to_rad(15.0 - 6.0 * loose) and throttle_eff > 0.4 and v > 10.0:
 			engage = true
 	if engage:
-		# the assist comes in over a moment, sooner with the weight thrown forward
-		drift = minf(1.0, drift + dt * (2.4 + 3.0 * _load))
+		# the assist comes in over a moment, sooner with the weight thrown forward (build 143,
+		# Jesse: drifting felt toy-like: it now takes most of half a second to fully take hold,
+		# so the first instant of a slide is the car's own momentum, not the assist's)
+		drift = minf(1.0, drift + dt * (1.5 + 2.4 * _load))
 		_drift_quiet = 0.0
 	elif drift > 0.0:
 		_drift_quiet = _drift_quiet + dt if b_abs < deg_to_rad(4.0) else 0.0
@@ -805,7 +823,8 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 		target += 8.0 * _load
 	target = deg_to_rad(clampf(target * (1.0 + 0.12 * loose), 0.0, 70.0)) * side
 	# overdone: past the angle the car can hold, without opposite lock, the assist lets go
-	var spin_at := deg_to_rad(54.0 + 8.0 * loose)
+	# (build 143: 54 -> 48 degrees; overcooking a slide without catching it now costs you)
+	var spin_at := deg_to_rad(48.0 + 8.0 * loose)
 	if b_abs > spin_at and into > -0.35:
 		_spin_t = 1.6
 		return
@@ -814,23 +833,33 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 	# throttle and lock ask, so the car carries its own momentum in between.
 	var err := target - drift_beta
 	var over := err * side < 0.0
-	var help := 0.35 + 0.65 * clampf(maxf(-into, 0.0) * 1.5 + (1.0 - thr) * 0.6, 0.0, 1.0) if over else 0.45 + 0.55 * clampf(thr * 0.7 + maxf(into, 0.0) * 0.5, 0.0, 1.0)
-	var r_want := w_v + clampf(err, -0.5, 0.5) * 2.4 * help
+	# weight (build 143): the assist does less of the work. A tail that swings past the angle is
+	# caught only as far as you counter-steer or lift, and one that wants more angle only gets it
+	# from throttle and lock; in between the car carries its own yaw, so a drift has to be flown
+	var help := 0.18 + 0.72 * clampf(maxf(-into, 0.0) * 1.5 + (1.0 - thr) * 0.6, 0.0, 1.0) if over else 0.3 + 0.6 * clampf(thr * 0.7 + maxf(into, 0.0) * 0.5, 0.0, 1.0)
+	var r_want := w_v + clampf(err, -0.5, 0.5) * 1.9 * help
 	var r_now := av.dot(up)
 	var inv: Vector3 = st.inverse_inertia
 	var i_yaw := 1.0 / maxf(inv.y, 1e-6)
 	# a heavy body: the turn builds up rather than snapping, quicker with weight on the nose
-	var cap := mass * (3.8 + 2.0 * _load)
+	var cap := mass * (2.9 + 2.0 * _load)
 	var tq := clampf((r_want - r_now) * i_yaw * 5.0, -cap, cap)
 	st.apply_torque(up * tq * drift)
 	# keep the speed: sliding tyres drag, the push along the travel makes up some of it on throttle
 	# (a held drift bleeds speed slowly; it no longer gains on the straight-line speed)
-	var keep := mass * G * (0.02 + (0.085 + 0.04 * loose) * thr) * clampf(b_abs / deg_to_rad(20.0), 0.0, 1.2) * drift
+	# (build 143) the push only makes up for the scrub inside the sweet spot, about 15 to 40
+	# degrees with the throttle balanced; too shallow, too deep or all on the throttle and the
+	# slide eats speed. A clean drift carries its speed; a messy one doesn't gain any.
+	var deg := rad_to_deg(b_abs)
+	var sweet := smoothstep(8.0, 16.0, deg) * (1.0 - smoothstep(38.0, 50.0, deg))
+	var balance := 1.0 - 0.45 * clampf((thr - 0.85) / 0.15, 0.0, 1.0)
+	var keep := mass * G * (0.012 + (0.06 + 0.03 * loose) * thr * balance) * sweet * drift
 	if in_brake > 0.3 or in_handbrake > 0.3:
 		keep = 0.0
 	st.apply_central_force(vdir * keep)
-	# and carry the car round the corner: a pull toward the inside of the slide, more with more lock
-	var pull := mass * G * (0.18 + 0.22 * maxf(into, 0.0)) * clampf(b_abs / deg_to_rad(18.0), 0.0, 1.0) * drift
+	# and carry the car round the corner: a pull toward the inside of the slide, more with more
+	# lock (build 143: about two thirds of what it was; more of the line is yours to hold)
+	var pull := mass * G * (0.12 + 0.16 * maxf(into, 0.0)) * clampf(b_abs / deg_to_rad(18.0), 0.0, 1.0) * drift
 	st.apply_central_force(vdir.cross(up) * -side * pull)
 
 
@@ -1289,6 +1318,19 @@ func _process(delta: float) -> void:
 		var lean := Transform3D(rb, _body_pivot - rb * _body_pivot)
 		shake_xf = _engine_shake(delta)
 		model.transform = lean * shake_xf
+	if contact_shadow:
+		# on the ground under the wheels, fading out in the air (the wheels touch at their pivots
+		# less the radius; the body leans above it on its own)
+		var gy := 0.0
+		var gn := 0
+		for w in wheels:
+			if w.contact and w.pivot:
+				gy += w.pivot.position.y - w.radius
+				gn += 1
+		if gn > 0:
+			contact_shadow.position.y = gy / gn + 0.025
+		_shadow_fade = move_toward(_shadow_fade, float(gn) / 4.0, delta * 4.0)
+		contact_shadow.set_instance_shader_parameter("fade", _shadow_fade)
 	if scrape_t > 0.0:
 		scrape_t -= delta
 	if lamps:

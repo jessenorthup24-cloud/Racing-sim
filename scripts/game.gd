@@ -254,7 +254,7 @@ func default_save() -> Dictionary:
 		"rivals": {}, "nemesis": "", "special": {}, "trophies": [], "trophy_new": [],
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
-			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "sfx": 0.9, "engine": 0.9, "music": 0.6,
+			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps60": false, "sfx": 0.9, "engine": 0.9, "music": 0.6,
 			"haptics": true, "haptics_level": 2, "wheel_sens": 1.0, "difficulty": 1, "damage": true, "tilt_invert": false, "tilt_horizon": 2,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
 			"show_fps": false, "touch_layout": {}, "songs_off": [], "radio": true,
@@ -964,7 +964,10 @@ func apply_settings() -> void:
 	if music and music.is_inside_tree():
 		music.refresh()
 	Toon.on = bool(save.settings.get("toon", true)) and OS.get_environment("APEX_TOONOFF") == ""
-	Engine.max_fps = FPS
+	# 30 or 60 (build 143, Jesse's graphics brief: "a locked 60 FPS on mid-to-high-end phones, an
+	# absolute rock-solid 30 floor"). 30 stays the default; Settings > Frame rate picks 60, which
+	# draws the 3D a step smaller (render_scale) to keep each 16.7 ms frame in budget.
+	Engine.max_fps = 60 if fps60() else FPS
 	# even pacing (update 75): the limiter keeps a fixed cadence of 33.3 ms (four refreshes of a
 	# 120 Hz screen, two of a 60 Hz one), and the jitter fix snaps the physics to it, so every
 	# frame runs the same number of 120 Hz physics steps (4 at 30, 2 at 60) instead of now 3,
@@ -1013,6 +1016,10 @@ func quality() -> int:
 	return clampi(int(save.settings.quality), 0, 2)
 
 
+func fps60() -> bool:
+	return bool(save.settings.get("fps60", false))
+
+
 ## How sharp the 3D is drawn for the Quality setting (build 23): a share of the screen, but no
 ## more rows than Low 720, Medium 900, High 1080. A phone screen with 1440 rows looks the same
 ## at 1080 and the graphics chip draws 44% fewer pixels.
@@ -1027,7 +1034,9 @@ func render_scale() -> float:
 	var rows := float(DisplayServer.window_get_size().y)
 	if rows <= 0.0:
 		return share
-	return clampf(minf(share, float([900, 1080, 1440][q]) / rows), 0.5, 1.0)
+	# at 60 each frame has half the time: a step down (Low 720, Medium 900, High 1080)
+	var cap: Array = [720, 900, 1080] if fps60() else [900, 1080, 1440]
+	return clampf(minf(share, float(cap[q]) / rows), 0.5, 1.0)
 
 
 static func high_end_gpu() -> bool:

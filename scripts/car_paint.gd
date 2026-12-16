@@ -8,6 +8,12 @@ const BODY_ROUGH := 0.42      # times the atlas roughness (0.4) -> ~0.17
 const COAT := 0.7
 const COAT_ROUGH := 0.06
 const WHEEL_ROUGH := 0.85
+# build 143 (Jesse's graphics brief): a Fresnel rim on the paint, so every crease and roof edge
+# catches the light at a glancing angle, and dark, glossy tinted glass where a car has its own
+# window material (most cars paint their windows into the body atlas; those get the coat's gloss)
+const RIM := 0.5
+const RIM_TINT := 0.3
+const GLASS_TINT := Color(0.22, 0.25, 0.3)
 
 
 ## Walk a car model, replace each surface's material. Returns the lights materials.
@@ -25,7 +31,19 @@ static func apply(n: Node, lights: Array = []) -> Array:
 			if nm.contains("vinyl"):
 				sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 				sm.alpha_scissor_threshold = 0.5
-			if nm.contains("light"):
+			if nm.contains("window") or nm.contains("glass"):
+				sm.albedo_color = sm.albedo_color * GLASS_TINT
+				sm.roughness = 0.05
+				sm.roughness_texture = null
+				sm.metallic = 0.0
+				sm.metallic_specular = 1.0
+				sm.clearcoat_enabled = true
+				sm.clearcoat = 1.0
+				sm.clearcoat_roughness = 0.02
+				sm.rim_enabled = true
+				sm.rim = 0.6
+				sm.rim_tint = 0.0
+			elif nm.contains("light"):
 				sm.emission_enabled = true
 				sm.emission_energy_multiplier = 0.6
 				sm.roughness = 0.2
@@ -41,7 +59,10 @@ static func apply(n: Node, lights: Array = []) -> Array:
 				sm.clearcoat_enabled = true
 				sm.clearcoat = COAT
 				sm.clearcoat_roughness = COAT_ROUGH
-			Toon.std(sm, not nm.contains("light"))
+				sm.rim_enabled = true
+				sm.rim = RIM
+				sm.rim_tint = RIM_TINT
+			Toon.std(sm, not nm.contains("light") and not wheel)
 			if not nm.contains("light") and not nm.contains("glass"):
 				Toon.add_outline(sm)
 			mi.set_surface_override_material(i, sm)
@@ -123,6 +144,8 @@ void fragment(){
 	SPECULAR = 0.6;
 	CLEARCOAT = mix(0.7, p_coat, m);
 	CLEARCOAT_ROUGHNESS = mix(0.06, p_coat_rough, m);
+	RIM = 0.5;
+	RIM_TINT = 0.3;
 }"""
 
 static var _keys := {}

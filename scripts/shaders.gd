@@ -32,6 +32,8 @@ uniform vec3 base_col : source_color = vec3(0.17, 0.175, 0.18);
 uniform vec3 line_col : source_color = vec3(0.9, 0.9, 0.88);
 uniform float wet = 0.0;
 uniform vec3 sheen_col : source_color = vec3(0.0);
+// build 143: after dark the dry tarmac has a satin sheen, so lamps and tail lights streak across it
+uniform float satin = 0.0;
 uniform sampler2D fx_grain : filter_nearest, repeat_enable;
 // the same noise read with anisotropic filtering (update 73, Jesse: the road blurred out past the
 // first few metres): the aggregate and the tyre-worn streaks keep their detail into the distance
@@ -63,7 +65,8 @@ void fragment() {
 		chip = smoothstep(0.86, 0.95, g1);
 		pit = smoothstep(0.9, 0.98, g2);
 	}
-	c *= 1.0 + near * (chip * 0.32 - pit * 0.3 + (noise(gp * 0.5) - 0.5) * 0.18);
+	// (build 143: softer chips; under ACES and the stronger key light the old ones read as salt and pepper)
+	c *= 1.0 + near * (chip * 0.18 - pit * 0.16 + (noise(gp * 0.5) - 0.5) * 0.12);
 	// mid and far detail (update 73): coarse aggregate in two sizes, and streaks along the road
 	// where tyres have polished it; filtered, so they hold their contrast without shimmering
 	float s1 = texture(fx_speck, wpos.xz * 0.0244).g;            // about 8 cm specks
@@ -78,7 +81,10 @@ void fragment() {
 	// rubbered-in racing line: darker and polished smooth by the tyres
 	float d = abs(u - UV2.x) * w;
 	float line = 1.0 - smoothstep(0.5, 1.7, d);
-	c *= mix(1.0, 0.68, line);
+	// (build 143) the rubber goes on in blotches and long dark smears along the line
+	float smear = smoothstep(0.35, 0.75, texture(fx_speck, vec2(u * w * 0.11 + 0.2, UV.y * 0.012)).g);
+	c *= mix(1.0, 0.62 - 0.12 * smear, line);
+	c *= 1.0 - 0.1 * smear * (1.0 - smoothstep(1.2, 3.2, d));
 	// white edge lines 0.2 m in from each edge
 	float e = min(u, 1.0 - u) * w;
 	float el = smoothstep(0.12, 0.16, e) * (1.0 - smoothstep(0.42, 0.46, e));
@@ -92,11 +98,11 @@ void fragment() {
 	c = mix(c, c * 0.7, puddle);
 	ALBEDO = c;
 	// the sheen: the stone chips catch the light, the rubbered line has a dull polish
-	float dry_r = 0.8 - 0.1 * n1 - 0.22 * line - 0.35 * chip * near - far_d * 0.4;
+	float dry_r = 0.8 - 0.1 * n1 - 0.22 * line - 0.25 * chip * near - far_d * 0.4 - satin * (0.28 + 0.12 * line);
 	ROUGHNESS = mix(dry_r, mix(0.2 + 0.1 * n1, 0.05, puddle), wet);
 	SPECULAR = mix(0.5 + 0.2 * line, 0.7, wet);
 	// tiny bumps from the chips so headlights and lamps glint off the surface
-	vec3 bump = vec3((g1 - 0.5) * chip, (g2 - 0.5) * chip, 0.0) * near * (1.0 - wet * 0.7) * 0.8;
+	vec3 bump = vec3((g1 - 0.5) * chip, (g2 - 0.5) * chip, 0.0) * near * (1.0 - wet * 0.7) * 0.45;
 	NORMAL_MAP = vec3(0.5 + bump.x * 0.5, 0.5 + bump.y * 0.5, 1.0);
 	NORMAL_MAP_DEPTH = 1.0 - puddle;
 	// after dark the wet film mirrors the lit city: a streaky glow that grows toward the horizon
@@ -113,12 +119,24 @@ shader_type spatial;
 uniform vec3 a : source_color = vec3(0.78, 0.08, 0.06);
 uniform vec3 b : source_color = vec3(0.92, 0.92, 0.9);
 uniform float wet = 0.0;
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
 	float s = step(0.5, fract(UV.y / 2.4));
 	vec3 c = mix(a, b, s);
 	c *= 0.9 + 0.1 * smoothstep(0.0, 0.2, UV.x);
+	// wear (build 143): chipped, grubby paint, and black rubber where wheels ride over the inner
+	// edge, patchy along the kerb so no two stretches look the same
+	float n = texture(fx_noise, wpos.xz * 0.09).r;
+	float n2 = texture(fx_noise, wpos.xz * 0.6 + 3.7).g;
+	c *= 0.86 + 0.2 * n2;
+	float rub = (1.0 - smoothstep(0.0, 0.55, UV.x)) * smoothstep(0.42, 0.7, n);
+	c = mix(c, vec3(0.06), rub * 0.55);
+	float chip = smoothstep(0.78, 0.86, n2) * s;
+	c = mix(c, vec3(0.3, 0.3, 0.31), chip * 0.6);
 	ALBEDO = c * mix(1.0, 0.8, wet);
-	ROUGHNESS = mix(0.6, 0.12, wet);
+	ROUGHNESS = mix(0.6 + 0.2 * rub, 0.12, wet);
 }
 """
 
@@ -166,6 +184,9 @@ void fragment() {
 	tp *= 0.85 + 0.15 * step(0.05, fract(uv.x / 1.5));
 	c = mix(c, tp, tecpro);
 	c *= 0.82 + 0.18 * uv.y;
+	// grounding (build 143): a band of shade at the foot of the barrier where it meets the road,
+	// and road grime splashed up the lower part
+	c *= mix(0.5, 1.0, smoothstep(0.0, 0.22, uv.y));
 	ALBEDO = c;
 	ROUGHNESS = 0.8;
 	EMISSION = c * night * 0.06;
@@ -306,17 +327,24 @@ void fragment() {
 	c = mix(c, wcol, win);
 	c = mix(c, vec3(0.08, 0.09, 0.1), ground * edge * 0.75);
 	if (roof) { c = base * 0.55; win = 0.0; }
+	// after dark the walls drop back so the lit windows carry the skyline (build 143)
+	c *= mix(1.0, 0.55, night * (1.0 - win));
 	ALBEDO = c;
 	ROUGHNESS = mix(0.88, 0.5, win);
 	METALLIC = 0.0;
-	float on = step(0.45, rnd(floor(g) + vec2(211.0, 73.0) + floor(cust.yx * 89.0)));
-	on = mix(on, 0.55, far);
+	// (build 143, Jesse's graphics brief: the skyline was a solid yellow grid) about half the
+	// windows are dark, whole floors go dark together, and the far facades, where a window is
+	// smaller than a pixel, glow at a fraction of a lit window rather than as a lit wall
+	float on = step(0.5, rnd(floor(g) + vec2(211.0, 73.0) + floor(cust.yx * 89.0)));
+	float dark_floor = step(0.72, rnd(vec2(floor(g.y) * 7.0 + 13.0, floor(cust.x * 131.0 + cust.z * 57.0))));
+	on *= 1.0 - dark_floor;
+	on = mix(on, 0.3, far);
 	// each lit window its own warmth and brightness
 	float wt = rnd(floor(g) + vec2(37.0, 401.0) + floor(cust.xy * 61.0));
 	wt = mix(wt, 0.5, far);
 	vec3 wl = lit * mix(vec3(1.12, 0.95, 0.8), vec3(0.8, 0.92, 1.15), smoothstep(0.55, 0.9, wt)) * mix(0.7, 1.2, wt);
-	vec3 e = wl * win * on * night * 1.6;
-	e += lit * ground * edge * night * 0.9;
+	vec3 e = wl * win * on * night * 1.05 * mix(1.0, 0.7, far);
+	e += lit * ground * edge * night * 0.5;
 	// neon trims near the roofline
 	float trim = step(sc.y - 2.0, hy) * step(hy, sc.y - 1.4) * neon;
 	vec3 ncol = 0.5 + 0.5 * cos(6.2831 * (cust.r * 3.0 + vec3(0.0, 0.33, 0.67)));

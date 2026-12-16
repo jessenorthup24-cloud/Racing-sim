@@ -202,6 +202,8 @@ var dusk := false
 var fog := false
 ## Where the street lamps and floodlights shine from, for the race's moving pools of light.
 var light_points := PackedVector3Array()
+var _cone_heads := PackedVector3Array()
+var cone_mat: ShaderMaterial = null   # street lamp heads, for the light cones (build 143)
 var sky_mat: ShaderMaterial
 var wet := false
 var quality := 2
@@ -302,6 +304,94 @@ func build(t, q: int = 2, at_time := "") -> void:
 		crowd_count = Crowd.populate(self)
 	_flush_multimeshes()
 	_edge_ranges()
+	_reflections()
+
+
+## Light cones under the street lamps after dark (build 143, "I want to really be wowed"): a soft
+## shaft of warm light from each lamp head to the road, as if the night air held a little haze.
+## Every cone on the track is one MultiMesh, one draw call, no lights: an open cone added onto
+## what is behind it, brightest down its middle and fading at its edges, toward the ground, and
+## with distance. Thicker in fog. Medium and High.
+const CONE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+uniform vec4 col : source_color = vec4(1.0, 0.84, 0.6, 1.0);
+uniform float strength = 0.1;
+varying float h;
+varying float dist;
+void vertex() {
+	h = VERTEX.y + 0.5;
+	dist = length((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz - CAMERA_POSITION_WORLD);
+}
+void fragment() {
+	float edge = pow(clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 1.6);
+	float fall = mix(0.2, 1.0, h * h);
+	float far = 1.0 - smoothstep(70.0, 150.0, dist);
+	float near = smoothstep(1.5, 7.0, dist);
+	ALBEDO = col.rgb * strength * edge * fall * far * near;
+}
+"""
+
+
+func _lamp_cones() -> void:
+	if quality < 1 or not (night or dusk) or _cone_heads.is_empty():
+		return
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.05
+	cm.bottom_radius = 0.5
+	cm.height = 1.0
+	cm.radial_segments = 14
+	cm.rings = 1
+	cm.cap_top = false
+	cm.cap_bottom = false
+	var sh := Shader.new()
+	sh.code = CONE_SHADER
+	cone_mat = ShaderMaterial.new()
+	cone_mat.shader = sh
+	cone_mat.set_shader_parameter("strength", 0.1 if night else 0.05)
+	cm.material = cone_mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = cm
+	mm.instance_count = _cone_heads.size()
+	for k in _cone_heads.size():
+		var head: Vector3 = _cone_heads[k]
+		mm.set_instance_transform(k, Transform3D(Basis().scaled(Vector3(6.2, 7.2, 6.2)), head - Vector3(0, 3.6, 0)))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "LampCones"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	add_child(mmi)
+
+
+## A reflection of the city for the cars' paint and glass after dark (build 143): one probe the
+## size of the whole circuit, drawn once while the race loads (UPDATE_ONCE: no cube map is drawn
+## again during the race) from above the start line. By day the sky already gives the paint its
+## reflection; at dusk and night the lit buildings, lamps and neon now show in the bodywork.
+## Medium and High; Low keeps the sky alone.
+func _reflections() -> void:
+	if quality < 1 or not (night or dusk) or track.pts.size() < 2:
+		return
+	# the reflection atlas is set when the app starts (project.godot: 4 x 256). An update pack
+	# can't change it, and an app installed before build 143 has the default 64 x 256, which
+	# takes about 150 MB of VRAM: there, the probe is for High only.
+	if int(ProjectSettings.get_setting("rendering/reflections/reflection_atlas/reflection_count", 64)) > 8 and quality < 2:
+		return
+	var rp := ReflectionProbe.new()
+	rp.name = "CityReflection"
+	rp.update_mode = ReflectionProbe.UPDATE_ONCE
+	rp.size = Vector3(4000, 600, 4000)
+	rp.origin_offset = Vector3.ZERO
+	rp.box_projection = false
+	rp.interior = false
+	rp.enable_shadows = false
+	rp.max_distance = 600.0
+	rp.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+	rp.intensity = 0.9 if night else 0.7
+	rp.mesh_lod_threshold = 8.0
+	add_child(rp)
+	rp.position = (track.pts[0] as Vector3) + Vector3(0, 6.0, 0)
 
 
 ## Polish part 3: the barrier, fence, pavement, runoff, kerb and retaining wall pieces stop
@@ -329,7 +419,8 @@ func _shader_mat(code: String, params: Dictionary = {}) -> ShaderMaterial:
 
 func _materials() -> void:
 	var nf := 1.0 if night else 0.0
-	mats.road = _shader_mat(Shaders.ROAD, {"base_col": Color(0.17, 0.175, 0.18) if not night else Color(0.2, 0.2, 0.21)})
+	mats.road = _shader_mat(Shaders.ROAD, {"base_col": Color(0.17, 0.175, 0.18) if not night else Color(0.2, 0.2, 0.21),
+		"satin": 1.0 if night else (0.5 if dusk else 0.0)})
 	mats.runoff = _shader_mat(Shaders.ROAD, {"base_col": Color(0.24, 0.24, 0.24), "line_col": Color(0.24, 0.24, 0.24)})
 	if track.gravel:
 		mats.road = _shader_mat(Shaders.GRAVEL)
@@ -379,30 +470,59 @@ func _environment() -> void:
 	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	if theme.has("amb_col"):
+	# the light (build 143, Jesse's graphics brief): the ambient was as bright as the key light, and
+	# brighter after dark than by day, so shade never went dark and night tracks washed out. Now
+	# the ambient is a fraction of the sun: shade is deep and moody (midnight blue at night, warm
+	# at dusk), the one shadowed key light is stronger, and ACES tone mapping rolls the highlights
+	# off so lamps and neon glow without blowing out. The theme values are kept as the art set them
+	# and scaled here, so every track and variant follows one rule.
+	var mood := "night" if night else ("dusk" if dusk else "day")
+	if night:
+		# a cool, deep fill in the theme's own tint (neon tracks keep their violet), well below the old 1.25
+		var nc: Color = theme.get("amb_col", Color(0.35, 0.42, 0.62))
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		env.ambient_light_color = theme.amb_col
+		env.ambient_light_color = nc.lerp(Color(0.16, 0.24, 0.52), 0.45)
+		env.ambient_light_energy = float(theme.amb) * 0.5
+	elif dusk:
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(theme.sky_hor).lerp(Color(0.62, 0.48, 0.52), 0.55)
+		env.ambient_light_energy = float(theme.amb) * 0.62
 	else:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = theme.amb
+		env.ambient_light_energy = float(theme.amb) * 0.6
+	env.ambient_light_sky_contribution = 1.0 if not (night or dusk) else 0.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = theme.exposure
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	# ACES sits darker and richer than Filmic for the same light: lift the exposure to match the
+	# mid tones, so the extra contrast goes into the shade and the highlights, not the whole frame
+	env.tonemap_exposure = float(theme.exposure) * {"day": 1.0, "dusk": 1.08, "night": 1.06}[mood]
 	env.tonemap_white = 6.0
+	# glow: only what is brighter than white (lamps, brake lights, neon, the low sun) blooms; two
+	# mid-size levels on High, one on Medium, none on Low. No bloom on the whole frame.
 	env.glow_enabled = quality >= 1
-	env.glow_intensity = 0.7 if night else 0.35
-	env.glow_bloom = 0.05 if night else 0.02
-	env.glow_hdr_threshold = 1.1
+	env.glow_normalized = true
+	for lv in 7:
+		env.set_glow_level(lv, 0.0)
+	env.set_glow_level(2, 1.0)
+	if quality >= 2:
+		env.set_glow_level(4, 0.6)
+	env.glow_intensity = {"day": 0.45, "dusk": 0.7, "night": 1.0}[mood]
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.0
+	env.glow_hdr_threshold = 1.0 if night else 1.15
+	env.glow_hdr_scale = 2.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT if not night else Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = theme.fog
+	# depth fog in the horizon's own colour, so the far city sinks into the sky behind it and the
+	# circuit in front stands out
+	env.fog_light_color = Color(theme.fog).lerp(Color(theme.sky_hor), 0.45)
 	env.fog_density = theme.fog_d
 	env.fog_sky_affect = 0.25
 	env.fog_aerial_perspective = 0.35
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.12
-	env.adjustment_contrast = 1.06
+	env.adjustment_saturation = 1.04
+	env.adjustment_contrast = 1.08
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
@@ -410,7 +530,8 @@ func _environment() -> void:
 	var s: Vector2 = theme.sun
 	sun.rotation_degrees = Vector3(-s.x, s.y, 0)
 	sun.light_color = theme.sun_col
-	sun.light_energy = theme.sun_e
+	# the key light carries more of the scene now the fill is lower (build 143)
+	sun.light_energy = float(theme.sun_e) * (1.18 if not night else 1.45)
 	sun.shadow_enabled = quality >= 1
 	if track.gravel:
 		# shade, not ink: on a bright gravel road a full toon shadow reads as a hole in the road
@@ -455,7 +576,7 @@ func set_fog() -> void:
 	mats.building.set_shader_parameter("sky_b", mist * 0.9)
 	sky_mat.set_shader_parameter("sun_col", Color(theme.sun_col) * 0.25)
 	sky_mat.set_shader_parameter("stars", 0.0)
-	sun.light_energy = float(theme.sun_e) * (0.55 if not night else 0.8)
+	sun.light_energy = float(theme.sun_e) * (0.55 if not night else 0.8) * 1.25
 	sun.shadow_blur = 3.0
 	sun.shadow_opacity = 0.55
 	env.fog_light_color = mist
@@ -465,6 +586,8 @@ func set_fog() -> void:
 	env.fog_aerial_perspective = 0.0
 	env.adjustment_saturation = 0.85
 	env.adjustment_contrast = 1.0
+	if cone_mat:
+		cone_mat.set_shader_parameter("strength", 0.22 if night else 0.12)
 	if wet:
 		env.fog_density *= 0.85
 
@@ -490,7 +613,7 @@ func set_wet() -> void:
 	sky_mat.set_shader_parameter("sun_col", Color(theme.sun_col) * 0.12)
 	sky_mat.set_shader_parameter("glow", Color(theme.glow) * 0.4)
 	sky_mat.set_shader_parameter("stars", 0.0)
-	sun.light_energy = float(theme.sun_e) * (0.38 if not night else 0.7)
+	sun.light_energy = float(theme.sun_e) * (0.38 if not night else 0.7) * 1.25
 	sun.shadow_blur = 2.6
 	sun.shadow_opacity = 0.7
 	# (build 82, Jesse: slightly lower visibility in the rain; was 2.4x)
@@ -498,8 +621,9 @@ func set_wet() -> void:
 	env.fog_light_color = grey * (1.2 if not night else 1.6)
 	env.adjustment_saturation = 0.9
 	env.adjustment_contrast = 1.02
-	if not theme.has("amb_col"):
-		env.ambient_light_energy = float(theme.amb) * 1.15
+	if not (night or dusk):
+		# overcast: the sky fills more of the light than on a clear day (scaled like _environment)
+		env.ambient_light_energy = float(theme.amb) * 0.85
 
 
 func _static_body(surface: int) -> StaticBody3D:
@@ -1843,6 +1967,7 @@ func _trees_and_lamps() -> void:
 					continue
 				place("lightPostModern", pos, -rdir, 10.0, false)
 				lamp_glow.append(Transform3D(_sb(Basis(), Vector3(0.5, 0.18, 1.1)), pos - rdir * 1.4 + Vector3(0, 7.45, 0)))
+				_cone_heads.append(pos - rdir * 1.4 + Vector3(0, 7.3, 0))
 	if theme.get("flood", false):
 		var s := _s0()
 		while s < _s1():
@@ -1861,6 +1986,7 @@ func _trees_and_lamps() -> void:
 	for xf in lamp_glow:
 		_queue("glow", box_mesh(), xf, Color(), false, mats.glow)
 		light_points.append(xf.origin - Vector3(0, 0.4, 0))
+	_lamp_cones()
 	# parkland scatter (lakeside, a little everywhere)
 	var park: float = theme.park
 	if park > 0.0:

@@ -73,6 +73,8 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	v.add_child(UI.spacer(0, 4))
 	v.add_child(UI.label("Display and sound", 24, UI.TEXT, UI.display(600)))
 	v.add_child(choice_row("Quality", ["Low", "Medium", "High"], int(game.setting("quality")), func(i): game.set_setting("quality", i)))
+	# build 143: 60 draws the 3D a step smaller to hold every frame; 30 is the steady default
+	v.add_child(choice_row("Frame rate", ["30 FPS", "60 FPS"], 1 if game.setting("fps60") else 0, func(i): game.set_setting("fps60", i == 1)))
 	v.add_child(toggle_row(game, "Toon look", "toon", "Cel shading, outlines, colour grade and light trails" + (", from the next race" if in_race else "")))
 	v.add_child(toggle_row(game, "Speed lines", "speed_lines", "Lines at the screen edges at high speed"))
 	if in_race:

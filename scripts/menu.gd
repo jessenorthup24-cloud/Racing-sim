@@ -455,6 +455,8 @@ func _showroom() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.5, 0.53, 0.6)
 	env.ambient_light_energy = 0.22
+	# Filmic stays here (build 143): under the strong overhead key ACES washed bright paint toward
+	# white, and the showroom is about the paint
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.glow_enabled = true
 	env.glow_intensity = 0.4
@@ -562,6 +564,32 @@ const CAM_RISE := 0.15
 ## sits on the middle of the hall's floor; the camera looks down the hall past the car.
 ## Lit cheaply for phones: no shadows from it, a few unshadowed lamps that touch only the hall,
 ## and its own glowing strips. Low graphics keeps two lamps, Medium four, High six.
+const FLOOR_SHADER := """shader_type spatial;
+uniform vec4 tint : source_color = vec4(0.6, 0.58, 0.55, 1.0);
+uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform bool has_tex = false;
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 c = tint.rgb * (has_tex ? texture(albedo_tex, UV).rgb : vec3(1.0));
+	// 1.2 m slabs, each a shade off its neighbours, with a fine dark seam
+	vec2 g = wp.xz / 1.2;
+	vec2 f = fract(g);
+	vec2 fw = max(fwidth(g), vec2(0.0005)) * 1.5;
+	float seam = 1.0 - smoothstep(0.0, 0.006 + fw.x, min(f.x, 1.0 - f.x)) * smoothstep(0.0, 0.006 + fw.y, min(f.y, 1.0 - f.y));
+	float slab = texture(fx_noise, (floor(g) + 0.5) / 64.0).g;
+	float n = texture(fx_noise, wp.xz * 0.35).r;
+	float n2 = texture(fx_noise, wp.xz * 2.1 + 5.0).b;
+	c *= 0.92 + 0.12 * slab;
+	c = mix(c, c * 0.35, seam * 0.8);
+	ALBEDO = c;
+	ROUGHNESS = clamp(0.14 + 0.16 * n + 0.08 * n2 + 0.3 * seam, 0.05, 0.6);
+	SPECULAR = 0.55;
+}
+"""
+
+
 func _garage_room() -> void:
 	# the hall is turned so the showroom camera (behind the car's front quarter, see _place_cam)
 	# looks straight down its length: the bays, gold trim and ceiling strips run away to the far
@@ -590,8 +618,18 @@ func _garage_room() -> void:
 				"emission":
 					m.emission_energy_multiplier = 4.2
 				"marble":
-					m.roughness = 0.22
-					m.albedo_color = Color(0.6, 0.58, 0.55)
+					# build 143 (Jesse's graphics brief): laid in slabs with fine seams, and the
+					# polish varies across each slab, so the strips and spots smear across it in
+					# streaks instead of one even sheen
+					var fl := ShaderMaterial.new()
+					fl.shader = Shader.new()
+					fl.shader.code = FLOOR_SHADER
+					fl.set_shader_parameter("tint", Color(0.6, 0.58, 0.55))
+					fl.set_shader_parameter("albedo_tex", m.albedo_texture)
+					fl.set_shader_parameter("has_tex", m.albedo_texture != null)
+					fl.set_shader_parameter("fx_noise", Shaders.noise_tex())
+					mi.set_surface_override_material(i, fl)
+					continue
 				"ivory", "cream", "stone":
 					m.albedo_color = m.albedo_color * Color(0.62, 0.61, 0.6)
 				"oak", "wood", "frame":
@@ -604,6 +642,22 @@ func _garage_room() -> void:
 					m.roughness = minf(m.roughness, 0.4)
 			mi.set_surface_override_material(i, m)
 	var q: int = game.quality() if game else 1
+	# the hall's reflection (build 143): drawn once when the menu opens, so the floor and the
+	# car's paint and glass show the warm strips, the lamps and the bays; nothing is redrawn after
+	# (as on the tracks: on an app still on the default 64-probe atlas, High only)
+	if q >= 2 or (q >= 1 and int(ProjectSettings.get_setting("rendering/reflections/reflection_atlas/reflection_count", 64)) <= 8):
+		var rp := ReflectionProbe.new()
+		rp.update_mode = ReflectionProbe.UPDATE_ONCE
+		rp.size = Vector3(44, 14, 60)
+		rp.origin_offset = Vector3(0, 1.0, 0)
+		rp.box_projection = true
+		rp.interior = true
+		rp.enable_shadows = false
+		rp.max_distance = 60.0
+		rp.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+		rp.intensity = 0.45
+		rp.position = Vector3(0, 2.0, -8.0)
+		pivot.add_child(rp)
 	# in the hall's own frame: -z runs away from the camera down the hall
 	var lamps := [Vector3(0, 6.6, -8.0), Vector3(0, 6.6, -26.0), Vector3(-9.0, 5.8, -16.0), Vector3(9.0, 5.8, -16.0), Vector3(-9.0, 5.8, 4.0), Vector3(9.0, 5.8, 4.0)]
 	var count: int = [2, 4, 6][q]

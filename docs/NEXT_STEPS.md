@@ -2,8 +2,14 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 142 is 143. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 143 is 144. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Graphics pass and drift weight (build 143): check on the phone
+
+Frame time on the S24 at 30 and at 60 (Settings > Frame rate), night tracks above all (reflection
+probe at load, lamp cones, headlight pools). Jesse to judge the new light and the drift weight;
+the drift numbers are all in car._drift_update and easy to move either way.
 
 ## Trophy cards (build 142): check on the phone
 

@@ -37,10 +37,10 @@ static func std(m: BaseMaterial3D, rim := true) -> void:
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
 	if rim and m.shading_mode == BaseMaterial3D.SHADING_MODE_PER_PIXEL:
-		# a thin light rim on the silhouette
+		# a light rim on the silhouette (build 143: brighter and whiter, the paint's Fresnel edge)
 		m.rim_enabled = true
-		m.rim = 0.35
-		m.rim_tint = 0.6
+		m.rim = maxf(m.rim if m.rim_enabled else 0.0, 0.45)
+		m.rim_tint = 0.35
 
 
 ## Cel shading in a spatial shader's source. `specular`: false keeps the normal soft highlight
