@@ -635,6 +635,7 @@ func _menu_shots(pages: PackedStringArray) -> void:
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_%s.png" % [n, p.replace(":", "_")])
+			print("HUBSHOT %s draws %d objects %d prims %d vram MB %d" % [p, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576])
 			if OS.get_environment("APEX_HUB_BOARDS") != "":
 				for k in hub._boards:
 					hub._boards[k].get_texture().get_image().save_png("/tmp/menu/board_%s.png" % k)
@@ -1631,8 +1632,7 @@ func _build_ui() -> void:
 	shade.texture = gt
 	shade.stretch_mode = TextureRect.STRETCH_SCALE
 	shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-	shade.size.x = 900
-	shade.custom_minimum_size = Vector2(900, 0)
+	shade.offset_right = 900   # by offset: a set size fights the stretched anchors (build 150)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(shade)
 	left_shade = shade
@@ -1650,8 +1650,7 @@ func _build_ui() -> void:
 	top.texture = tgt
 	top.stretch_mode = TextureRect.STRETCH_SCALE
 	top.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	top.custom_minimum_size = Vector2(0, 170)
-	top.size.y = 170
+	top.offset_bottom = 170
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(top)
 	ui.move_child(top, shade.get_index())
@@ -2616,7 +2615,7 @@ func _home_column(id: String, tight: int) -> VBoxContainer:
 	# update 101 (Jesse): one Race button opens every way to race; the garage sits beside it
 	var bth: float = [62, 58, 52][tight]
 	bh.add_child(UI.button("Race", func(): _go("race"), true, 230, bth))
-	bh.add_child(UI.button("Garage", func(): _go("garage"), false, 200, bth))
+	bh.add_child(UI.button("Workshop", func(): _go("garage"), false, 200, bth))
 	v.add_child(bh)
 	# up next: a championship under way, or the next career event for this car (polish pass 5)
 	var nx := _up_next(id)
@@ -2823,7 +2822,7 @@ func _page_special() -> void:
 	var v := _page_panel(600)
 	v.add_theme_constant_override("separation", 10)
 	var hd := UI.hbox(16)
-	hd.add_child(UI.button("Back", func(): _go("home"), false, 100, 44))
+	hd.add_child(UI.button("‹  Back", func(): _go("home"), false, 100, 44))
 	var t := UI.heading("Limited event", 36)
 	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hd.add_child(t)
@@ -2883,7 +2882,7 @@ func _page_special() -> void:
 			bh.add_child(UI.button("Drive it", func():
 				game.set_current(cid)
 				_go("home"), true, 200, 52))
-		bh.add_child(UI.button("Garage", func(): _go("garage"), false, 160, 52))
+		bh.add_child(UI.button("Workshop", func(): _go("garage"), false, 160, 52))
 	elif live:
 		bh.add_child(UI.button("Drift events", func(): _go("drift"), true, 220, 52))
 		bh.add_child(UI.button("Race", func(): _go("race"), false, 160, 52))
@@ -2932,7 +2931,7 @@ func _page_race() -> void:
 	content.add_child(top)
 	_enter(top)
 	var r1 := UI.hbox(16)
-	r1.add_child(UI.button("Back", func(): _go("home"), false, 110, 46))
+	r1.add_child(UI.button("‹  Back", func(): _go("home"), false, 110, 46))
 	r1.add_child(UI.heading("Race", 40))
 	var cur: String = game.current()
 	var ch := UI.hbox(8)
@@ -3097,7 +3096,7 @@ func _mode_tile(m: Array) -> Control:
 ## A race mode's title with its way back to the Race screen (update 101).
 func _mode_head(title: String) -> HBoxContainer:
 	var h := UI.hbox(16)
-	h.add_child(UI.button("Back", func(): _go("race"), false, 100, 44))
+	h.add_child(UI.button("‹  Back", func(): _go("race"), false, 100, 44))
 	var t := UI.heading(title, 40)
 	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(t)
@@ -3560,7 +3559,7 @@ func _series_modal(e: Dictionary) -> void:
 		var nid: String = near[0]
 		var nn: String = game.base(nid).name
 		var why := "over" if game.pi(nid) > int(c.max) else "under"
-		var nl := UI.label("Your %s is a %s, but its upgrades put it at %s %d, %s this class. Take parts off in the Garage to bring it to PI %d or less." % [nn, bn.to_lower(), game.cls(nid).id, game.pi(nid), why, int(c.max)] if why == "over" else "Your %s is a %s at %s %d, under this class. Upgrade it in the Garage to at least PI %d." % [nn, bn.to_lower(), game.cls(nid).id, game.pi(nid), int(c.min)], 14, UI.GOLD)
+		var nl := UI.label("Your %s is a %s, but its upgrades put it at %s %d, %s this class. Take parts off in the Workshop to bring it to PI %d or less." % [nn, bn.to_lower(), game.cls(nid).id, game.pi(nid), why, int(c.max)] if why == "over" else "Your %s is a %s at %s %d, under this class. Upgrade it in the Garage to at least PI %d." % [nn, bn.to_lower(), game.cls(nid).id, game.pi(nid), int(c.min)], 14, UI.GOLD)
 		nl.autowrap_mode = TextServer.AUTOWRAP_WORD
 		v.add_child(nl)
 		v.add_child(_fit_strip(near, func(gid: String):
@@ -3729,7 +3728,7 @@ func _drift_modal(e: Dictionary) -> void:
 			show_car(oid)
 			_close_modal()
 			_drift_modal(e)))
-	var tip := UI.label("Tip: the Drift preset in Garage, Tuning makes long slides easier to hold.", 14, UI.MUTED)
+	var tip := UI.label("Tip: the Drift preset in the Workshop, Tuning makes long slides easier to hold.", 14, UI.MUTED)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD
 	v.add_child(tip)
 	var bh := UI.hbox(10)
@@ -4396,8 +4395,8 @@ func _page_garage() -> void:
 	content.add_child(top)
 	_enter(top)
 	var r1 := UI.hbox(16)
-	r1.add_child(UI.button("Back", func(): _go(_garage_from if _garage_from != "garage" else "home"), false, 110, 46))
-	r1.add_child(UI.heading("Garage", 40))
+	r1.add_child(UI.button("‹  Back", func(): _go(_garage_from if _garage_from != "garage" else "home"), false, 110, 46))
+	r1.add_child(UI.heading("Workshop", 40))
 	var cnt := UI.caps("%d car%s" % [owned.size(), "" if owned.size() == 1 else "s"], 13)
 	cnt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	r1.add_child(cnt)
@@ -5699,7 +5698,7 @@ func _page_dealer() -> void:
 	_enter(top)
 	# back, title, count
 	var r1 := UI.hbox(16)
-	var back := UI.button("Back", func(): _go(_dealer_from if _dealer_from != "dealer" else "home"), false, 110, 46)
+	var back := UI.button("‹  Back", func(): _go(_dealer_from if _dealer_from != "dealer" else "home"), false, 110, 46)
 	r1.add_child(back)
 	r1.add_child(UI.heading("Dealer", 40))
 	var list := _dealer_list()

@@ -145,6 +145,13 @@ func _ready() -> void:
 		cfg.event = e.call("APEX_EVENT", "")
 		cfg.goal = int(e.call("APEX_GOAL", "3"))
 		cfg.weather = e.call("APEX_WEATHER", "dry")
+		if OS.get_environment("APEX_NEMESIS") != "":
+			# test hook (build 150): a driver of the field as your nemesis, one win into the feud
+			var nmz := OS.get_environment("APEX_NEMESIS")
+			game.save.rivals[nmz] = {"g": 0.7, "hits": 2, "passes": 1, "beaten": 1, "lost": 1, "races": 4}
+			game.save.nemesis = nmz
+			game.save.feud = game.new_feud(nmz, "D")
+			game.save.feud.wins = 1
 		var nf := int(e.call("APEX_FIELD", "7"))
 		if OS.get_environment("APEX_KEEP_FIELD") == "":
 			cfg.field = game.opponents(cfg.car, nf, 0.92, 5)
@@ -724,6 +731,12 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 			preload("res://scripts/car_decals.gd").apply(c.model, stl.decals)
 			if str(stl.glow) != "":
 				CarGlow.apply(c.model, sp.dims, str(stl.glow))
+			# build 150: an AI car's stickers and underglow (projected decals) fade out from 50 m
+			for n in c.model.find_children("*", "Decal", true, false):
+				if n is Decal:
+					(n as Decal).distance_fade_enabled = true
+					(n as Decal).distance_fade_begin = 50.0
+					(n as Decal).distance_fade_length = 15.0
 		c.nos_hex = str(stl.flame)
 	c.is_player = is_player
 	c.drift_assist = is_player

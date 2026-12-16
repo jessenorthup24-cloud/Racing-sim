@@ -110,7 +110,7 @@ var _amb: AudioStreamPlayer
 var _amb_t := 8.0
 var _user_dist := CAM_DIST
 var _cards_l: Label3D
-var _signs: Array = []       # the gold labels: shown only while walking (they'd glow through the pages)
+var _signs: Array = []       # the gold labels and live screens: shown only while walking (they'd glow through the pages)
 
 
 func setup(m) -> void:
@@ -247,7 +247,7 @@ static func _cyl(parent: Node3D, r_top: float, r_bot: float, h: float, pos: Vect
 ## tools/hub_props.txt): furniture, trophies, workshop kit. All share one palette texture, so one
 ## material serves them all; trophies get a polished metal one in gold, silver or bronze.
 const PROPS := "res://assets/hub/hub_props.glb"
-static var _props_src: Node
+static var _prop_meshes := {}   # name -> Mesh (the GLB is loaded once and freed: build 150)
 static var _prop_mats := {}
 
 
@@ -293,17 +293,21 @@ static func _prop_mat(kind: String, base: BaseMaterial3D) -> Material:
 ## A prop from the pack: name as in the GLB, under parent, at a local spot, turned by yaw, scaled;
 ## kind picks the trophy metal ("" the plain palette).
 static func prop(name: String, parent: Node3D, pos: Vector3, yaw := 0.0, scl := 1.0, kind := "") -> MeshInstance3D:
-	if _props_src == null:
-		_props_src = (load(PROPS) as PackedScene).instantiate()
-	var src := _props_src.get_node_or_null(name) as MeshInstance3D
-	if src == null:
+	if _prop_meshes.is_empty():
+		var sc: Node = (load(PROPS) as PackedScene).instantiate()
+		for c in sc.get_children():
+			if c is MeshInstance3D:
+				_prop_meshes[String(c.name)] = (c as MeshInstance3D).mesh
+		sc.free()
+	var mesh: Mesh = _prop_meshes.get(name)
+	if mesh == null:
 		push_warning("hub prop missing: " + name)
 		return null
 	var mi := MeshInstance3D.new()
-	mi.mesh = src.mesh
+	mi.mesh = mesh
 	mi.name = name
-	for i in src.mesh.get_surface_count():
-		var m := src.mesh.surface_get_material(i) as BaseMaterial3D
+	for i in mesh.get_surface_count():
+		var m := mesh.surface_get_material(i) as BaseMaterial3D
 		var k := kind
 		if m and str(m.resource_name).contains("glass"):
 			k = "glass"
@@ -348,8 +352,7 @@ func _screen(parent: Node3D, key: String, size_m: Vector2, pos: Vector3, px := V
 	vp.world_2d = World2D.new()   # each screen draws only its own page
 	add_child(vp)
 	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.size = Vector2(px)
+	root.size = Vector2(px)   # fixed size, no anchors (anchors and a set size fight)
 	root.theme = UI.theme()
 	vp.add_child(root)
 	var mi := MeshInstance3D.new()
@@ -366,6 +369,7 @@ func _screen(parent: Node3D, key: String, size_m: Vector2, pos: Vector3, px := V
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 	_boards[key] = vp
+	_signs.append(mi)   # off with the signs while a page is open (build 150): no glowing board behind it
 	return vp
 
 
@@ -777,8 +781,8 @@ func _bake_nav(sp: String) -> void:
 	var nm := NavigationMesh.new()
 	nm.cell_size = 0.25
 	nm.cell_height = 0.25
-	nm.agent_radius = 0.35
-	nm.agent_height = 1.7
+	nm.agent_radius = 0.5    # whole cells (0.25): no rounding warning
+	nm.agent_height = 1.75
 	nm.agent_max_climb = 0.25
 	var region := NavigationRegion3D.new()
 	region.navigation_mesh = nm
@@ -897,7 +901,7 @@ func set_active(on: bool) -> void:
 	if _hud:
 		_hud.visible = on
 	for l in _signs:
-		(l as Label3D).visible = on
+		(l as Node3D).visible = on
 	if on:
 		_dist = _user_dist
 		cam.make_current()
@@ -1686,7 +1690,7 @@ func preview(on: bool, first := false) -> void:
 	_marker.visible = false
 	_face_dir = Vector3.ZERO   # nothing may steer the player back round to the locker (build 148)
 	for l in _signs:
-		(l as Label3D).visible = not on and active   # no gold label behind the character's head
+		(l as Node3D).visible = not on and active   # no gold label behind the character's head
 	if on:
 		if first:
 			spawn("hall", _hw(0, 9.6), _hdir(0, 1))

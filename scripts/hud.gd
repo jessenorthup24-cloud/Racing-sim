@@ -202,7 +202,7 @@ func _build_top() -> void:
 	goal_l.visible = false
 	tlv.add_child(goal_l)
 	# your nemesis, when they're in the race (build 149): their place, the gap and the feud's score
-	nem_l = UI.label("", 13, Color(1.0, 0.42, 0.36), UI.body(700))
+	nem_l = UI.label("", 15, Color(1.0, 0.42, 0.36), UI.body(700))
 	nem_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	nem_l.visible = false
 	tlv.add_child(nem_l)

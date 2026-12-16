@@ -2,10 +2,13 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 149 is 150. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 150 is 151. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
-## Build 149: check on the phone
+## Builds 149-150: check on the phone
+
+Build 150 is a polish pass (see GAME_MAP 106); on the phone check the Workshop name, the Back buttons, that the hall screens are off behind pages, and frame time with the AI stickers fading.
+
 
 Whether 2.2x camber reads right (CarDecals.CAMBER_VIS and the 2.2 in car.gd), the AI styles in a
 full grid at night (stickers and underglow on 11 cars: frame time on Medium), and the feud's

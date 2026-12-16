@@ -281,8 +281,9 @@ func _draw() -> void:
 	var bh := 32.0 * k
 	var want := _anchor + Vector2(70.0 * k, 26.0 * k)
 	want.x = clampf(want.x, bw * 0.5 + 12.0 * k, vs.x - bw * 0.5 - 12.0 * k)
-	# kept clear of the speedometer and pedals along the bottom
-	want.y = clampf(want.y, 120.0 * k, vs.y - 232.0 * k)
+	# kept clear of the speedometer and pedals along the bottom; build 150: high enough that the
+	# caption under the box also clears the speedometer's top (it ran into ABS / SLIPSTREAM there)
+	want.y = clampf(want.y, 120.0 * k, vs.y - 276.0 * k)
 	_box = want if _box == Vector2.ZERO else _box.lerp(want, 0.25)
 	if _pen_t > 0.0:
 		_draw_penalty(k, bw, bh)
