@@ -2,6 +2,7 @@ extends Node3D
 ## A race weekend in one scene: builds the circuit, grids the field, runs the start lights,
 ## counts laps and positions, drives the AI, and hands the result back to the career.
 
+const DriverStyle = preload("res://scripts/driver_style.gd")
 const TrackData = preload("res://scripts/track_data.gd")
 const Builder = preload("res://scripts/track_builder.gd")
 const Emblems := preload("res://scripts/emblems.gd")
@@ -443,6 +444,9 @@ func _show_loading() -> void:
 			v.add_child(UI.spacer(0, 4))
 			v.add_child(UI.caps("Your nemesis is racing", 12, UI.BAD))
 			v.add_child(UI.label(nem, 20, UI.TEXT, UI.display(600)))
+			# what to do about it (build 149): the feud's score and the bounty
+			var fd: Dictionary = game.feud()
+			v.add_child(UI.label("Beat them: %d of %d  ·  bounty $%s" % [int(fd.get("wins", 0)), game.FEUD_WINS, game.fmt_money(int(fd.get("bounty", 0)))], 14, UI.GOLD, UI.body(600)))
 		var after := []
 		for gk in game.grudges():
 			if gk[0] != nem and gk[0] in names:
@@ -693,13 +697,17 @@ func _pair_rivals() -> void:
 
 
 func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: float, xf: Transform3D, up: Dictionary = {}):
-	var sp: Dictionary = game.spec(id) if is_player else Perf.build(game.base(id), up)
+	# AI drivers race in their own style (build 149): their kind's tune on this car, their wheels
+	var stl: Dictionary = {} if (is_player or OS.get_environment("APEX_NOSTYLE") != "") else DriverStyle.style(driver)
+	var sp: Dictionary = game.spec(id) if is_player else Perf.build(game.base(id), up, DriverStyle.tune(game.base(id), stl) if not stl.is_empty() else {})
 	if wet:
 		sp.tire_mu = float(sp.tire_mu) * WET_GRIP
 	var c := CarScript.new()
 	c.name = ("Player" if is_player else "AI_" + str(cars.size()))
 	if is_player and game.rim(id) != "":
 		sp.rim_spec = game.base(game.rim(id))
+	elif not is_player and str(stl.get("rim", "")) != "" and game.by_id.has(str(stl.rim)) and str(stl.rim) != id:
+		sp.rim_spec = game.base(str(stl.rim))
 	var scn: PackedScene = load("res://assets/cars/" + sp.file)
 	c.setup(sp, scn)
 	if is_player:
@@ -707,8 +715,16 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 		preload("res://scripts/car_decals.gd").apply(c.model, game.decals(id))
 		CarGlow.apply(c.model, sp.dims, game.glow(id))
 		c.nos_hex = game.flame(id)
-	else:
+	elif stl.is_empty():
 		c.nos_hex = CarGlow.FLAME[absi(hash(driver)) % CarGlow.FLAME.size()][0]
+	else:
+		# their paint, and on Medium and High their stickers and underglow (build 149)
+		preload("res://scripts/car_paint.gd").repaint(c.model, id, stl.paint)
+		if _q >= 1:
+			preload("res://scripts/car_decals.gd").apply(c.model, stl.decals)
+			if str(stl.glow) != "":
+				CarGlow.apply(c.model, sp.dims, str(stl.glow))
+		c.nos_hex = str(stl.flame)
 	c.is_player = is_player
 	c.drift_assist = is_player
 	c.driver_name = driver
@@ -1840,6 +1856,22 @@ func player_info() -> Dictionary:
 		"lap_time": lap_time if not player_finished else st.get("last", 0.0), "best": st.get("best", 0.0), "delta": delta, "delta_valid": dv,
 		"ahead": ahead, "behind": behind, "to_go": _to_go(st) if track.p2p else -1.0, "route": track.finish_s if track.p2p else 0.0,
 		"record": _route_record()}
+
+
+## Your nemesis in this race (build 149), for the HUD: {"name", "pos", "gap" s (+ ahead of you,
+## - behind), "wins"}, or {} when they aren't racing.
+func nemesis_info() -> Dictionary:
+	var nem: String = game.nemesis()
+	if nem == "" or player == null or not state.has(player):
+		return {}
+	for c in cars:
+		if c == player or not ais.has(c) or str(ais[c].name) != nem:
+			continue
+		var st: Dictionary = state[c]
+		var pace: float = maxf(player.speed_abs, 12.0)
+		var gap := (float(st.progress) - float(state[player].progress)) / pace
+		return {"name": nem, "pos": int(st.get("pos", 0)), "gap": gap, "wins": int(game.feud().get("wins", 0))}
+	return {}
 
 
 ## A route has no lap to beat (polish, update 94): the HUD shows your class record for this route

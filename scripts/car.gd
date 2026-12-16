@@ -1297,7 +1297,9 @@ func _process(delta: float) -> void:
 		w.pivot.position = Vector3(w.pos.x, y, w.pos.z)
 		w.spin += w.omega * delta
 		# camber (build 140): the tops of the wheels lean in by the tuned angle
-		var cam: float = deg_to_rad(float(spec.get("camber_f" if w.front else "camber_r", -1.0)))
+		# (build 149) shown at CarDecals.CAMBER_VIS times the angle, as in the garage: a few degrees
+		# can't be seen on a phone
+		var cam: float = deg_to_rad(float(spec.get("camber_f" if w.front else "camber_r", -1.0)) * 2.2)
 		w.pivot.rotation = Vector3(0, -_wheel_vis_angle(w) if w.front else 0.0, cam if w.left else -cam)
 		if w.mesh:
 			# spin about the axle, keeping the wheel's own orientation (left wheels are mirrored)

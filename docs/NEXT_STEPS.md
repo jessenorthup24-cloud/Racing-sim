@@ -2,8 +2,14 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 148 is 149. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 149 is 150. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Build 149: check on the phone
+
+Whether 2.2x camber reads right (CarDecals.CAMBER_VIS and the 2.2 in car.gd), the AI styles in a
+full grid at night (stickers and underglow on 11 cars: frame time on Medium), and the feud's
+numbers (FEUD_WINS 3, BOUNTY by class, SETTLE_RACES 15 in game.gd).
 
 ## Walkable garage hub (builds 145-147): check on the phone
 

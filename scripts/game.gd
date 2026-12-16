@@ -252,6 +252,7 @@ func default_save() -> Dictionary:
 		"stats": {"races": 0, "wins": 0, "podiums": 0, "earned": 0, "distance": 0.0},
 		"xp": 0, "goals_claimed": [], "ghosts_meta": {}, "event_diff": {}, "routes_raced": [], "gifts": [], "profile": {"name": "", "emblem": "piston_skull"},
 		"rivals": {}, "nemesis": "", "special": {}, "trophies": [], "trophy_new": [], "character": "",
+		"feud": {}, "settled": {},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
 			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps60": false, "sfx": 0.9, "engine": 0.9, "music": 0.6,
@@ -2261,11 +2262,24 @@ func with_rival(field: Array, c: String) -> Array:
 ## A grudge rises when you hit a driver, pass them or beat them, and fades a little every race.
 ## The biggest grudge, once it is big enough, makes that driver your nemesis (save.nemesis), who
 ## races you harder and turns up in your fields. Their pace never changes with yours.
+##
+## The feud (build 149, Jesse: "audit the nemesis system. It needs to be fully cohesive. Right now
+## im not sure what exactly the point is or how to beat the nemesis"): a nemesis is a feud you
+## settle on the track. Finish ahead of them FEUD_WINS times in races they're in and it's over:
+## you collect the bounty on them (set by your class when the feud starts, up a quarter each time
+## they finish ahead of you), and they back off: their grudge is cleared and they can't be your
+## nemesis again for SETTLE_RACES races. Until then they stay your nemesis whatever their grudge
+## does (no letting it go on their own, no one else taking over), turn up in every race with a
+## field, and hunt you. save.feud: {"who", "wins", "losses", "bounty", "base", "since"};
+## save.settled: name -> races count when settled.
 const GRUDGE_FADE := 0.05       # off every grudge after each race with a field
 const NEMESIS_AT := 0.5         # grudge that makes a driver your nemesis
-const NEMESIS_DROP := 0.25      # below this the nemesis lets it go
-const NEMESIS_OVER := 0.15      # how far another driver has to pass the nemesis to take over
 const RIVAL_AT := 0.3           # a grudge big enough to show and to pull a driver into your fields
+const FEUD_WINS := 3            # times you finish ahead of your nemesis to settle it
+const SETTLE_RACES := 15        # races a settled driver leaves you alone
+const BOUNTY := [15000, 25000, 40000, 60000, 90000, 130000]   # by class D..R at the feud's start
+const BOUNTY_UP := 0.25         # of the starting bounty, each time they finish ahead
+var last_bounty := 0            # paid by the last apply_rivals (finish_race adds it)
 
 
 func _sanitize_rivals() -> void:
@@ -2282,6 +2296,30 @@ func _sanitize_rivals() -> void:
 	save.nemesis = str(save.nemesis)
 	if save.nemesis != "" and not rv.has(save.nemesis):
 		save.nemesis = ""
+	# the feud (build 149): one for the nemesis, started now for a nemesis from an older save
+	var fd = save.get("feud", {})
+	if not (fd is Dictionary):
+		fd = {}
+	if save.nemesis == "":
+		fd = {}
+	elif str(fd.get("who", "")) != save.nemesis:
+		fd = new_feud(save.nemesis, str(cls(current()).id) if current() != "" else "D")
+	else:
+		for f in ["wins", "losses", "bounty", "base", "since"]:
+			var x = fd.get(f, 0)
+			fd[f] = maxi(int(x), 0) if (x is int or x is float) else 0
+		fd.wins = mini(int(fd.wins), FEUD_WINS - 1)
+	save.feud = fd
+	var st = save.get("settled", {})
+	if not (st is Dictionary):
+		st = {}
+	for k in st.keys():
+		var x = st[k]
+		if not (x is int or x is float) or not (str(k) in DRIVERS or str(k) == STORY_RIVAL or str(k) in RIVALS.values()):
+			st.erase(k)
+		else:
+			st[k] = int(x)
+	save.settled = st
 
 
 ## A driver's grudge going into the next race (this race's fade already taken off).
@@ -2297,20 +2335,48 @@ func nemesis() -> String:
 	return str(save.nemesis)
 
 
-## Who the nemesis is given everyone's grudges: the current one keeps it until the grudge drops
-## below NEMESIS_DROP or someone else's passes it by NEMESIS_OVER; otherwise the biggest grudge
-## from NEMESIS_AT up.
-static func pick_nemesis(gs: Dictionary, cur: String) -> String:
+## A new feud with who, the bounty set by the class you race in now.
+func new_feud(who: String, c: String) -> Dictionary:
+	var base: int = BOUNTY[clampi(Perf.class_index(c), 0, BOUNTY.size() - 1)]
+	return {"who": who, "wins": 0, "losses": 0, "bounty": base, "base": base, "since": int(save.stats.get("races", 0))}
+
+
+func feud() -> Dictionary:
+	return save.get("feud", {}) if nemesis() != "" else {}
+
+
+## The one line that says what to do about your nemesis.
+func feud_goal() -> String:
+	var fd := feud()
+	if fd.is_empty():
+		return ""
+	var left := FEUD_WINS - int(fd.wins)
+	return "Finish ahead of %s %s to settle it  ·  bounty %s" % [nemesis(), "once more" if left == 1 else "%d more times" % left, fmt_money(int(fd.bounty))]
+
+
+## Drivers you've settled with lately, who can't be your nemesis yet.
+func settled_now() -> Array:
+	var out := []
+	var n := int(save.stats.get("races", 0))
+	for k in save.get("settled", {}):
+		if n - int(save.settled[k]) < SETTLE_RACES:
+			out.append(str(k))
+	return out
+
+
+## Who the nemesis is given everyone's grudges: the current one stays until the feud is settled
+## on the track (build 149); otherwise the biggest grudge from NEMESIS_AT up, leaving out the
+## drivers in skip (settled lately).
+static func pick_nemesis(gs: Dictionary, cur: String, skip: Array = []) -> String:
+	# build 149: a nemesis stays until the feud is settled on the track
+	if cur != "":
+		return cur
 	var best := ""
 	var best_g := 0.0
 	for k in gs:
-		if str(k) != cur and float(gs[k]) > best_g:
+		if not str(k) in skip and float(gs[k]) > best_g:
 			best = str(k)
 			best_g = float(gs[k])
-	if cur != "" and float(gs.get(cur, 0.0)) >= NEMESIS_DROP:
-		if best_g >= NEMESIS_AT and best_g > float(gs[cur]) + NEMESIS_OVER:
-			return best
-		return cur
 	return best if best_g >= NEMESIS_AT else ""
 
 
@@ -2327,7 +2393,8 @@ func grudges(min_g := RIVAL_AT) -> Array:
 
 ## The nemesis and the next biggest grudge come to your races: they take the names of two
 ## drivers in the field (their cars and pace stay the field's). The story's rival only races from
-## the amateur class up, so Varga is left out of class D fields.
+## the amateur class up, so Varga is left out of class D fields (unless he's your nemesis: a
+## feud has to be raceable, build 149).
 func with_grudges(field: Array, c: String) -> Array:
 	if field.size() < 2:
 		return field
@@ -2343,7 +2410,7 @@ func with_grudges(field: Array, c: String) -> Array:
 	var names := field.map(func(f): return str(f.get("name", "")))
 	var slot := field.size() - 1
 	for who in want:
-		if who in names or (who == STORY_RIVAL and Perf.class_index(c) < 1):
+		if who in names or (who == STORY_RIVAL and Perf.class_index(c) < 1 and who != nem):
 			continue
 		while slot >= 0 and (str(field[slot].get("name", "")) == STORY_RIVAL or str(field[slot].get("name", "")) in want):
 			slot -= 1
@@ -2409,6 +2476,7 @@ func apply_rivals(r: Dictionary, pos: int) -> Array:
 		return notes
 	var rv: Dictionary = save.rivals
 	var before := nemesis()
+	last_bounty = 0
 	for k in rv:
 		rv[k].g = maxf(0.0, float(rv[k].g) - GRUDGE_FADE)
 	for row in raced:
@@ -2432,6 +2500,33 @@ func apply_rivals(r: Dictionary, pos: int) -> Array:
 			e.g = float(e.g) - 0.08
 		e.g = clampf(float(e.g), 0.0, 1.0)
 		rv[who] = e
+	# the feud (build 149): settled by finishing ahead of your nemesis FEUD_WINS times
+	var settled_who := ""
+	if before != "":
+		var fd: Dictionary = save.feud if str(save.get("feud", {}).get("who", "")) == before else new_feud(before, str(p_cls()))
+		for row in raced:
+			if str(row.get("name", "")) != before:
+				continue
+			var np := int(row.get("pos", 0))
+			if pos >= 1 and (np == 0 or np > pos):
+				fd.wins = int(fd.wins) + 1
+				if int(fd.wins) >= FEUD_WINS:
+					settled_who = before
+					last_bounty = int(fd.bounty)
+					notes.append("Nemesis settled: %s backs off. Bounty +$%s" % [before, fmt_money(last_bounty)])
+				else:
+					notes.append("Ahead of your nemesis %s: %d of %d" % [before, int(fd.wins), FEUD_WINS])
+			elif np >= 1:
+				fd.losses = int(fd.losses) + 1
+				fd.bounty = int(fd.bounty) + int(float(fd.base) * BOUNTY_UP)
+				notes.append("%s beat you: their bounty is up to $%s" % [before, fmt_money(int(fd.bounty))])
+		save.feud = fd
+	if settled_who != "":
+		save.settled[settled_who] = int(save.stats.get("races", 0))
+		rv.erase(settled_who)
+		save.nemesis = ""
+		save.feud = {}
+		before = ""
 	# drivers who have let it all go are forgotten (their record goes with them)
 	for k in rv.keys():
 		if float(rv[k].g) <= 0.0 and str(k) != before:
@@ -2439,24 +2534,23 @@ func apply_rivals(r: Dictionary, pos: int) -> Array:
 	var gs := {}
 	for k in rv:
 		gs[k] = float(rv[k].g)
-	var nem := pick_nemesis(gs, before)
+	var skip := settled_now()
+	var nem := pick_nemesis(gs, before, skip)
 	var said := str(info.get("nemesis", ""))
-	# the race may already have named a new nemesis (the reveal): it stands while the grudge does
-	if said != "" and said != before and float(gs.get(said, 0.0)) >= NEMESIS_DROP:
+	# the race may already have named a new nemesis (the reveal)
+	if before == "" and settled_who == "" and said != "" and not said in skip and rv.has(said):
 		nem = said
 	save.nemesis = nem
-	if before != "" and nem != before and float(gs.get(before, 0.0)) <= 0.0:
-		rv.erase(before)
-	if nem != before:
-		if nem != "":
-			notes.append("%s is your nemesis now" % nem)
-		elif before != "":
-			notes.append("%s has let it go" % before)
-	elif nem != "" and pos >= 1:
-		for row in raced:
-			if str(row.get("name", "")) == nem:
-				notes.append(("You beat your nemesis, %s" if int(row.get("pos", 0)) > pos else "Your nemesis %s finished ahead") % nem)
+	if nem != before and nem != "":
+		save.feud = new_feud(nem, str(p_cls()))
+		notes.append("%s is your nemesis now: finish ahead of them %d times to settle it (bounty $%s)" % [nem, FEUD_WINS, fmt_money(int(save.feud.bounty))])
 	return notes
+
+
+## The class of the car the last race was run in (for a new feud's bounty).
+func p_cls() -> String:
+	var car := str(pending.get("car", current())) if pending is Dictionary else current()
+	return str(cls(car).id) if car != "" else "D"
 
 
 func is_route(layout: String) -> bool:
@@ -2705,6 +2799,7 @@ func finish_race(r: Dictionary) -> Dictionary:
 	var diff: Dictionary = DIFFS[clampi(int(p.get("diff", setting("difficulty"))), 0, DIFFS.size() - 1)]
 	var pos: int = r.get("position", 0)  # 1-based, 0 = dnf/tt
 	var earned := 0
+	last_bounty = 0
 	var notes := []
 	var success := false
 	save.stats.races = int(save.stats.races) + 1
@@ -2959,6 +3054,10 @@ func finish_race(r: Dictionary) -> Dictionary:
 		lines.append(["%d rewind%s used" % [rw, "" if rw == 1 else "s"], -cut])
 	# special events (Dec 14): drift points from this run count toward the event's prize car
 	var sp_info := special_score(r, p, notes)
+	# a settled nemesis pays its bounty in full (build 149), rewinds or not
+	if last_bounty > 0 and p.mode in ["race", "quick", "duel", "overtake", "clean", "champ"]:
+		earned += last_bounty
+		lines.append(["Nemesis bounty", last_bounty])
 	if earned > 0:
 		add_money(earned, false)
 	# driver XP: distance, result, clean driving and the fastest lap, more on harder AI
@@ -2973,6 +3072,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 		xp += 60 if bool(r.get("drag_won", false)) else 20
 	if success:
 		xp += 80
+	if last_bounty > 0 and racing:
+		xp += 300   # a nemesis settled (build 149)
 	xp = int(xp * (0.8 + 0.4 * (mult - 0.8) / 0.75))
 	save.xp = int(save.xp) + xp
 	var lv1 := level()

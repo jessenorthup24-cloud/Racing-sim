@@ -543,6 +543,12 @@ func refresh_boards() -> void:
 			var line := UI.label(("✓  " if dl.done else "•  ") + str(dl.get("title", dl.get("name", "Challenge"))), 22, UI.MUTED if dl.done else UI.TEXT, UI.body(600))
 			line.clip_text = true
 			v2.add_child(line)
+		# your nemesis and the feud's score (build 149)
+		if game.nemesis() != "":
+			var fd: Dictionary = game.feud()
+			var nl := UI.label("NEMESIS  %s  %d/%d" % [game.nemesis(), int(fd.get("wins", 0)), game.FEUD_WINS], 22, Color(1.0, 0.42, 0.36), UI.display(700))
+			nl.clip_text = true
+			v2.add_child(nl)
 	var dm := _screen_root("dealer")
 	if dm:
 		var bg3 := ColorRect.new()
@@ -1650,6 +1656,9 @@ func _nearest() -> Dictionary:
 
 
 func _update_prompt() -> void:
+	# build 149: the gold USE button and the gold signs say it; a tag over the thing only hid it
+	_prompt.visible = false
+	return
 	var show := not _near.is_empty() and _target == "" and _path.is_empty() and not _busy and menu.modal == null and not _preview
 	if show:
 		var at: Vector3 = _near.pick + Vector3(0, 0.55, 0)

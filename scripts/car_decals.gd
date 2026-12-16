@@ -434,3 +434,42 @@ static func ride_visual(model: Node3D, ride: float) -> void:
 	var dn := model.get_node_or_null("Decals")
 	if dn:
 		dn.position.y = ride
+
+
+## Camber on a model shown as loaded (the garage, the hall, build 149: Jesse, "camber doesnt
+## actually seem to visually camber the tires"): each wheel leans about its own hub, tops in, by
+## the tuned angle times CAMBER_VIS (a few degrees on a small screen can't be seen; the race car
+## uses the same factor). Safe to call again: it takes its last lean off first, unless something
+## (a rim swap) has set the wheel afresh since.
+const CAMBER_VIS := 2.2
+
+
+static func camber_visual(model: Node3D, own: Dictionary, cf: float, cr: float) -> void:
+	if model == null:
+		return
+	for k in ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]:
+		var mi: Node3D = null
+		for c in model.find_children(k + "*", "MeshInstance3D", true, false):
+			var nm := String(c.name)
+			if nm == k or nm.begins_with(k + "_") or nm.begins_with(k + "."):
+				mi = c
+				break
+		if mi == null:
+			continue
+		if mi.has_meta("cam_t") and mi.transform.is_equal_approx(mi.get_meta("cam_t")):
+			mi.transform = _lean(mi.get_meta("cam_c"), -float(mi.get_meta("cam_a"))) * mi.transform
+		var t := mi.transform
+		var ax: Array = own.get("axles", {}).get(k, [])
+		var hub := Vector3(ax[3], ax[4], ax[5]) if ax.size() == 6 else Vector3.ZERO
+		var c := t.origin + t.basis * hub
+		# the car faces -z, its left wheels at -x: a negative angle leans the tops toward the middle
+		var a := deg_to_rad((cf if k.begins_with("Wheel_F") else cr) * CAMBER_VIS) * (1.0 if k.ends_with("L") else -1.0)
+		mi.transform = _lean(c, a) * t
+		mi.set_meta("cam_c", c)
+		mi.set_meta("cam_a", a)
+		mi.set_meta("cam_t", mi.transform)
+
+
+static func _lean(c: Vector3, a: float) -> Transform3D:
+	var b := Basis(Vector3(0, 0, 1), a)
+	return Transform3D(b, c - b * c)

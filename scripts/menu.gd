@@ -11,6 +11,7 @@ const CarGlow = preload("res://scripts/car_glow.gd")
 const CarRims = preload("res://scripts/car_rims.gd")
 const GameS = preload("res://scripts/game.gd")
 const Emblems := preload("res://scripts/emblems.gd")
+const DriverStyle = preload("res://scripts/driver_style.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Variants = preload("res://scripts/variants.gd")
 const Trophies = preload("res://scripts/trophies.gd")
@@ -476,6 +477,15 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			_starter_modal()
 		for i in 4:
 			await get_tree().process_frame
+	if OS.get_environment("APEX_NEMESIS") != "":
+		# shots: a nemesis mid-feud, "name" or "name:wins"
+		var nb := OS.get_environment("APEX_NEMESIS").split(":")
+		game.save.rivals[nb[0]] = {"g": 0.7, "hits": 3, "passes": 2, "beaten": 1, "lost": 1, "races": 5}
+		game.save.nemesis = nb[0]
+		game.save.feud = game.new_feud(nb[0], "B")
+		game.save.feud.wins = int(nb[1]) if nb.size() > 1 else 1
+		game.save.feud.losses = 1
+		game.save.feud.bounty = int(game.save.feud.base * 1.25)
 	if modal and not game.save.starter:
 		game.give_car(game.starter_choices()[0])
 		game.save.starter = true
@@ -1212,6 +1222,7 @@ func _load_parked(id: String) -> void:
 		CarRims.apply_static(inst, game.base(id), game.base(game.rim(id)))
 	CarPaint.repaint(inst, id, game.paint(id))
 	CarDecals.ride_visual(inst, game.ride(id))
+	_camber_vis(inst, id)
 	for mi in inst.find_children("*", "GeometryInstance3D", true, false):
 		# lit by the hall's lamps, not the plinth's fixtures; no shadows
 		(mi as GeometryInstance3D).layers = GARAGE_LAYER
@@ -1360,6 +1371,7 @@ func show_car(id: String) -> void:
 		CarDecals.ride_visual(inst, game.ride(id))
 		CarDecals.apply(inst, game.decals(id))
 		CarGlow.apply(inst, base.dims, game.glow(id))
+	_camber_vis(inst, id)
 	show_inst = inst
 	_frame_cam(base.dims.length)
 	inst.position = turntable.to_local(turntable.global_position + side * 11.0)
@@ -1370,6 +1382,88 @@ func show_car(id: String) -> void:
 	tw.tween_callback(func():
 		if is_instance_valid(inst):
 			inst.position = Vector3.ZERO)
+
+
+## Your nemesis on the Goals screen (build 149, Jesse: "not sure what exactly the point is or how
+## to beat the nemesis"): who, why, the feud's score and bounty, and what to do; with no nemesis,
+## how one comes about and who's holding a grudge.
+func _nemesis_card() -> Control:
+	var nem: String = game.nemesis()
+	var pc := PanelContainer.new()
+	pc.add_theme_stylebox_override("panel", UI.sb(Color(0.16, 0.04, 0.04, 0.92) if nem != "" else Color(1, 1, 1, 0.04), Color(UI.BAD, 0.7) if nem != "" else Color(1, 1, 1, 0.1), 18, 2 if nem != "" else 1, Vector4(20, 14, 20, 16)))
+	var cv := UI.vbox(8)
+	pc.add_child(cv)
+	cv.add_child(UI.label("NEMESIS", 14, UI.BAD, UI.display(700)))
+	if nem == "":
+		var t := UI.label("No one's after you. Bump, pass or beat the same driver enough and they'll hold a grudge; the biggest grudge becomes your nemesis, and settling it on the track pays a bounty.", 14, UI.MUTED)
+		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		cv.add_child(t)
+		var gl: Array = game.grudges()
+		if not gl.is_empty():
+			var names := []
+			for gk in gl.slice(0, 3):
+				names.append(str(gk[0]))
+			cv.add_child(UI.label("Holding a grudge: " + ", ".join(names), 14, UI.GOLD, UI.body(600)))
+		return pc
+	var fd: Dictionary = game.feud()
+	var top := UI.hbox(12)
+	cv.add_child(top)
+	var em := TextureRect.new()
+	em.texture = Emblems.tex(Emblems.for_name(nem))
+	em.custom_minimum_size = Vector2(54, 54)
+	em.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	em.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	top.add_child(em)
+	var nv := UI.vbox(0)
+	nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nv.add_child(UI.label(nem, 30, UI.TEXT, UI.display(700)))
+	var e: Dictionary = game.save.rivals.get(nem, {})
+	var why := []
+	if int(e.get("hits", 0)) > 0:
+		why.append("hit %d×" % int(e.hits))
+	if int(e.get("passes", 0)) > 0:
+		why.append("passed %d×" % int(e.passes))
+	if int(e.get("beaten", 0)) > 0:
+		why.append("beaten %d×" % int(e.beaten))
+	nv.add_child(UI.label(("You've " + ", ".join(why)) if not why.is_empty() else "They want revenge", 13, UI.MUTED))
+	# how to spot them on track (build 149: every driver races in their own style)
+	var stl: Dictionary = DriverStyle.style(nem)
+	var gname := ""
+	for gl in CarGlow.GLOW:
+		if gl[0] == str(stl.glow) and gl[0] != "":
+			gname = "  ·  " + str(gl[1]).to_lower() + " neon"
+	nv.add_child(UI.label(DriverStyle.kind_name(stl) + gname, 13, Color(1.0, 0.6, 0.55), UI.body(600)))
+	top.add_child(nv)
+	var bv := UI.vbox(0)
+	bv.add_child(UI.caps("Bounty", 11, UI.GOLD))
+	bv.add_child(UI.label("$" + GameS.fmt_money(int(fd.get("bounty", 0))), 26, UI.GOLD, UI.display(700)))
+	top.add_child(bv)
+	# the score: one pip a win, FEUD_WINS to settle it
+	var pr := UI.hbox(8)
+	for i in game.FEUD_WINS:
+		var pip := PanelContainer.new()
+		var won: bool = i < int(fd.get("wins", 0))
+		pip.add_theme_stylebox_override("panel", UI.sb(UI.GOOD if won else Color(1, 1, 1, 0.08), Color(1, 1, 1, 0.2), 8, 1, Vector4(14, 6, 14, 6)))
+		pip.add_child(UI.label("✓" if won else str(i + 1), 15, UI.TEXT if not won else Color(0.05, 0.1, 0.05), UI.display(700), HORIZONTAL_ALIGNMENT_CENTER))
+		pip.custom_minimum_size = Vector2(56, 34)
+		pr.add_child(pip)
+	pr.add_child(UI.spacer(6, 0))
+	pr.add_child(UI.label("%d won  ·  %d lost" % [int(fd.get("wins", 0)), int(fd.get("losses", 0))], 14, UI.MUTED, UI.body(600)))
+	cv.add_child(pr)
+	var how := UI.label("Finish ahead of %s %d times to settle it. They join every race you enter with a field and race you hard; each time they finish ahead, their bounty grows." % [nem, game.FEUD_WINS], 14, UI.TEXT)
+	how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	cv.add_child(how)
+	return pc
+
+
+## The tuned camber on a car shown in the garage or the hall (build 149), stock on one not owned.
+func _camber_vis(inst: Node3D, id: String) -> void:
+	if inst == null or not is_instance_valid(inst) or id == "":
+		return
+	var base: Dictionary = game.base(id)
+	var cs := Perf.camber_stock(base)
+	var tn: Dictionary = game.entry(id).get("tune", {}) if game.owned(id) else {}
+	CarDecals.camber_visual(inst, base, float(tn.get("camber_f", cs.x)), float(tn.get("camber_r", cs.y)))
 
 
 ## Flat direction to the camera's right: the way the next car comes in from.
@@ -4533,6 +4627,7 @@ func _rim_show(id: String, rid: String) -> void:
 	show_inst.set_meta("rim", rid)
 	var base: Dictionary = game.base(id)
 	CarRims.apply_static(show_inst, base, game.base(rid) if rid != "" and rid != id else {})
+	_camber_vis(show_inst, id)
 	CarGlow.apply(show_inst, base.dims, game.glow(id))
 
 
@@ -5378,6 +5473,7 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 			game.save_game()
 			if show_inst != null and is_instance_valid(show_inst) and show_id == id:
 				CarDecals.ride_visual(show_inst, game.ride(id))
+				_camber_vis(show_inst, id)
 			_go("garage"))
 		pg.add_child(pb)
 	v.add_child(pg)
@@ -5410,12 +5506,15 @@ func _tuning(v: VBoxContainer, id: String) -> void:
 				for pb in pg.get_children():
 					UI.paint(pb, false, UI.CTA, 9, Vector4(4, 4, 4, 4), UI.CTA_TEXT, Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.1), UI.TEXT)
 			if key == "ride" and show_inst != null and is_instance_valid(show_inst) and show_id == id:
-				CarDecals.ride_visual(show_inst, x)))
+				CarDecals.ride_visual(show_inst, x)
+			if key.begins_with("camber") and show_inst != null and show_id == id:
+				_camber_vis(show_inst, id)))
 	v.add_child(UI.button("Reset tuning", func():
 		game.save.owned[id].tune = {}
 		game.save_game()
 		if show_inst != null and is_instance_valid(show_inst) and show_id == id:
 			CarDecals.ride_visual(show_inst, 0.0)
+			_camber_vis(show_inst, id)
 		_go("garage"), false, 180, 44))
 
 
@@ -5450,6 +5549,7 @@ func _tune_slots(v: VBoxContainer, id: String) -> void:
 			if game.load_tune_slot(id, slot):
 				if show_inst != null and is_instance_valid(show_inst) and show_id == id:
 					CarDecals.ride_visual(show_inst, game.ride(id))
+					_camber_vis(show_inst, id)
 				_toast("Loaded the tune from slot %d." % (slot + 1))
 				_go("garage"), false, 84, 38)
 		lb.disabled = t.is_empty() or in_use
@@ -5975,6 +6075,7 @@ func _page_daily() -> void:
 		for i in got.size():
 			var gg: Array = got[i]
 			get_tree().create_timer(0.4 + i * 0.5).timeout.connect(func(): _toast("Goal reached: %s  +$%s" % [gg[0], GameS.fmt_money(int(gg[1]))], 3.2))
+	v.add_child(_nemesis_card())
 	# update 101 (Jesse): the dailies feel exclusive. A gold panel with a live countdown to the new
 	# set and the money still to win, and each challenge's bigger pay up front
 	var o := _daily_open()

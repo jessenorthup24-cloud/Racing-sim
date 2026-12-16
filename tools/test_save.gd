@@ -348,9 +348,10 @@ func _run() -> void:
 	# 14. how grudges move after a race, who becomes the nemesis, who's put on the grid
 	check("nemesis: none below 0.5", GameS.pick_nemesis({"K. Tanaka": 0.45}, "") == "")
 	check("nemesis: biggest from 0.5", GameS.pick_nemesis({"K. Tanaka": 0.55, "E. Novak": 0.7}, "") == "E. Novak")
-	check("nemesis: kept unless clearly passed", GameS.pick_nemesis({"K. Tanaka": 0.5, "E. Novak": 0.6}, "K. Tanaka") == "K. Tanaka" \
-		and GameS.pick_nemesis({"K. Tanaka": 0.5, "E. Novak": 0.7}, "K. Tanaka") == "E. Novak")
-	check("nemesis: dropped under 0.25", GameS.pick_nemesis({"K. Tanaka": 0.2}, "K. Tanaka") == "")
+	# build 149: a nemesis stays until the feud is settled; drivers settled lately are left out
+	check("nemesis: kept until settled", GameS.pick_nemesis({"K. Tanaka": 0.5, "E. Novak": 0.9}, "K. Tanaka") == "K. Tanaka" \
+		and GameS.pick_nemesis({"K. Tanaka": 0.0}, "K. Tanaka") == "K. Tanaka")
+	check("nemesis: settled drivers skipped", GameS.pick_nemesis({"K. Tanaka": 0.9, "E. Novak": 0.6}, "", ["K. Tanaka"]) == "E. Novak")
 	_wipe()
 	g = _game()
 	g.save.rivals = {"K. Tanaka": {"g": 0.48, "hits": 1, "passes": 1, "beaten": 1, "lost": 0, "races": 2}}
@@ -360,21 +361,49 @@ func _run() -> void:
 	var notes: Array = g.apply_rivals({"order": order, "rivals": {"gain": {"K. Tanaka": {"g": 0.1, "hits": 1, "passes": 0}}, "nemesis": ""}}, 1)
 	# 0.48 - 0.05 fade + 0.1 hit + 0.07 for second place behind a win
 	check("grudge: race gains", absf(g.grudge("K. Tanaka") - 0.6) < 1e-4 and int(g.save.rivals["K. Tanaka"].hits) == 2 and int(g.save.rivals["K. Tanaka"].races) == 3)
-	check("grudge: new nemesis noted", g.nemesis() == "K. Tanaka" and notes.has("K. Tanaka is your nemesis now"))
+	var nem_note := notes.filter(func(n): return str(n).begins_with("K. Tanaka is your nemesis now"))
+	check("grudge: new nemesis noted with the goal", g.nemesis() == "K. Tanaka" and not nem_note.is_empty() and str(nem_note[0]).contains("3 times") \
+		and int(g.feud().get("bounty", 0)) > 0 and int(g.feud().get("wins", -1)) == 0)
 	check("grudge: close finishers get a little", absf(g.grudge("E. Novak") - 0.04) < 1e-4 and not g.save.rivals.has("A. Rossi") and not g.save.rivals.has("Nobody Real"))
 	notes = g.apply_rivals({"order": order, "rivals": {}}, 1)
-	check("grudge: beating your nemesis noted", notes.has("You beat your nemesis, K. Tanaka"))
+	check("feud: finishing ahead scores", notes.has("Ahead of your nemesis K. Tanaka: 1 of 3") and int(g.feud().wins) == 1)
+	var b0 := int(g.feud().bounty)
+	var base0 := int(g.feud().base)
+	notes = g.apply_rivals({"order": [{"name": "You", "player": true, "pos": 3}, {"name": "K. Tanaka", "pos": 1}], "rivals": {}}, 3)
+	check("feud: losing raises the bounty", int(g.feud().bounty) == b0 + int(base0 * 0.25) and int(g.feud().losses) == 1 and g.nemesis() == "K. Tanaka" \
+		and notes.filter(func(n): return str(n).begins_with("K. Tanaka beat you")).size() == 1)
+	# saved and loaded mid-feud
+	g.save_game()
+	g.free()
+	g = _game()
+	check("feud: kept across a reload", g.nemesis() == "K. Tanaka" and int(g.feud().wins) == 1 and int(g.feud().losses) == 1)
 	var f7 := []
 	for n in ["M. Kerr", "L. Okafor", "S. Lindqvist", "R. Moreau", "D. Alvarez", "M. Varga", "T. Brennan"]:
 		f7.append({"name": n, "skill": 0.8})
-	g.save.rivals["E. Novak"].g = 0.35
+	g.save.rivals["E. Novak"] = {"g": 0.35, "hits": 0, "passes": 1, "beaten": 0, "lost": 0, "races": 2}
 	var fg: Array = g.with_grudges(f7, "B")
 	var fnames := fg.map(func(x): return x.name)
 	check("grid: nemesis and grudge put on, Varga kept", "K. Tanaka" in fnames and "E. Novak" in fnames and "M. Varga" in fnames and fnames.size() == 7)
-	# a race with you losing to everyone: grudges ease off, an old nemesis lets it go
+	# build 149: losing every race doesn't make a nemesis go away; only settling it does
 	for i in 12:
 		g.apply_rivals({"order": [{"name": "You", "player": true, "pos": 8}, {"name": "K. Tanaka", "pos": 1}], "rivals": {}}, 8)
-	check("grudge: fades and the nemesis lets go", g.nemesis() == "" and g.grudge("K. Tanaka") == 0.0)
+	check("feud: a nemesis doesn't let go on their own", g.nemesis() == "K. Tanaka" and int(g.feud().losses) == 13)
+	var bounty: int = int(g.feud().bounty)
+	g.apply_rivals({"order": [{"name": "You", "player": true, "pos": 1}, {"name": "K. Tanaka", "pos": 2}], "rivals": {}}, 1)
+	notes = g.apply_rivals({"order": [{"name": "You", "player": true, "pos": 1}, {"name": "K. Tanaka", "pos": 5}], "rivals": {}}, 1)
+	check("feud: third win settles it and pays the bounty", g.nemesis() == "" and g.last_bounty == bounty and g.feud().is_empty() \
+		and g.save.settled.has("K. Tanaka") and not g.save.rivals.has("K. Tanaka") and notes.filter(func(n): return str(n).begins_with("Nemesis settled")).size() == 1)
+	# a settled driver can't come straight back, however big the grudge
+	g.apply_rivals({"order": [{"name": "You", "player": true, "pos": 1}, {"name": "K. Tanaka", "pos": 2}], "rivals": {"gain": {"K. Tanaka": {"g": 0.9, "hits": 4, "passes": 0}}}}, 1)
+	check("feud: settled drivers stay away a while", g.nemesis() != "K. Tanaka")
+	# a nemesis from a save before build 149 gets a feud started
+	g.save.feud = {}
+	g.save.nemesis = "E. Novak"
+	g.save.rivals["E. Novak"] = {"g": 0.6, "hits": 0, "passes": 1, "beaten": 0, "lost": 0, "races": 3}
+	g.save_game()
+	g.free()
+	g = _game()
+	check("feud: started for an old save's nemesis", g.nemesis() == "E. Novak" and str(g.feud().get("who", "")) == "E. Novak" and int(g.feud().bounty) > 0)
 	g.free()
 	# a save from before rally was taken out (build 136): its medals, Pinewood Pass records, ghosts
 	# and variants go, other circuits' keep theirs, and a car on the Rally preset goes back to Stock

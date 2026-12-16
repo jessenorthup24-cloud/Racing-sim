@@ -150,7 +150,7 @@ func _pick() -> String:
 		gs[k] = game.grudge_base(str(k))
 	for k in live:
 		gs[k] = live[k]
-	return game.pick_nemesis(gs, nem)
+	return game.pick_nemesis(gs, nem, game.settled_now())
 
 
 func add(c, amount: float, kind: String) -> void:
@@ -283,7 +283,7 @@ func start_cut(c) -> void:
 		race.cam.focus_on(c, CUT)
 	if race.hud:
 		race.hud.visible_all(false)
-	_show_banner(who, why(who))
+	_show_banner(who, why(who) + "\nFinish ahead of them %d times to settle it" % game.FEUD_WINS)
 	if race.radio:
 		race.radio.say_now("nemesis", who)
 	if _test:

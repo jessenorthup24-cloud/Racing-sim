@@ -18,6 +18,7 @@ var car
 var root: Control
 var mirror_b: Button    # look behind while held (update 101; the rear view mirror before)
 var pos_l: Label
+var nem_l: Label
 var pos_of: Label
 var lap_l: Label
 var lap_cap: Label
@@ -200,6 +201,11 @@ func _build_top() -> void:
 	goal_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	goal_l.visible = false
 	tlv.add_child(goal_l)
+	# your nemesis, when they're in the race (build 149): their place, the gap and the feud's score
+	nem_l = UI.label("", 13, Color(1.0, 0.42, 0.36), UI.body(700))
+	nem_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	nem_l.visible = false
+	tlv.add_child(nem_l)
 	# tyre wear, only in long races: a label and a thin bar
 	tyre_box = UI.hbox(8)
 	tyre_l = UI.label("Tyres 100%", 13, UI.TEXT, UI.body(600))
@@ -926,7 +932,7 @@ var _warm_keep := {}
 ## Draws every HUD label's letters once under the loading screen, so the first gap or delta
 ## readout in the race doesn't stutter while its font is drawn (perf pass, build 80).
 func warm_glyphs(s: String) -> void:
-	for l in [gap_l, delta_l, dmg_l, assist_l, goal_l, pos_l, lap_l, time_l, best_l, speed_l, gear_l]:
+	for l in [gap_l, delta_l, dmg_l, assist_l, goal_l, nem_l, pos_l, lap_l, time_l, best_l, speed_l, gear_l]:
 		if l:
 			_warm_keep[l] = [l.text, l.visible]
 			l.text = s
@@ -1269,6 +1275,15 @@ func _process(delta: float) -> void:
 			_goal_col = gs[1]
 			goal_l.add_theme_color_override("font_color", gs[1])
 		goal_l.visible = gs[0] != ""
+	if race.has_method("nemesis_info"):
+		var ni: Dictionary = race.nemesis_info()
+		var nt := ""
+		if not ni.is_empty() and race.phase == "racing":
+			var ng: float = ni.gap
+			nt = "NEMESIS %s  P%d  %s  ·  %d of %d" % [ni.name, ni.pos, ("▲ %.1fs" % ng) if ng > 0.0 else ("▼ %.1fs" % -ng), ni.wins, game.FEUD_WINS]
+		if nem_l.text != nt:
+			nem_l.text = nt
+		nem_l.visible = nt != ""
 	pos_l.get_parent().get_parent().visible = info.count > 1
 	if float(info.get("route", 0.0)) > 0.0:
 		# point to point: distance left instead of a lap count
