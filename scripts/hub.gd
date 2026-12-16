@@ -1675,6 +1675,9 @@ func preview(on: bool, first := false) -> void:
 	_speed = 0.0
 	_bubble_text("")
 	_marker.visible = false
+	_face_dir = Vector3.ZERO   # nothing may steer the player back round to the locker (build 148)
+	for l in _signs:
+		(l as Label3D).visible = not on and active   # no gold label behind the character's head
 	if on:
 		if first:
 			spawn("hall", _hw(0, 9.6), _hdir(0, 1))

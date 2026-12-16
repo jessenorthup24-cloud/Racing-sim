@@ -320,6 +320,31 @@ func _hub_test() -> void:
 	_go("home")
 	for f in 5:
 		await get_tree().process_frame
+	# the character picker at the locker: the camera stays out in the room, in front of the player
+	for st in hub.stations:
+		if st.id == "locker":
+			hub.spawn("hall", st.stand, -st.face)
+	for f in 5:
+		await get_tree().process_frame
+	hub.interact()
+	for f in 400:
+		await get_tree().process_frame
+		if modal != null:
+			break
+	for f in 120:
+		await get_tree().process_frame
+	var lk_at: Vector3 = hub._hw(-6.2, 24.0, 1.0)
+	var cam_d: float = Vector2(hub.cam.global_position.x, hub.cam.global_position.z).distance_to(Vector2(lk_at.x, lk_at.z))
+	var facing: float = Vector3(sin(hub._heading), 0, cos(hub._heading)).dot(hub._hdir(1, 0))
+	if modal != null and cam_d > 3.0 and facing > 0.8:
+		ok += 1
+		print("HUB TEST: locker preview OK (camera %.1f m from the locker)" % cam_d)
+	else:
+		bad += 1
+		print("HUB TEST: locker preview FAILED modal=%s cam_d=%.2f facing=%.2f" % [modal != null, cam_d, facing])
+	_close_modal()
+	hub.preview(false)
+	_go("home")
 	# every desk, board and door: standing on its spot puts the gold button on it
 	var zbad: Array = []
 	for st in hub.stations:
@@ -514,6 +539,27 @@ func _menu_shots(pages: PackedStringArray) -> void:
 	var n := 1
 	for p in pages:
 		var parts := p.split(":")
+		if parts[0] == "lockeruse":
+			# walk-up use of the locker, as a player does it: the picker as it opens there
+			_go("home")
+			for st in hub.stations:
+				if st.id == "locker":
+					hub.spawn("hall", st.stand, -st.face)
+			for i in 5:
+				await get_tree().process_frame
+			hub.interact()
+			for i in 3000:
+				await get_tree().process_frame
+				if modal != null:
+					break
+			for i in 40:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_lockeruse.png" % n)
+			n += 1
+			_close_modal()
+			hub.preview(false)
+			continue
 		if parts[0] == "hubmove":
 			# hubmove:<turn|strafe|run|jump>: a frame in the middle of the move, from the side
 			_go("home")
