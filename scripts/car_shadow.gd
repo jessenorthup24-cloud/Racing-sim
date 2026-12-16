@@ -79,6 +79,13 @@ void fragment() {
 
 static var _beam_mat: ShaderMaterial
 static var _beam_mesh: PlaneMesh
+static var beam_strength := 0.2   # (build 144) set by the race: half at dusk, when the sky still lights the road
+
+
+static func set_beam_strength(k: float) -> void:
+	beam_strength = k
+	if _beam_mat:
+		_beam_mat.set_shader_parameter("strength", k)
 
 
 static func beam(width: float) -> MeshInstance3D:
@@ -87,6 +94,7 @@ static func beam(width: float) -> MeshInstance3D:
 		sh.code = BEAM_SHADER
 		_beam_mat = ShaderMaterial.new()
 		_beam_mat.shader = sh
+		_beam_mat.set_shader_parameter("strength", beam_strength)
 		_beam_mat.render_priority = -8
 		_beam_mesh = PlaneMesh.new()
 		_beam_mesh.size = Vector2(5.2, 16.0)

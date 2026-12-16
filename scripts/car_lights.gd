@@ -15,6 +15,46 @@ var night := false
 var _brake := -1.0
 var _rev := -1.0
 var _flare_ms := -100000   # when the brake last went on hard: the lamps spike, then settle (build 143)
+var flares: MeshInstance3D = null   # lamp glints after dark (build 144)
+
+## Lamp glints (build 144, "another graphics polish pass"): after dark each head and tail lamp
+## gets a camera-facing sparkle, a hot core, a soft halo and a thin horizontal streak, the way a
+## lamp looks through a lens. They show only when the lamp faces the camera, so headlights flare
+## at you in the mirror view and tail lights flare ahead, and the tail glints swell with the brake.
+## All of a car's glints are one small mesh drawn in one call with one shared material; the quads
+## turn to the camera in the vertex shader.
+const FLARE_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, skip_vertex_transform, fog_disabled;
+instance uniform float brake = 0.0;
+uniform float strength = 1.0;
+varying vec3 col;
+varying float face;
+varying float kind;
+void vertex() {
+	vec3 c = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 n = normalize((MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vec3 to_cam = normalize(-c);
+	face = clamp(dot(n, to_cam), 0.0, 1.0);
+	kind = UV2.y;
+	float sz = UV2.x * (0.7 + length(c) * 0.012);
+	c += to_cam * 0.3;
+	c.x += UV.x * sz * 3.2;
+	c.y += UV.y * sz;
+	VERTEX = c;
+	col = COLOR.rgb;
+}
+void fragment() {
+	vec2 p = vec2(UV.x * 3.2, UV.y);
+	float r2 = dot(p, p);
+	float core = exp(-r2 * 16.0);
+	float halo = exp(-r2 * 2.6) * 0.28;
+	float streak = exp(-abs(p.y) * 18.0) * exp(-abs(p.x) * 1.1) * 0.45;
+	float k = mix(1.0, 0.5 + brake * 1.5, kind);
+	ALBEDO = col * (core * 1.6 + halo + streak) * pow(face, 1.6) * k * strength;
+}
+"""
+static var _flare_mat: ShaderMaterial
 
 
 ## The lamps for car `id`, or null when the car has no lamp data.
@@ -87,8 +127,54 @@ func head_points(top: Node) -> Array:
 	return out
 
 
+## The glint mesh for a car, in this node's space; `fwd` is the car's nose direction here.
+func _make_flares(fwd: Vector3) -> void:
+	if _flare_mat == null:
+		var sh := Shader.new()
+		sh.code = FLARE_SHADER
+		_flare_mat = ShaderMaterial.new()
+		_flare_mat.shader = sh
+		_flare_mat.render_priority = 4
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 0
+	for pair in [[head_pts, fwd, Color(1.0, 0.93, 0.8), 0.32, 0.0], [tail_pts, -fwd, Color(1.0, 0.12, 0.06), 0.24, 1.0]]:
+		for pt in pair[0]:
+			for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				st.set_normal(pair[1])
+				st.set_color(pair[2])
+				st.set_uv(corner)
+				st.set_uv2(Vector2(pair[3], pair[4]))
+				st.add_vertex(pt)
+			for i in [0, 1, 2, 0, 2, 3]:
+				st.add_index(n + i)
+			n += 4
+	if n == 0:
+		return
+	flares = MeshInstance3D.new()
+	flares.name = "LampFlares"
+	flares.mesh = st.commit()
+	flares.material_override = _flare_mat
+	flares.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	flares.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	# the quads open out in the shader: keep them from being culled by their flat bounds
+	flares.extra_cull_margin = 2.0
+	add_child(flares)
+
+
 func set_night(on: bool) -> void:
 	night = on
+	if on and flares == null and (head_pts.size() + tail_pts.size()) > 0:
+		# the car's nose in this node's space: the parent chain up to the car body
+		var t := Transform3D()
+		var p: Node = self
+		while p != null and not (p is RigidBody3D):
+			if p is Node3D:
+				t = (p as Node3D).transform * t
+			p = p.get_parent()
+		_make_flares((t.basis.inverse() * Vector3(0, 0, -1)).normalized())
+	if flares:
+		flares.visible = on
 	_brake = -1.0
 	_rev = -1.0
 	if mats[HEAD]:
@@ -112,6 +198,8 @@ func update(brake: float, reversing: bool) -> void:
 		_brake = b
 		var run := 1.4 if night else 0.7
 		_apply(TAIL, 0.75 + b * 0.25, run + b * (5.0 if night else 4.0) + flare * (6.0 if night else 5.0))
+		if flares:
+			flares.set_instance_shader_parameter("brake", b + flare)
 	var r := 1.0 if reversing else 0.0
 	if mats[REV] and r != _rev:
 		_rev = r

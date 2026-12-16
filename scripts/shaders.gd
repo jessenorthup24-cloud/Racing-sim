@@ -329,6 +329,9 @@ void fragment() {
 	if (roof) { c = base * 0.55; win = 0.0; }
 	// after dark the walls drop back so the lit windows carry the skyline (build 143)
 	c *= mix(1.0, 0.55, night * (1.0 - win));
+	// (build 144) shade gathers at the foot of every building, where the street and its
+	// neighbours block the sky
+	if (!roof) { c *= mix(0.6, 1.0, smoothstep(0.0, 5.0, hy)); }
 	ALBEDO = c;
 	ROUGHNESS = mix(0.88, 0.5, win);
 	METALLIC = 0.0;
@@ -369,6 +372,9 @@ render_mode cull_disabled;
 uniform vec3 deep : source_color = vec3(0.02, 0.16, 0.24);
 uniform vec3 shallow : source_color = vec3(0.05, 0.32, 0.38);
 uniform float night = 0.0;
+// build 144: the sky colour the water takes on at a glancing angle, and the city's lights
+uniform vec3 sky_tint : source_color = vec3(0.7, 0.82, 0.95);
+uniform vec3 city_col : source_color = vec3(1.0, 0.72, 0.38);
 varying vec3 wpos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 // value noise read from the shared baked texture (build 16): one lookup instead of four sin()
@@ -380,13 +386,20 @@ void fragment() {
 	float t = TIME * 0.35;
 	float n1 = noise(p + vec2(t, t * 0.6));
 	float n2 = noise(p * 2.3 - vec2(t * 0.8, t));
-	vec3 nrm = normalize(vec3((n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2, 1.0, (n2 - 0.5) * 0.35));
+	// (build 144) a third, finer set of ripples that catches the light in glints
+	float n3 = noise(p * 6.1 + vec2(-t * 1.7, t * 1.3));
+	vec3 nrm = normalize(vec3((n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2 + (n3 - 0.5) * 0.12, 1.0, (n2 - 0.5) * 0.35 + (n3 - 0.5) * 0.12));
 	NORMAL = normalize((VIEW_MATRIX * vec4(nrm, 0.0)).xyz);
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	ALBEDO = mix(deep, shallow, n1 * 0.4) * (1.0 - night * 0.6);
+	vec3 body = mix(deep, shallow, n1 * 0.4) * (1.0 - night * 0.6);
+	// at a glancing angle the water is the sky (darkened after dark)
+	ALBEDO = mix(body, sky_tint * (1.0 - night * 0.85), clamp(fres * 0.7, 0.0, 0.7));
 	ROUGHNESS = 0.04;
 	METALLIC = 0.0;
 	SPECULAR = 0.7 + fres * 0.3;
+	// after dark, the harbour's lights broken up on the ripples: warm glints that come and go
+	float g = smoothstep(0.62, 0.8, n3) * smoothstep(0.45, 0.7, n2);
+	EMISSION = city_col * g * night * (0.35 + fres * 1.2);
 }
 """
 

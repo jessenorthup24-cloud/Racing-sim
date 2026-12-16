@@ -9,6 +9,8 @@ const CarScript = preload("res://scripts/car.gd")
 const AI = preload("res://scripts/ai_driver.gd")
 const CarAudio = preload("res://scripts/car_audio.gd")
 const Hud = preload("res://scripts/hud.gd")
+const LensFx = preload("res://scripts/lens_fx.gd")
+const CarShadow = preload("res://scripts/car_shadow.gd")
 const Cam = preload("res://scripts/camera_rig.gd")
 const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
@@ -534,6 +536,10 @@ func _build() -> void:
 	if wet and OS.get_environment("APEX_NORAIN") == "":
 		rain = RaceFx.make_rain(self, q)
 		RaceFx.make_rain_audio(self)
+	# the lens (build 144): sun flare by day and at dusk in clear weather, and a vignette
+	var lens = LensFx.new()
+	add_child(lens)
+	lens.setup(builder.sun, not builder.night and not builder.fog and not wet, builder.night, q)
 	hud = Hud.new()
 	hud.drag = cfg.mode == "drag"
 	add_child(hud)
@@ -717,6 +723,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	c.global_transform = xf
 	if is_player and c.damage_enabled:
 		_old_scuffs(c)
+	CarShadow.set_beam_strength(0.2 if builder.night else 0.09)
 	c.set_night(builder.night or builder.dusk or builder.fog)
 	c.frozen_input = true
 	c.substeps = 4 if is_player else 3

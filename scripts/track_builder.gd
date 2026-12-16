@@ -437,7 +437,7 @@ func _materials() -> void:
 	mats.building = _shader_mat(Shaders.BUILDING, {"night": 1.0 if night else (0.35 if dusk else 0.0), "neon": theme.neon,
 		"sky_a": theme.sky_hor, "sky_b": theme.sky_top})
 	mats.roof = _shader_mat(Shaders.ROOF, {"col": theme.get("roof_col", Color(0.5, 0.3, 0.2))})
-	mats.water = _shader_mat(Shaders.WATER, {"night": nf})
+	mats.water = _shader_mat(Shaders.WATER, {"night": nf, "sky_tint": Color(theme.sky_hor), "city_col": Color(1.0, 0.72, 0.38) if not theme.has("amb_col") else Color(theme.amb_col).lerp(Color(1.0, 0.5, 0.9), 0.4)})
 	mats.glow = _shader_mat(Shaders.LIGHTSTRIP, {"col": Color(1.0, 0.88, 0.66), "energy": 4.0 if night else (2.2 if dusk else 1.2)})
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.12, 0.13, 0.15)
@@ -489,7 +489,7 @@ func _environment() -> void:
 		env.ambient_light_energy = float(theme.amb) * 0.62
 	else:
 		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		env.ambient_light_energy = float(theme.amb) * 0.6
+		env.ambient_light_energy = float(theme.amb) * 0.52
 	env.ambient_light_sky_contribution = 1.0 if not (night or dusk) else 0.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
@@ -517,12 +517,14 @@ func _environment() -> void:
 	# depth fog in the horizon's own colour, so the far city sinks into the sky behind it and the
 	# circuit in front stands out
 	env.fog_light_color = Color(theme.fog).lerp(Color(theme.sky_hor), 0.45)
-	env.fog_density = theme.fog_d
+	# (build 144) clear days read crisper: thinner haze and less of the sky's colour in it, a
+	# little more colour and contrast; dusk and night keep their atmosphere
+	env.fog_density = float(theme.fog_d) * (0.7 if mood == "day" else 1.0)
 	env.fog_sky_affect = 0.25
-	env.fog_aerial_perspective = 0.35
+	env.fog_aerial_perspective = 0.2 if mood == "day" else 0.35
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.04
-	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.12 if mood == "day" else 1.04
+	env.adjustment_contrast = 1.12 if mood == "day" else 1.08
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
