@@ -54,6 +54,7 @@ var _garage_from := "home" # the page the garage was opened from (its Back butto
 ## the race modes sit behind it; the Race screen, the garage and the dealer take the whole screen.
 const MODES := ["career", "series", "drag", "drift", "quick"]
 const FULL := ["dealer", "race", "garage"]
+const STANDALONE := ["cards", "daily", "settings", "profile"]   # panel pages opened from the hub
 var _cam_goal := 0.0        # where the showroom camera is heading (see _set_full)
 var _clock_t := 0.0         # the daily countdowns tick once a second
 var _daily_date := ""       # the day the daily set on screen belongs to
@@ -262,6 +263,82 @@ func _hub_test() -> void:
 	else:
 		bad += 1
 		print("HUB TEST: stick walk FAILED (%.2f m)" % moved)
+	# a finger on the virtual stick (lower left), pushed up, walks; let go, the player stops
+	hub.spawn("hall")
+	for f in 5:
+		await get_tree().process_frame
+	var vsz := get_viewport().get_visible_rect().size
+	var j0 := Vector2(200, vsz.y - 200)
+	var te := InputEventScreenTouch.new()
+	te.index = 0
+	te.position = j0
+	te.pressed = true
+	get_viewport().push_input(te, true)
+	await get_tree().process_frame
+	var de := InputEventScreenDrag.new()
+	de.index = 0
+	de.position = j0 + Vector2(0, -90)
+	de.relative = Vector2(0, -90)
+	get_viewport().push_input(de, true)
+	var jp0: Vector3 = hub.player.global_position
+	for f in 90:
+		await get_tree().process_frame
+	te = InputEventScreenTouch.new()
+	te.index = 0
+	te.position = j0 + Vector2(0, -90)
+	te.pressed = false
+	get_viewport().push_input(te, true)
+	var jmoved: float = hub.player.global_position.distance_to(jp0)
+	if jmoved > 2.0 and hub._joy_idx == -1:
+		ok += 1
+		print("HUB TEST: virtual stick OK (%.1f m)" % jmoved)
+	else:
+		bad += 1
+		print("HUB TEST: virtual stick FAILED (%.2f m, idx %d)" % [jmoved, hub._joy_idx])
+	# standing at the trophy desk, the gold button shows its name and a touch on it opens it
+	for st in hub.stations:
+		if st.id == "cards":
+			hub.spawn("hall", st.stand, -st.face)
+	for f in 10:
+		await get_tree().process_frame
+	if hub._use_ui.visible:
+		var be := InputEventScreenTouch.new()
+		be.index = 1
+		be.position = hub._use_ui.global_position + hub._use_ui.size * 0.5
+		be.pressed = true
+		get_viewport().push_input(be, true)
+	for f in 300:
+		await get_tree().process_frame
+		if page == "cards":
+			break
+	if page == "cards" and str(hub._use_l.text).contains("TROPHY"):
+		ok += 1
+		print("HUB TEST: gold button OK (%s)" % hub._use_l.text)
+	else:
+		bad += 1
+		print("HUB TEST: gold button FAILED page=%s label=%s" % [page, hub._use_l.text])
+	_go("home")
+	for f in 5:
+		await get_tree().process_frame
+	# every desk, board and door: standing on its spot puts the gold button on it
+	var zbad: Array = []
+	for st in hub.stations:
+		if hub.space != st.space:
+			hub.spawn(st.space)
+			hub_space_changed(st.space)
+		hub.spawn(st.space, st.stand, st.face)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if hub._near.get("id", "") != st.id or not hub._use_ui.visible:
+			zbad.append("%s->%s" % [st.id, hub._near.get("id", "none")])
+	hub.spawn("hall")
+	hub_space_changed("hall")
+	if zbad.is_empty():
+		ok += 1
+		print("HUB TEST: every station's button OK (%d)" % hub.stations.size())
+	else:
+		bad += 1
+		print("HUB TEST: station buttons FAILED %s" % str(zbad))
 	# standing on the dealer's spot, A opens it
 	for st in hub.stations:
 		if st.id == "dealer":
@@ -2053,7 +2130,11 @@ func _go(p: String) -> void:
 	if p == "garage" and page != "garage":
 		_garage_from = page if page not in ["", "dealer"] else "home"
 	# the garage keeps its car to the right of its panel; the dealer and Race screen centre it
-	_set_full(p in FULL or p == "home", 0.3 if p == "garage" else 1.0)
+	# build 147 (Jesse: "this menu needs to be broken up ... no way to back out"): the hub is the
+	# menu now, so no page shows the side menu; each desk's screen stands alone with its own Back
+	_set_full(true, 0.3 if p == "garage" else (1.0 if (p in FULL or p == "home") else 0.0))
+	content.offset_left = 24
+	content.offset_top = 20 if (p in FULL or p == "home") else 92
 	if is_instance_valid(upd_card):
 		upd_card.visible = not p in FULL
 	_refresh = p == page and content.get_child_count() > 0
@@ -2188,6 +2269,13 @@ func _page_panel(w := 520.0) -> VBoxContainer:
 	p.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	p.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	p.offset_right = w
+	var alone := page in STANDALONE
+	if alone:
+		# a screen of its own from a desk in the hub: in the middle, with Back to the garage
+		p.anchor_left = 0.5
+		p.anchor_right = 0.5
+		p.offset_left = -w * 0.5
+		p.offset_right = w * 0.5
 	content.add_child(p)
 	_enter(p)
 	var sc := ScrollContainer.new()
@@ -2197,6 +2285,13 @@ func _page_panel(w := 520.0) -> VBoxContainer:
 	var v := UI.vbox(14)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
+	if alone:
+		var back := UI.button("‹  Back to garage" if page != "settings" else "‹  Resume", func():
+			UI._click()
+			_go("home"), false, 0, 46)
+		back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		back.add_theme_font_size_override("font_size", 20)
+		v.add_child(back)
 	return v
 
 

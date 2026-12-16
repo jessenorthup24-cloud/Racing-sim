@@ -2,10 +2,13 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 146 is 147. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 147 is 148. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
-## Walkable garage hub (builds 145-146): check on the phone
+## Walkable garage hub (builds 145-147): check on the phone
+
+Build 147: the stick's size and zone, the gold button's place under the right thumb, and
+whether the station zones (hub.ZONES) feel right; the side menu is gone (pages only from desks).
 
 Walking speed and the camera's swing on the S24, tap accuracy on small things (the plinth car,
 the goals board), and frame time in the hall (props, three live screens, the character) and in

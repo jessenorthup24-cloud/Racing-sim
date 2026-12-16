@@ -62,6 +62,14 @@ var _turn_then := Callable()
 var _jump_t := 0.0
 var _side_w := 0.0
 var turns_played := 0       # for the hub test
+# build 147 (Jesse: "switch to a normal virtual joystick and interact button for movement")
+const JOY_R := 95.0
+var _joy_idx := -1           # the finger on the stick
+var _joy_center := Vector2.ZERO
+var _joy_vec := Vector2.ZERO
+var _joy_ui: Control
+var _use_ui: PanelContainer
+var _use_l: Label
 var _clip := ""
 var cam: Camera3D
 var _yaw := 0.0
@@ -102,6 +110,7 @@ var _amb: AudioStreamPlayer
 var _amb_t := 8.0
 var _user_dist := CAM_DIST
 var _cards_l: Label3D
+var _signs: Array = []       # the gold labels: shown only while walking (they'd glow through the pages)
 
 
 func setup(m) -> void:
@@ -307,14 +316,20 @@ static func prop(name: String, parent: Node3D, pos: Vector3, yaw := 0.0, scl := 
 
 
 ## A glowing sign over a station: big display letters that bloom slightly.
-func _sign(parent: Node3D, text: String, pos: Vector3, size := 64, col := Color(1.0, 0.8, 0.5)) -> Label3D:
+func _sign(parent: Node3D, text: String, pos: Vector3, size := 64, col := Color(1.0, 0.8, 0.5), flat := false) -> Label3D:
 	var l := Label3D.new()
+	_signs.append(l)
 	l.text = text
 	l.font = UI.display(700)
+	# build 147 (Jesse: "make the hub labels bigger and golden so they stick out"): gold, half as
+	# big again, a dark outline, and turned to face the camera round the vertical
 	l.font_size = size
-	l.pixel_size = 0.006
-	l.modulate = Color(col.r * 1.6, col.g * 1.6, col.b * 1.6)
-	l.outline_size = 0
+	l.pixel_size = 0.0092
+	var gold := Color(1.0, 0.78, 0.3)
+	l.modulate = Color(gold.r * 1.7, gold.g * 1.7, gold.b * 1.7)
+	l.outline_size = 14
+	l.outline_modulate = Color(0.14, 0.08, 0.02, 0.95)
+	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED if flat else BaseMaterial3D.BILLBOARD_FIXED_Y
 	l.position = pos
 	l.double_sided = false
 	l.no_depth_test = false
@@ -418,8 +433,8 @@ func _hall_props() -> void:
 	prop("cup_bronze", t, Vector3(0.5, 0.94, 1.0), 0.4, 1.1, "bronze")
 	prop("pendant", t, Vector3(0, 4.35, 1.05))
 	prop("plant_leafy", t, Vector3(1.55, 0, 0.6))
-	_sign(t, "TROPHIES", Vector3(0, 2.75, 0), 64)
-	_cards_l = _sign(t, "", Vector3(0, 2.52, 0.32), 30, Color(1.0, 0.86, 0.5))
+	_sign(t, "TROPHIES", Vector3(0, 3.2, 0), 64)
+	_cards_l = _sign(t, "", Vector3(0, 2.68, 0.1), 26, Color(1.0, 0.86, 0.5))
 	_station("cards", "hall", _hw(3.85, -13.0), _hdir(1, 0), _hw(5.5, -13.0, 1.2), 1.7, "cards", "Trophy cards")
 	# --- the race board: a big screen on the far wall, and the goals board beside it
 	var rb := Node3D.new()
@@ -470,7 +485,7 @@ func _hall_props() -> void:
 	prop("plant_palm", hall, Vector3(-4.6, 0, -37.9))
 	prop("plant_palm", hall, Vector3(4.6, 0, -37.9))
 	# --- the way out to the shop, over the hall's doors at the near end
-	_sign(hall, "LO-FI CUSTOMS  ›", Vector3(0, 4.3, 38.9), 96, Color(0.4, 0.9, 1.0)).rotation.y = PI
+	_sign(hall, "LO-FI CUSTOMS  ›", Vector3(0, 4.3, 38.7), 96, Color(0.4, 0.9, 1.0), true).rotation.y = PI
 	_box(hall, Vector3(5.0, 0.05, 0.06), Vector3(0, 3.7, 39.0), "glow")
 	_station("to_customs", "hall", _hw(0, 37.6), _hdir(0, 1), _hw(0, 38.9, 2.0), 2.4, "customs", "Lo-Fi Customs")
 	refresh_boards()
@@ -552,7 +567,23 @@ func refresh_boards() -> void:
 
 
 func _station(id: String, sp: String, stand: Vector3, face: Vector3, pick: Vector3, pick_r: float, action: String, label: String) -> void:
-	stations.append({"id": id, "space": sp, "stand": stand, "face": face, "pick": pick, "pick_r": pick_r, "action": action, "label": label})
+	stations.append({"id": id, "space": sp, "stand": stand, "face": face, "pick": pick, "pick_r": pick_r, "action": action, "label": label, "zone": ZONES.get(id, Rect2())})
+
+
+## Where standing counts as "next to" each desk, board and door (build 147), in the place's own
+## frame (the hall's x across / z along; the shop's from its origin): the whole front of the race
+## board, the length of the tool chests, the office doorway.
+const ZONES := {
+	"dealer": Rect2(-5.0, -14.6, 2.2, 3.2),
+	"cards": Rect2(3.0, -14.8, 2.0, 3.6),
+	"race": Rect2(-4.6, -38.0, 9.2, 5.6),
+	"daily": Rect2(-8.2, -38.2, 3.6, 4.4),
+	"locker": Rect2(-5.6, 22.3, 2.3, 3.4),
+	"to_customs": Rect2(-4.5, 35.0, 9.0, 4.0),
+	"toolbox": Rect2(-9.7, -6.7, 11.0, 2.4),
+	"office": Rect2(2.9, -5.3, 7.6, 3.0),
+	"to_hall": Rect2(-6.5, 5.0, 13.0, 3.0),
+}
 
 
 # ------------------------------------------------------------------ Lo-Fi Customs
@@ -620,7 +651,7 @@ func _build_customs() -> void:
 	for l in _customs_lights:
 		l.visible = false
 	# a sign on the tool chests, and the stations
-	_sign(_customs, "TUNING  ·  UPGRADES  ·  PAINT", Vector3(-4.2, 3.25, -6.3), 58, Color(1.0, 0.85, 0.45))
+	_sign(_customs, "TUNING  ·  UPGRADES  ·  PAINT", Vector3(-4.2, 3.3, -6.2), 46, Color(1.0, 0.85, 0.45), true)
 	_sign(_customs, "OFFICE", Vector3(4.3, 2.0, -4.1), 40, Color(0.6, 0.85, 1.0))
 	# workshop kit from the pack: a generator and cable reel by the chests, parts laid out by the
 	# car in the bay, an extinguisher by the doors, crates in the corner, a chair in the office
@@ -859,19 +890,24 @@ func set_active(on: bool) -> void:
 	player.visible = on
 	if _hud:
 		_hud.visible = on
+	for l in _signs:
+		(l as Label3D).visible = on
 	if on:
 		_dist = _user_dist
 		cam.make_current()
 		_place_cam(1.0)
 		refresh_boards()
 		if game.pad_mode:
-			_hint.text = "Left stick to walk  ·  Ⓐ to use  ·  Start for pause"
+			_hint.text = "Left stick to walk  ·  Ⓐ uses what you're next to  ·  Start for pause"
 		# coming back from a page: up out of black, so the cut to the walking camera is soft
 		if not _busy:
 			_fade.color.a = 1.0
 			create_tween().tween_property(_fade, "color:a", 0.0, 0.3)
 	else:
 		_press.clear()
+		_touch.clear()
+		_joy_idx = -1
+		_joy_vec = Vector2.ZERO
 		_marker.visible = false
 
 
@@ -903,13 +939,34 @@ func _make_hud() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = UI.theme()
 	_hud.add_child(root)
-	_hint = UI.label("Tap to walk  ·  Tap a desk, board or car to use it  ·  Drag to look around", 16, Color(UI.TEXT, 0.8), UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	_joy_ui = Control.new()
+	_joy_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_joy_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_joy_ui.draw.connect(_draw_joy)
+	root.add_child(_joy_ui)
+	_use_ui = PanelContainer.new()
+	_use_ui.add_theme_stylebox_override("panel", UI.sb(Color(1.0, 0.76, 0.3, 0.96), Color(1.0, 0.92, 0.7, 0.9), 70, 3, Vector4(28, 16, 28, 16)))
+	_use_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_use_ui.custom_minimum_size = Vector2(170, 140)
+	_use_ui.visible = false
+	var uv := UI.vbox(0)
+	uv.alignment = BoxContainer.ALIGNMENT_CENTER
+	uv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_use_ui.add_child(uv)
+	var ut := UI.label("USE", 15, Color(0.24, 0.13, 0.02, 0.8), UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	ut.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	uv.add_child(ut)
+	_use_l = UI.label("", 26, Color(0.16, 0.08, 0.0), UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	_use_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	uv.add_child(_use_l)
+	root.add_child(_use_ui)
+	_hint = UI.label("Stick to walk  ·  Drag to look around  ·  The gold button uses what you're next to", 16, Color(UI.TEXT, 0.8), UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
 	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_hint.offset_top = -64
 	_hint.offset_bottom = -30
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_hint)
-	_prompt = UI.label("", 19, UI.CTA_TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	_prompt = UI.label("", 26, UI.CTA_TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
 	_prompt.add_theme_stylebox_override("normal", UI.sb(Color(1.0, 0.78, 0.36, 0.95), Color(0, 0, 0, 0), 16, 0, Vector4(16, 6, 16, 6)))
 	_prompt.visible = false
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -942,9 +999,13 @@ func handle_input(event: InputEvent) -> bool:
 		return true
 	if event.is_action_pressed("ui_accept") and not event is InputEventMouseButton:
 		if not _near.is_empty():
-			_go_station(_near)
+			interact()
 			return true
 		return false
+	# only touches count: a phone's touch also comes as a mouse event, and on a computer the
+	# project turns the mouse into touches (emulate_touch_from_mouse), so mouse events are doubles
+	if event is InputEventMouseButton or event is InputEventMouseMotion:
+		return event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT
 	var idx := -1
 	var pos := Vector2.ZERO
 	var pressed := false
@@ -955,27 +1016,36 @@ func handle_input(event: InputEvent) -> bool:
 		pos = event.position
 		pressed = event.pressed
 		released = not event.pressed
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		idx = 0
-		pos = event.position
-		pressed = event.pressed
-		released = not event.pressed
 	elif event is InputEventScreenDrag:
 		idx = event.index
 		pos = event.position
 		motion = event.relative
-	elif event is InputEventMouseMotion and (event.button_mask & MOUSE_BUTTON_MASK_LEFT):
-		idx = 0
-		pos = event.position
-		motion = event.relative
 	else:
 		return false
+	var vs := get_viewport().get_visible_rect().size
 	if pressed:
+		# the gold button (hit here rather than as a GUI button, so it works with a thumb on the stick)
+		if _use_ui.visible and Rect2(_use_ui.global_position, _use_ui.size).grow(18.0).has_point(pos):
+			interact()
+			return true
+		# the stick: anywhere in the lower left, it centres where the thumb lands
+		if _joy_idx == -1 and pos.x < vs.x * 0.45 and pos.y > vs.y * 0.32:
+			_joy_idx = idx
+			_joy_center = Vector2(clampf(pos.x, JOY_R + 20.0, vs.x * 0.45), clampf(pos.y, vs.y * 0.32, vs.y - JOY_R - 20.0))
+			_joy_vec = ((pos - _joy_center) / JOY_R).limit_length(1.0)
+			return true
 		_press[idx] = [pos, Time.get_ticks_msec(), false]
 		_touch[idx] = pos
 		if _press.size() == 2:
 			for k in _press:
 				_press[k][2] = true   # a second finger: a pinch, not a tap
+		return true
+	if released and idx == _joy_idx:
+		_joy_idx = -1
+		_joy_vec = Vector2.ZERO
+		return true
+	if motion != Vector2.ZERO and idx == _joy_idx:
+		_joy_vec = ((pos - _joy_center) / JOY_R).limit_length(1.0)
 		return true
 	if released:
 		var pr = _press.get(idx)
@@ -1004,36 +1074,24 @@ func handle_input(event: InputEvent) -> bool:
 	return false
 
 
-## A tap on the screen: a station, a car, or a spot on the floor.
+## A tap on the screen (not on the stick or the button): on the player, a jump.
 func tap(pos: Vector2) -> void:
 	var from := cam.project_ray_origin(pos)
 	var dir := cam.project_ray_normal(pos)
-	# a tap on the player: a jump
-	if _ray_sphere(from, dir, player.global_position + Vector3(0, 0.95, 0), 0.45) >= 0.0 and _path.is_empty() and _strafe_to == Vector3.INF:
+	if _ray_sphere(from, dir, player.global_position + Vector3(0, 0.95, 0), 0.5) >= 0.0:
 		jump()
+
+
+## Use what the player is next to: turn to it, then open it.
+func interact() -> void:
+	if _near.is_empty() or _busy or _turning != "" or menu.modal != null:
 		return
-	var best := {}
-	var best_t := INF
-	for s in _all_stations():
-		if s.space != space:
-			continue
-		var t := _ray_sphere(from, dir, s.pick, s.pick_r)
-		if t >= 0.0 and t < best_t:
-			best_t = t
-			best = s
-	var fy := floor_y(space)
-	var floor_t := INF
-	if absf(dir.y) > 0.0001:
-		floor_t = (fy - from.y) / dir.y
-		if floor_t < 0.0:
-			floor_t = INF
-	if not best.is_empty() and best_t < floor_t + 1.5:
-		_go_station(best)
-		return
-	if floor_t < INF:
-		var p := from + dir * floor_t
-		walk_to(p, "")
-		_show_marker(p)
+	_path = PackedVector3Array()
+	_strafe_to = Vector3.INF
+	_speed = 0.0
+	_target = str(_near.action)
+	_face_dir = _near.face
+	_arrive()
 
 
 func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
@@ -1146,7 +1204,8 @@ func _process(delta: float) -> void:
 		_marker.visible = false
 	if _hint.modulate.a > 0.0 and moving:
 		_hint.create_tween().tween_property(_hint, "modulate:a", 0.0, 0.8)
-	_near = _nearest() if not moving else {}
+	_near = _nearest() if _turning == "" else _near
+	_update_joy()
 	for r in _rings:
 		var st: Dictionary = r[0]
 		(r[1] as MeshInstance3D).visible = st.space == space and not _preview
@@ -1423,6 +1482,40 @@ func _animate(delta: float) -> void:
 	_ch.rotation.x = lerpf(_ch.rotation.x, pitch, minf(1.0, delta * 6.0))
 
 
+# ------------------------------------------------------------------ joystick and use button (build 147)
+func _joy_rest() -> Vector2:
+	var vs := get_viewport().get_visible_rect().size
+	return Vector2(JOY_R + 70.0, vs.y - JOY_R - 70.0)
+
+
+func _draw_joy() -> void:
+	if not active or _preview or game.pad_mode and _joy_idx < 0:
+		return
+	var c := _joy_center if _joy_idx >= 0 else _joy_rest()
+	var on := _joy_idx >= 0
+	_joy_ui.draw_circle(c, JOY_R, Color(0.03, 0.04, 0.07, 0.42 if on else 0.3))
+	_joy_ui.draw_arc(c, JOY_R, 0.0, TAU, 48, Color(1, 1, 1, 0.38 if on else 0.22), 3.0, true)
+	var k := c + _joy_vec * JOY_R * 0.62
+	_joy_ui.draw_circle(k, 40.0, Color(1, 1, 1, 0.82 if on else 0.55))
+	_joy_ui.draw_arc(k, 40.0, 0.0, TAU, 32, Color(1.0, 0.78, 0.3, 0.9 if on else 0.5), 3.0, true)
+
+
+func _update_joy() -> void:
+	_joy_ui.queue_redraw()
+	var show := not _near.is_empty() and not _busy and not _preview and _turning == "" and menu.modal == null
+	if show:
+		_use_l.text = str(_near.label).to_upper() if not game.pad_mode else "Ⓐ  " + str(_near.label).to_upper()
+		var vs := get_viewport().get_visible_rect().size
+		_use_ui.reset_size()
+		_use_ui.position = Vector2(vs.x - _use_ui.size.x - 60.0, vs.y - _use_ui.size.y - 60.0)
+	if show != _use_ui.visible:
+		_use_ui.visible = show
+		if show:
+			_use_ui.pivot_offset = _use_ui.size * 0.5
+			_use_ui.scale = Vector2.ONE * 0.85
+			_use_ui.create_tween().tween_property(_use_ui, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK)
+
+
 # ------------------------------------------------------------------ polish (build 146)
 const RING := """shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
@@ -1517,6 +1610,8 @@ func _sounds(delta: float, moving: bool) -> void:
 
 ## The stick (or arrow keys, D-pad): walk straight where it points, relative to the camera.
 func _stick() -> Vector2:
+	if _joy_idx >= 0:
+		return _joy_vec if _joy_vec.length() > 0.12 else Vector2.ZERO
 	var v := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
 	for j in Input.get_connected_joypads():
 		var a := Vector2(Input.get_joy_axis(j, JOY_AXIS_LEFT_X), Input.get_joy_axis(j, JOY_AXIS_LEFT_Y))
@@ -1536,25 +1631,32 @@ func _right_stick() -> Vector2:
 ## The station whose spot the player stands on (within 1.6 m), in this place.
 func _nearest() -> Dictionary:
 	var best := {}
-	var bd := 1.6
+	var bd := INF
+	var me := Vector2(player.global_position.x, player.global_position.z)
 	for st in _all_stations():
 		if st.space != space:
 			continue
-		var d := Vector2(st.stand.x - player.global_position.x, st.stand.z - player.global_position.z).length()
-		if d < bd:
+		# inside its zone (desks, boards, doors), or within 2 m of its spot (cars)
+		var ds := me.distance_to(Vector2(st.stand.x, st.stand.z))
+		var d := ds - 2.0
+		var z: Rect2 = st.get("zone", Rect2())
+		if z.has_area():
+			var lp: Vector3 = (_hall_xf().affine_inverse() * player.global_position) if space == "hall" else (player.global_position - CUSTOMS_AT)
+			d = -1.0 + ds * 0.01 if z.has_point(Vector2(lp.x, lp.z)) else INF
+		if d < 0.0 and d < bd:
 			bd = d
 			best = st
 	return best
 
 
 func _update_prompt() -> void:
-	var show := not _near.is_empty() and _target == "" and _path.is_empty() and not _busy and menu.modal == null
+	var show := not _near.is_empty() and _target == "" and _path.is_empty() and not _busy and menu.modal == null and not _preview
 	if show:
 		var at: Vector3 = _near.pick + Vector3(0, 0.55, 0)
 		if cam.is_position_behind(at):
 			show = false
 		else:
-			_prompt.text = ("Ⓐ  " + str(_near.label)) if game.pad_mode else (str(_near.label) + "  ›")
+			_prompt.text = str(_near.label)
 			_prompt.reset_size()
 			_prompt.position = cam.unproject_position(at) - _prompt.size * Vector2(0.5, 1.0)
 	_prompt.visible = show
