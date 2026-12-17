@@ -81,6 +81,8 @@ var overlay: CanvasLayer
 var loading: Control
 var _headless := false
 var autopilot := false
+var await_launch := false   # Manual with paddles (build 154): in neutral after the green until + is tapped
+var _launched_at := -1.0
 var _traj: FileAccess   # set by tools: the AI drives the player's car
 var rline: Node3D
 var photo   # pause menu photo mode (update 69)
@@ -1080,6 +1082,10 @@ func _physics_process(delta: float) -> void:
 			lights_t = 0.0
 			if player and not autopilot:
 				player.prestart = true
+				if hud.paddles and not drag_mode:
+					# Manual with paddles: wait in neutral, revs held in the launch window
+					player.gear = 0
+					player.pending_gear = 0
 			hud.recenter_tilt()
 			hud.show_message(game.tracks[cfg.track].name, Variants.conditions(cfg.variant) + "  ·  " + _mode_line(), 2.6)
 	elif phase == "lights":
@@ -1411,10 +1417,10 @@ func _player_input(delta: float) -> void:
 	if OS.get_environment("APEX_PADDLETEST") != "" and phase == "racing":
 		# test hook (build 154): nobody at the wheel; the + paddle is tapped whenever it glows
 		steer = clampf(-player.rotation.y * 0.0, -1.0, 1.0)
-		if hud.pads.has("pup") and hud.pads.pup.get_meta("hot", false):
+		if hud.pads.has("pup") and hud.pads.pup.get_meta("hot", false) and (not await_launch or race_time > float(OS.get_environment("APEX_PADDLETEST")) * 0.1):
 			hud._on_pad_down("pup")
-		if int(race_time * 2.0) != int((race_time - delta) * 2.0):
-			print("PADDLE t %.1f kmh %.0f gear %d rpm %.0f thr %.1f hot %s" % [race_time, player.speed_abs * 3.6, player.gear, player.rpm, player.in_throttle, hud.pads.pup.get_meta("hot", false) if hud.pads.has("pup") else "-"])
+		if int(race_time * 2.0) != int((race_time - delta) * 2.0) or (race_time < 2.0 and int(race_time * 10.0) != int((race_time - delta) * 10.0)):
+			print("PADDLE t %.1f kmh %.0f gear %d rpm %.0f thr %.1f eff %.2f hold %.2f lt %.2f frz %s st %.2f hot %s" % [race_time, player.speed_abs * 3.6, player.gear, player.rpm, player.in_throttle, player.throttle_eff, player.launch_hold, player.launch_t, player.frozen_input, player.shift_timer, hud.pads.pup.get_meta("hot", false) if hud.pads.has("pup") else "-"])
 	# manual with paddles (build 154, Jesse): the car accelerates by itself; holding the brake
 	# lifts off. On the grid it holds the revs in the launch window for you.
 	if hud.paddles and not game.pad_mode:
@@ -1428,6 +1434,50 @@ func _player_input(delta: float) -> void:
 	player.in_brake = brk
 	player.in_steer = steer
 	player.in_handbrake = hb
+
+
+## The player's shifts (paddles, keys, shoulder buttons). Build 154, Manual with paddles: + before
+## the green does nothing, + after it is the launch; reverse only from a standstill in first.
+func player_shift(up: bool) -> void:
+	if player == null:
+		return
+	if up and await_launch:
+		paddle_launch()
+		return
+	if up and hud.paddles and _launched_at >= 0.0 and race_time - _launched_at < 0.5:
+		return   # a double tap on + at the launch stays in first
+	if hud.paddles and player.prestart:
+		return
+	if not up and hud.paddles and player.gear == 1 and player.speed_abs > 0.6:
+		hud.show_message("", "Stop to shift into reverse", 1.0)
+		return
+	if up and hud.paddles and player.gear < 0 and player.speed_abs > 0.6:
+		return
+	if up:
+		player.shift_up()
+	else:
+		player.shift_down()
+
+
+## Into first after the green: the launch is graded on how quickly you got there.
+func paddle_launch() -> void:
+	await_launch = false
+	_launched_at = race_time
+	if hud.pads.has("pup"):
+		hud.pads.pup.set_meta("hot", false)
+		hud.pads.pup.queue_redraw()
+	var react := race_time
+	var kind := "perfect" if react <= 0.35 else ("good" if react <= 0.8 else "late")
+	player.gear = 1
+	player.pending_gear = 1
+	player.shift_timer = 0.0
+	player.frozen_input = false
+	player.launch_as(kind)
+	haptics.launch("good" if kind == "late" else kind)
+	var note: String = {"perfect": "Perfect launch", "good": "Good launch", "late": "Late off the line"}[kind]
+	hud.show_message("", "%s  ·  %.2f s" % [note, react], 1.4, UI.GOOD if kind == "perfect" else UI.TEXT)
+	if OS.get_environment("APEX_PADDLETEST") != "":
+		print("PADDLE launch %s %.2f s" % [kind, react])
 
 
 ## The player opens a bottle of nitrous (the N2O button, N or Shift, a stick click).
@@ -1465,10 +1515,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif event.button_index == JOY_BUTTON_A:
 					pass
 				elif player and not player.auto_gears:
-					player.shift_up()
+					player_shift(true)
 			JOY_BUTTON_LEFT_SHOULDER:
 				if player and not player.auto_gears:
-					player.shift_down()
+					player_shift(false)
 			JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_DPAD_UP:
 				player_nos()
 			JOY_BUTTON_DPAD_DOWN:
@@ -1494,12 +1544,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				if drag_mode:
 					drag_mode.shift()
 				else:
-					player.shift_up()
+					player_shift(true)
 			KEY_SPACE, KEY_ENTER:
 				if drag_mode:
 					drag_mode.shift()
 			KEY_Q:
-				player.shift_down()
+				player_shift(false)
 			KEY_N, KEY_SHIFT:
 				player_nos()
 
@@ -1514,7 +1564,11 @@ func _go() -> void:
 	get_tree().create_timer(5.0).timeout.connect(hud.hide_hints)
 	var start_note := ""
 	var launch_kind := ""
-	if player and player.prestart:
+	if player and player.prestart and hud.paddles and not drag_mode and player.gear == 0:
+		# Manual with paddles: the getaway is the shift into first (see paddle_launch)
+		await_launch = true
+		start_note = "Tap  +  into first"
+	elif player and player.prestart:
 		launch_kind = player.launch()
 		haptics.launch(launch_kind)
 		if OS.get_environment("APEX_LAUNCH") != "":
@@ -1543,6 +1597,8 @@ func _go() -> void:
 		c.nos_left = 1 if nitrous else 0
 		c.nos_spare = (0 if drag_mode else 1) if nitrous else 0
 		c.nos_charge = 0.0
+	if await_launch:
+		player.frozen_input = true   # held at launch revs in neutral until +
 	if drag_mode:
 		drag_mode.start(launch_kind)
 

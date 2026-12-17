@@ -712,24 +712,35 @@ func launch() -> String:
 	var z := launch_zone()
 	var x := rpm / maxf(float(spec.redline), 1.0)
 	var kind := "perfect"
-	launch_push = 0.0
 	if x < z.x - 0.08:
 		kind = "bog"
+	elif x < z.x or x > z.y:
+		kind = "good" if x <= z.y + 0.07 else "spin"
+	return launch_as(kind)
+
+
+## The getaway of a given kind (build 154: Manual with paddles judges it by how quickly you shift
+## into first after the green, so it's set here rather than read off the revs). "late" is a slow
+## shift: a plain pull away.
+func launch_as(kind: String) -> String:
+	launch_push = 0.0
+	if kind == "late":
+		launch_mul = 1.0
+		launch_grip = 1.0
+		launch_t = 0.9
+	elif kind == "bog":
 		launch_mul = 0.35
 		launch_grip = 1.0
 		launch_t = 1.0
-	elif x < z.x or x > z.y:
-		if x <= z.y + 0.07:
-			kind = "good"
-			launch_mul = 1.05
-			launch_grip = 1.0
-			launch_push = 0.06
-			launch_t = 1.4
-		else:
-			kind = "spin"
-			launch_mul = 1.0
-			launch_grip = 0.6
-			launch_t = 1.1
+	elif kind == "good":
+		launch_mul = 1.05
+		launch_grip = 1.0
+		launch_push = 0.06
+		launch_t = 1.4
+	elif kind == "spin":
+		launch_mul = 1.0
+		launch_grip = 0.6
+		launch_t = 1.1
 	else:
 		# a perfect launch feeds in just enough to hook up: a car with far more pull in first than
 		# its tyres can hold gets its clutch slipped to match the grip (update 112), so on a big
@@ -739,7 +750,7 @@ func launch() -> String:
 		launch_push = 0.16
 		launch_t = 1.8
 	_launch_len = launch_t
-	launch_hold = 1.0 if kind == "perfect" else (0.9 if kind == "good" else 0.0)
+	launch_hold = 1.0 if kind == "perfect" else (0.9 if kind == "good" else (0.6 if kind == "late" else 0.0))
 	# an electric motor drives straight from rest; holding it at launch revs only costs torque
 	_launch_rpm = rpm if launch_hold > 0.0 and not spec.electric else 0.0
 	# the throttle you were holding on the line carries straight on, rather than easing in

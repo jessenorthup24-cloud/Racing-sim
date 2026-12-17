@@ -815,7 +815,7 @@ func show_hints() -> void:
 	elif wheel_mode:
 		steer_hint = "Turn the wheel with your thumb to steer: it straightens when you let go"
 	var lines := [steer_hint,
-		("It accelerates by itself  ·  hold BRAKE to slow  ·  + paddle (right) shifts up, − (left) down, in the green" if paddles else "Right pedal: throttle  ·  left pedal: brake" + ("  ·  + and − change gear" if manual else "")),
+		("You start in N: at the green tap + into first, quick for a perfect launch  ·  it accelerates by itself, hold BRAKE to slow  ·  + right, − left, in the green  ·  stop, then − for reverse" if paddles else "Right pedal: throttle  ·  left pedal: brake" + ("  ·  + and − change gear" if manual else "")),
 		"Swipe the middle of the screen to look around the car",
 		"Camera button changes the view  ·  the line on the road turns red where you should brake"]
 	for l in lines:
@@ -1143,9 +1143,15 @@ func _on_pad_down(p: String) -> void:
 		if race:
 			race.player_nos()
 	elif p == "up" or p == "pup":
-		car.shift_up()
+		if race:
+			race.player_shift(true)
+		else:
+			car.shift_up()
 	elif p == "down" or p == "pdown":
-		car.shift_down()
+		if race:
+			race.player_shift(false)
+		else:
+			car.shift_down()
 	if race and race.haptics:
 		race.haptics.tap()
 
@@ -1299,8 +1305,10 @@ func _process(delta: float) -> void:
 		var xr: float = car.rpm_needle / red
 		var top: bool = car.gear >= car.spec.gears.size()
 		var up_hot: bool = not car.prestart and car.gear > 0 and not top and not car.spec.electric and xr >= SHIFT_AT
+		if race and race.await_launch:
+			up_hot = fmod(Time.get_ticks_msec() / 1000.0, 0.4) < 0.26   # the green is on: + into first
 		var dn_hot: bool = not car.prestart and car.gear > 1 and not car.spec.electric and xr < 0.42 and car.in_brake < 0.2
-		var gt: String = "R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear))
+		var gt: String = "R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear))   # N on the grid
 		for pr in [["pup", up_hot], ["pdown", dn_hot]]:
 			var pc: Control = pads[pr[0]]
 			if pc.get_meta("hot", false) != pr[1] or str(pc.get_meta("gear", "")) != gt:
