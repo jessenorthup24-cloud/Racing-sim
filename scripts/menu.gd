@@ -3126,6 +3126,7 @@ const MODE_TILES := [
 	["drift", "Drift", "Timed slide runs, scored for medals.", Color("b06cff")],
 	["quick", "Quick race", "Any track, any time, your rules.", Color("3ddc84")],
 	["freeway", "Freeway", "Cut through traffic on an 11-mile loop. Clean driving pays.", Color("f2c94c")],
+	["offroad", "Off-Road", "Free roam: forests, rivers, mesas and dunes.", Color("2fd3a0")],
 ]
 
 
@@ -3188,6 +3189,10 @@ func _mode_progress(id: String) -> String:
 			if int(fb.get("drives", 0)) == 0:
 				return "New: free drive in traffic"
 			return "Best %s  ·  %s driven" % [GameS.fmt_money(int(fb.get("best", 0))), game.dist_text(float(fb.get("km", 0.0)) * 1000.0, 0)]
+		"offroad":
+			if str(game.base(game.current()).get("type", "")) == "crawler":
+				return "12 places to find"
+			return "Best in an off-roader"
 		"quick":
 			if game.tracks.has(q_var):
 				return "Last: " + str(game.tracks[q_var].name)
@@ -3271,22 +3276,23 @@ func _mode_tile(m: Array) -> Control:
 	b.add_child(_tile_pic(id, col))
 	var stripe := ColorRect.new()
 	stripe.color = col
-	stripe.position = Vector2(22, TILE_PIC_H - 2)
+	stripe.position = Vector2(18, TILE_PIC_H - 2)
 	stripe.size = Vector2(44, 4)
 	stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(stripe)
 	var v := UI.vbox(6)
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v.offset_left = 22
+	# seven tiles since build 160: a little less margin and type so the text fits
+	v.offset_left = 18
 	v.offset_top = TILE_PIC_H + 12
-	v.offset_right = -18
+	v.offset_right = -12
 	v.offset_bottom = -20
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(v)
-	var nm := UI.heading(m[1], 30)
+	var nm := UI.heading(m[1], 28)
 	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(nm)
-	var d := UI.label(m[2], 15, UI.MUTED)
+	var d := UI.label(m[2], 14, UI.MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	d.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(d)
@@ -3301,6 +3307,8 @@ func _mode_tile(m: Array) -> Control:
 		UI._click()
 		if id == "freeway":
 			_freeway_pick()
+		elif id == "offroad":
+			game.start_offroad()
 		else:
 			_go(id))
 	UI.press_fx(b)
@@ -4659,6 +4667,8 @@ func _page_garage() -> void:
 		r2.add_child(UI.button("Test drive", _test_drive_pick, false, 150, 44))
 	# Stunt Park (build 117): the ramps, jumps and Only Up climb, in this car, from any tab
 	r2.add_child(UI.button("Stunt Park", func(): game.start_stunt(), false, 140, 44))
+	# Off-Road Playground (build 160): the wild map, in this car
+	r2.add_child(UI.button("Off-Road", func(): game.start_offroad(), false, 130, 44))
 	r2.add_child(UI.button("Inspect", _start_inspect, false, 120, 44))
 	top.add_child(r2)
 	# left: the open tab's settings
@@ -5086,6 +5096,10 @@ func _test_drive_pick() -> void:
 		_close_modal()
 		game.start_stunt(), true, 496, 56)
 	mv.add_child(sp)
+	# Off-Road Playground (build 160): the wild map, right under it
+	mv.add_child(UI.button("Off-Road Playground  ·  forests, rivers, mesas and dunes", func():
+		_close_modal()
+		game.start_offroad(), false, 496, 56))
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 10)

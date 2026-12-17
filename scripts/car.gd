@@ -513,7 +513,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		w.normal = hit.normal
 		w.comp = clampf(w.travel + w.radius - dist, 0.0, w.travel + 0.05)
 		var col: Object = hit.collider
-		w.surface = col.get_meta("surface", 0) if col else 0
+		# one body with mixed ground (the off-road playground, build 160) says what is under the wheel
+		w.surface = (col.surface_at(hit.position) if col.has_method("surface_at") else col.get_meta("surface", 0)) if col else 0
 		var share := 1.0 / wheels.size()
 		match w.surface:
 			1:

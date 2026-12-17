@@ -2,8 +2,12 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 159 is 160. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 160 is 161. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Off-Road Playground (build 160): check on the phone
+
+Frame rate on the S24 in the forests (Pinewood Hills and Falls Shelf draw the most: about 1.1 to 1.3 million triangles on Medium on the test box, 0.25 to 0.8 million elsewhere), any hitch when the near plants refill (about 1 ms each on the test box, every 10 m driven), the loading time (rock and trunk colliders take about a second to build), and whether the far tree stand-ins read as trees at a distance. The Low and High quality bands in offroad_park.gd _props are the knobs if fps is short.
 
 ## Off-road crawlers (build 159): check on the phone
 

@@ -207,6 +207,9 @@ func _ready() -> void:
 	var sp: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/stuntpark.json"))
 	tracks["stuntpark"] = {"id": "stuntpark", "name": sp.name, "city": sp.city, "inspired": sp.inspired, "theme": sp.theme,
 		"length": sp.length, "laps": 1, "reverse": false, "night": false}
+	# Off-Road Playground (build 160): a free drive in wild country, also kept out of every lap list
+	tracks["offroad"] = {"id": "offroad", "name": "Off-Road Playground", "city": "Wild country", "inspired": "a 4x4 adventure park",
+		"theme": "offroad", "length": 2048.0, "laps": 1, "reverse": false, "night": false}
 	# Freeway Loop (build 151): free driving in traffic for points and cash, kept out of every lap list
 	# (its data is 2 MB: the card's few facts are written here rather than read at start-up)
 	tracks["freeway"] = {"id": "freeway", "name": "Freeway Loop", "city": "Saguaro Valley", "inspired": "a desert metro loop freeway",
@@ -2619,6 +2622,11 @@ func start_freeway(time := "day") -> void:
 ## Stunt Park (build 117): free driving in the stunt lot, in the current car, in daylight.
 func start_stunt() -> void:
 	start_test("stuntpark")
+
+
+## Off-Road Playground (build 160): free driving in wild country, in the current car, in daylight.
+func start_offroad() -> void:
+	start_test("offroad")
 
 
 ## Fill in the race's time of day (the circuit's own unless chosen) and its variant id.

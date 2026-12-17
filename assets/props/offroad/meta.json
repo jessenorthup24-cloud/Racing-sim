@@ -1,0 +1,242 @@
+{
+	"BirchTree_1": {
+		"h": 11.44,
+		"trunk": 2.17
+	},
+	"BirchTree_Autumn_1": {
+		"h": 11.44,
+		"trunk": 2.17
+	},
+	"BirchTree_Dead_1": {
+		"h": 7.19,
+		"trunk": 2.16
+	},
+	"BushBerries_1": {
+		"h": 1.66,
+		"trunk": 0.8
+	},
+	"Bush_1": {
+		"h": 1.61,
+		"trunk": 0.79
+	},
+	"Bush_Dry": {
+		"h": 1.44,
+		"trunk": 0.65
+	},
+	"CactusFlowers_2": {
+		"h": 3.1,
+		"trunk": 0.2
+	},
+	"Cactus_1": {
+		"h": 2.22,
+		"trunk": 0.18
+	},
+	"Cactus_2": {
+		"h": 3.73,
+		"trunk": 0.34
+	},
+	"Cactus_3": {
+		"h": 3.1,
+		"trunk": 0.19
+	},
+	"Cactus_5": {
+		"h": 1.94,
+		"trunk": 0.4
+	},
+	"Clover_Patch_A": {
+		"h": 0.41,
+		"trunk": 0.13
+	},
+	"CommonTree_1": {
+		"h": 7.94,
+		"trunk": 0.7
+	},
+	"CommonTree_2": {
+		"h": 9.99,
+		"trunk": 1.09
+	},
+	"CommonTree_Autumn_1": {
+		"h": 7.94,
+		"trunk": 0.7
+	},
+	"CommonTree_Dead_3": {
+		"h": 9.61,
+		"trunk": 0.76
+	},
+	"Fern_A": {
+		"h": 0.46,
+		"trunk": 0.03
+	},
+	"Flower_Daisy_A": {
+		"h": 0.64,
+		"trunk": 0.13
+	},
+	"Flower_Tulip_Red": {
+		"h": 0.86,
+		"trunk": 0.07
+	},
+	"Flowers": {
+		"h": 0.83,
+		"trunk": 0.14
+	},
+	"Grass": {
+		"h": 0.91,
+		"trunk": 0.12
+	},
+	"Grass_2": {
+		"h": 1.08,
+		"trunk": 0.13
+	},
+	"Grass_Patch_A": {
+		"h": 0.34,
+		"trunk": 0.29
+	},
+	"Grass_Short": {
+		"h": 0.36,
+		"trunk": 0.13
+	},
+	"Grass_Tuft_A": {
+		"h": 0.47,
+		"trunk": 0.1
+	},
+	"Lily_Pad_A": {
+		"h": 0.02,
+		"trunk": 0.25
+	},
+	"Lilypad": {
+		"h": 0.18,
+		"trunk": 0.26
+	},
+	"Mushroom_Red_A": {
+		"h": 0.58,
+		"trunk": 0.24
+	},
+	"PalmTree_1": {
+		"h": 14.31,
+		"trunk": 0.94
+	},
+	"PalmTree_2": {
+		"h": 9.31,
+		"trunk": 4.68
+	},
+	"PineTree_2": {
+		"h": 11.41,
+		"trunk": 0.75
+	},
+	"PineTree_3": {
+		"h": 10.57,
+		"trunk": 2.79
+	},
+	"PineTree_5": {
+		"h": 8.62,
+		"trunk": 0.73
+	},
+	"PineTree_Snow_1": {
+		"h": 8.64,
+		"trunk": 0.76
+	},
+	"PineTree_Snow_3": {
+		"h": 10.57,
+		"trunk": 2.79
+	},
+	"Plant_1": {
+		"h": 0.61,
+		"trunk": 0.11
+	},
+	"Plant_2": {
+		"h": 2.13,
+		"trunk": 0.04
+	},
+	"Plant_Leafy_A": {
+		"h": 0.47,
+		"trunk": 0.61
+	},
+	"Rock_1": {
+		"h": 1.58,
+		"trunk": 0.47
+	},
+	"Rock_2": {
+		"h": 1.16,
+		"trunk": 0.53
+	},
+	"Rock_3": {
+		"h": 1.22,
+		"trunk": 0.74
+	},
+	"Rock_4": {
+		"h": 1.41,
+		"trunk": 0.72
+	},
+	"Rock_5": {
+		"h": 1.18,
+		"trunk": 0.52
+	},
+	"Rock_6": {
+		"h": 1.27,
+		"trunk": 0.87
+	},
+	"Rock_Boulder_A": {
+		"h": 1.31,
+		"trunk": 0.74
+	},
+	"Rock_Desert_1": {
+		"h": 1.58,
+		"trunk": 0.47
+	},
+	"Rock_Desert_2": {
+		"h": 1.16,
+		"trunk": 0.53
+	},
+	"Rock_Desert_6": {
+		"h": 1.27,
+		"trunk": 0.87
+	},
+	"Rock_Desert_7": {
+		"h": 1.53,
+		"trunk": 0.8
+	},
+	"Rock_Flat_A": {
+		"h": 0.23,
+		"trunk": 0.67
+	},
+	"Rock_Medium_A": {
+		"h": 0.58,
+		"trunk": 0.38
+	},
+	"Rock_Moss_1": {
+		"h": 1.71,
+		"trunk": 0.47
+	},
+	"Rock_Moss_4": {
+		"h": 1.41,
+		"trunk": 0.72
+	},
+	"Rock_Moss_6": {
+		"h": 1.27,
+		"trunk": 0.87
+	},
+	"Rock_Snow_1": {
+		"h": 1.77,
+		"trunk": 0.47
+	},
+	"Rock_Snow_4": {
+		"h": 1.44,
+		"trunk": 0.72
+	},
+	"Willow_1": {
+		"h": 9.11,
+		"trunk": 2.02
+	},
+	"Willow_2": {
+		"h": 10.64,
+		"trunk": 3.96
+	},
+	"Willow_Dead_1": {
+		"h": 8.62,
+		"trunk": 2.47
+	},
+	"WoodLog_Moss": {
+		"h": 1.38,
+		"trunk": 1.46
+	}
+}

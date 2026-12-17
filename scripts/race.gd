@@ -28,6 +28,7 @@ const DragMode = preload("res://scripts/drag_mode.gd")
 const CarGlow = preload("res://scripts/car_glow.gd")
 const Haptics = preload("res://scripts/haptics.gd")
 const StuntPark = preload("res://scripts/stunt_park.gd")
+const OffroadPark = preload("res://scripts/offroad_park.gd")
 const FreewayMode = preload("res://scripts/freeway_mode.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
@@ -440,7 +441,7 @@ func _show_loading() -> void:
 	elif cfg.mode == "practice":
 		what = "Practice"
 	elif cfg.mode == "test":
-		what = "Free drive" if cfg.track == "stuntpark" else "Test drive"
+		what = "Free drive" if cfg.track in ["stuntpark", "offroad"] else "Test drive"
 	elif cfg.mode == "freeway":
 		what = "Free drive in traffic"
 	elif cfg.mode == "drift":
@@ -520,6 +521,12 @@ func _build() -> void:
 		stunt.name = "StuntPark"
 		add_child(stunt)
 		stunt.build(self)
+	elif cfg.track == "offroad":
+		# Off-Road Playground (build 160): wild country for the crawlers, in the same slot
+		stunt = OffroadPark.new()
+		stunt.name = "Offroad"
+		add_child(stunt)
+		stunt.build(self)
 	elif not track.fw.is_empty():
 		# Freeway Loop (build 151): free driving in traffic, in the same slot as Stunt Park
 		stunt = FreewayMode.new()
@@ -546,7 +553,7 @@ func _build() -> void:
 			if OS.get_environment("APEX_PITTEST") != "":
 				state[c].pit_at = 0.0
 	var lm: String = game.line_mode()
-	if lm != "off" and track.fw.is_empty():   # no racing line on the freeway (build 151)
+	if lm != "off" and track.fw.is_empty() and cfg.track != "offroad":   # no racing line on the freeway (build 151)
 		rline = preload("res://scripts/racing_line.gd").new()
 		add_child(rline)
 		rline.build(track, player, lm, builder.night)
@@ -564,7 +571,7 @@ func _build() -> void:
 	cam.target = player
 	cam.mode = int(game.setting("camera"))
 	cam.make_current()
-	cam.far = 2500.0 if track.fw.is_empty() else 24000.0   # the freeway's mountains are 8 to 21 km out
+	cam.far = (2500.0 if cfg.track != "offroad" else 3200.0) if track.fw.is_empty() else 24000.0   # the freeway's mountains are 8 to 21 km out
 	cam.near = 0.08
 	cam.intro = 3.2 if not autopilot else 0.01
 	if wet and OS.get_environment("APEX_NORAIN") == "":

@@ -1,0 +1,1140 @@
+extends Node3D
+## Off-Road Playground (build 160): a 2 km square of wild country for the crawlers, with no clock
+## and no goal. Jesse (Dec 17): "an ultra offroad crawler map with different biomes,
+## lakes/waterfalls, desert rocks, hills, dunes, etc. Theres no objective, just an ultra fun and
+## ultra detailed offroad playground".
+##
+## tools/gen_offroad.py makes everything this reads (data/offroad/, assets/offroad/): the ground's
+## heights, surfaces and colours, the water, the waterfall, the places and areas, and the plants
+## and rocks as ready-made MultiMesh buffers. The plants and rocks are pieces of the two nature
+## packs Jesse sent (Quaternius Ultimate Nature Pack and the Stylized Nature Pack), baked to light
+## vertex-coloured meshes in assets/props/offroad/.
+##
+## It sits in race.gd's free-drive slot like Stunt Park: build(), start_xf, step(), reset_pose()
+## and build_hud(). data/tracks/offroad.json is only a shell (a loop round the camp) for the parts
+## of the race scene that want a track.
+##
+## For the phone: the ground is 64 tiles of 256 m drawn from one shared grid per detail level
+## (the heights are read in the vertex shader), 2 m apart close by and 16 m far off; plants and
+## rocks are drawn per cell, full detail close up, simplified further out and as a shape of a few
+## dozen triangles far off, each instance dropped by the shader outside its own distance band.
+
+const UI = preload("res://scripts/ui.gd")
+const Toon := preload("res://scripts/toon.gd")
+const Shaders := preload("res://scripts/shaders.gd")
+
+const TERRAIN := """
+shader_type spatial;
+uniform sampler2D hmap : filter_nearest, repeat_disable;
+uniform sampler2D cmap : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D nmap : filter_linear_mipmap, repeat_disable;
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+uniform vec2 origin = vec2(-1024.0);
+uniform float span = 2048.0;
+uniform float res = 2.0;
+uniform float last = 1024.0;
+uniform float skirt = 3.0;
+varying vec3 wpos;
+float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
+vec3 nrm(vec2 uv) {
+	vec3 n = textureLod(nmap, uv, 0.0).rgb * 2.0 - 1.0;
+	return normalize(vec3(n.x, sqrt(max(1.0 - n.x * n.x - n.z * n.z, 0.0)), n.z));
+}
+void vertex() {
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX.x, 0.0, VERTEX.z, 1.0)).xyz;
+	ivec2 t = clamp(ivec2(round((w.xz - origin) / res)), ivec2(0), ivec2(int(last)));
+	float h = texelFetch(hmap, t, 0).r;
+	VERTEX.y = h - VERTEX.y * skirt;
+	wpos = vec3(w.x, VERTEX.y, w.z);
+	UV = (w.xz - origin) / span;
+	NORMAL = nrm(UV);
+}
+void fragment() {
+	vec4 c = texture(cmap, UV);
+	vec3 n0 = texture(nmap, UV).rgb * 2.0 - 1.0;
+	vec3 wn = normalize(vec3(n0.x, sqrt(max(1.0 - n0.x * n0.x - n0.z * n0.z, 0.0)), n0.z));
+	float kind = c.a;
+	// on steep faces the height feeds the noise too, so cliffs get grain in place of long streaks
+	vec2 q = wpos.xz + vec2(wpos.y) * (1.0 - wn.y) * 0.8;
+	float n1 = noise(q * 0.9);
+	float n2 = noise(q * 3.7);
+	float n3 = noise(q * 0.12);
+	vec3 col = c.rgb * (0.9 + 0.2 * n3);
+	// close-up detail by the kind of ground: blades in the grass, clods in the dirt, ripples in
+	// the sand, bands in the rock, a sparkle-free grain in the snow
+	float grass = 1.0 - smoothstep(0.1, 0.2, kind);
+	col *= mix(1.0, 0.8 + 0.4 * n2, grass);
+	float dirt = smoothstep(0.15, 0.3, kind) * (1.0 - smoothstep(0.38, 0.46, kind));
+	col *= mix(1.0, 0.84 + 0.32 * n1 * n2 * 1.6, dirt);
+	float sand = smoothstep(0.42, 0.48, kind) * (1.0 - smoothstep(0.62, 0.7, kind));
+	float rip = sin(wpos.x * 1.7 + wpos.z * 0.9 + n1 * 5.0) * 0.5 + 0.5;
+	col *= mix(1.0, 0.93 + 0.12 * rip * (0.6 + 0.4 * n2), sand);
+	float rock = smoothstep(0.68, 0.74, kind) * (1.0 - smoothstep(0.93, 0.98, kind));
+	col *= mix(1.0, (0.8 + 0.34 * n2) * (0.9 + 0.1 * sin(wpos.y * 3.1 + n1 * 6.0)), rock);
+	float snow = smoothstep(0.95, 1.0, kind);
+	col = mix(col, vec3(0.92, 0.95, 0.99) * (0.94 + 0.08 * n2), snow * 0.5);
+	col *= 1.0 - 0.2 * snow;   // keeps the snow from glaring white in the sun
+	// a little relief in the light close up
+	wn = normalize(wn + vec3(n2 - 0.5, 0.0, n1 - 0.5) * (0.18 * (1.0 - snow * 0.6)));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+	ALBEDO = col;
+	ROUGHNESS = mix(0.95, 0.8, snow);
+}
+"""
+
+## The plants and rocks: vertex colours, and each instance dropped outside its distance band so
+## a cell can hold the near, mid and far versions without drawing a tree twice.
+const PROP := """
+shader_type spatial;
+uniform vec3 cam = vec3(0.0);
+uniform float near_cut = 0.0;
+uniform float far_cut = 100.0;
+uniform float sway = 0.0;
+void vertex() {
+	vec3 o = MODEL_MATRIX[3].xyz;
+	float d = distance(o.xz, cam.xz);
+	if (d < near_cut || d >= far_cut) {
+		VERTEX = vec3(0.0);
+	} else if (sway > 0.0) {
+		float s = sin(TIME * 1.1 + o.x * 0.11 + o.z * 0.07) * sway * VERTEX.y * VERTEX.y * 0.0016;
+		VERTEX.x += s;
+		VERTEX.z += s * 0.6;
+	}
+}
+void fragment() {
+	vec3 c = COLOR.rgb;
+	ALBEDO = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+	ROUGHNESS = 0.95;
+}
+"""
+
+const WATER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 deep : source_color = vec3(0.04, 0.2, 0.26);
+uniform vec3 shallow : source_color = vec3(0.22, 0.42, 0.38);
+uniform vec3 sky_tint : source_color = vec3(0.7, 0.82, 0.95);
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+varying vec3 wpos;
+varying vec2 info;
+float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	info = UV;
+}
+void fragment() {
+	float depth = info.x;
+	float flow = info.y;
+	float t = TIME * (0.3 + flow * 1.6);
+	vec2 p = wpos.xz * 0.14;
+	float n1 = noise(p + vec2(t, t * 0.6));
+	float n2 = noise(p * 2.3 - vec2(t * 0.8, t));
+	float n3 = noise(p * 6.1 + vec2(-t * 1.7, t * 1.3));
+	vec3 wn = normalize(vec3((n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2 + (n3 - 0.5) * (0.12 + flow * 0.2), 1.0, (n2 - 0.5) * 0.35 + (n3 - 0.5) * 0.12));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	vec3 body = mix(shallow, deep, smoothstep(0.1, 2.6, depth));
+	body *= 0.85 + 0.3 * n1;
+	// foam where it laps the shore, and white water where the river runs fast
+	float foam = (1.0 - smoothstep(0.0, 0.28, depth)) * smoothstep(0.45, 0.65, n2 + n3 * 0.3);
+	foam = max(foam, flow * smoothstep(0.62, 0.8, n3 + n1 * 0.2) * 0.7);
+	vec3 c = mix(body, sky_tint, clamp(fres * 0.7, 0.0, 0.7));
+	ALBEDO = mix(c, vec3(0.92, 0.95, 0.96), foam);
+	ROUGHNESS = mix(0.05, 0.6, foam);
+	SPECULAR = 0.7 + fres * 0.3;
+}
+"""
+
+const FALL := """
+shader_type spatial;
+render_mode blend_mix, cull_disabled, unshaded, depth_draw_never;
+uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
+float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
+void fragment() {
+	float t = TIME;
+	float s1 = noise(vec2(UV.x * 9.0, UV.y * 1.5 - t * 2.4));
+	float s2 = noise(vec2(UV.x * 23.0 + 4.0, UV.y * 3.0 - t * 3.6));
+	float streak = smoothstep(0.35, 0.8, s1 * 0.6 + s2 * 0.5);
+	float edge = smoothstep(0.0, 0.12, UV.x) * smoothstep(1.0, 0.88, UV.x);
+	vec3 c = mix(vec3(0.55, 0.72, 0.78), vec3(0.97, 0.99, 1.0), streak);
+	ALBEDO = c;
+	ALPHA = edge * (0.55 + 0.4 * streak) * (0.75 + 0.25 * smoothstep(0.0, 0.2, UV.y));
+}
+"""
+
+var race
+var track
+var player
+var start_xf := Transform3D()
+var intro_title := "Off-Road Playground"
+var intro_sub := "No clock, no rules: go and explore"
+
+var meta: Dictionary
+var N := 1025
+var RES := 2.0
+var X0 := -1024.0
+var heights := PackedFloat32Array()
+var surf := PackedByteArray()
+var level := PackedFloat32Array()
+var WN := 513
+var places := {}          # name -> Transform3D
+var _prop_mats: Array = []
+var _terrain_mat: ShaderMaterial
+var _colour_tex: Texture2D
+var _q := 2
+
+var _last_dry := Transform3D()
+var _dry_t := 0.0
+var _deep_t := 0.0
+var _area := -1
+var _area_t := 0.0
+var _splash: CPUParticles3D
+var _in_water := false
+
+var _tour := OS.get_environment("APEX_OFFROAD_TOUR") != ""   # test hook: a stop at each place
+var _tour_k := -1
+var _tour_t := 12.0
+var _drive := _parse_drive(OS.get_environment("APEX_OFFROAD_DRIVE"))   # test hook: "x,z;x,z;..."
+var _drive_k := 0
+var _drive_log := 0.0
+var _drive_t := 0.0
+
+
+static func _parse_drive(txt: String) -> Array:
+	var out := []
+	for w in txt.split(";", false):
+		var xz := w.split(",")
+		out.append(Vector2(float(xz[0]), float(xz[1])))
+	return out
+
+
+## Test hook: drive through the waypoints with a plain steer-at-it autopilot and log the run.
+func _drive_step(delta: float) -> void:
+	_drive_t += delta
+	var p: Vector3 = player.global_position
+	if _drive_k >= _drive.size():
+		player.in_throttle = 0.0
+		player.in_brake = 1.0
+		return
+	var tgt: Vector2 = _drive[_drive_k]
+	var local: Vector3 = player.global_transform.basis.inverse() * (Vector3(tgt.x, p.y, tgt.y) - p)
+	var steer := clampf(local.x / maxf(absf(local.z), 4.0) * 2.0, -1.0, 1.0)
+	player.in_steer = steer
+	var v: float = player.linear_velocity.length()
+	player.in_throttle = 0.0 if v > 11.0 else (0.45 if v > 7.0 else (0.85 if v > 4.0 else 1.0))
+	player.in_brake = 0.0
+	if Vector2(p.x, p.z).distance_to(tgt) < 12.0:
+		print("DRIVE reached %d at t %.1f (%.0f, %.1f, %.0f)" % [_drive_k, _drive_t, p.x, p.y, p.z])
+		_drive_k += 1
+	_drive_log += delta
+	if _drive_log >= 2.0:
+		_drive_log = 0.0
+		var lv := water_at(p.x, p.z)
+		print("DRIVE t %.0f pos (%.0f, %.1f, %.0f) ground %.1f v %.1f km/h up %.2f water %s steer %.2f gear %d" % [_drive_t, p.x, p.y, p.z, height_at(p.x, p.z), v * 3.6, player.global_transform.basis.y.y, ("%.2f deep" % (lv - height_at(p.x, p.z))) if lv > -999.0 else "-", steer, player.gear])
+		if OS.get_environment("WLOG") != "":
+			for w in player.wheels:
+				print("     %s surf %d fz %d kap %.2f om %.1f drive %d fx %d contact %s" % [w.name, w.surface, w.fz, w.kappa, w.omega, w.drive_t, w.fx, w.contact])
+			print("     rpm %d thr_eff %.2f tc %.2f" % [player.rpm, player.throttle_eff, player.tc_cut])
+var _panel: PanelContainer
+var _area_l: Label
+var _alt_l: Label
+var _grid: GridContainer
+var _map: Control
+
+const PLACE_NAMES := {"camp": "Camp", "falls": "Waterfall", "shelf": "Falls Lake", "lake": "Big Lake", "mesa": "Mesa Climb",
+	"rocks": "Rock Garden", "dunes": "Dune Sea", "oasis": "Oasis", "swamp": "Swamp", "bog": "Mud Bog", "ridge": "Granite Ridge", "peak": "Lookout"}
+const PLACE_ORDER := ["camp", "falls", "shelf", "lake", "mesa", "rocks", "dunes", "oasis", "swamp", "bog", "ridge", "peak"]
+
+
+## The terrain's surface for the car: one heightmap body holds sand, rock, mud and grass, so the
+## wheel asks for the surface where it touches (car.gd, build 160).
+class Ground extends StaticBody3D:
+	var surf: PackedByteArray
+	var n := 1025
+	var res := 2.0
+	var x0 := -1024.0
+
+	func surface_at(p: Vector3) -> int:
+		var i := clampi(int(round((p.x - x0) / res)), 0, n - 1)
+		var j := clampi(int(round((p.z - x0) / res)), 0, n - 1)
+		return surf[j * n + i]
+
+
+func build(r) -> void:
+	race = r
+	track = r.track
+	_q = int(r.game.setting("quality")) if r.get("game") != null else 2
+	meta = JSON.parse_string(FileAccess.get_file_as_string("res://data/offroad/map.json"))
+	N = int(meta.n)
+	RES = float(meta.res)
+	X0 = float(meta.x0)
+	WN = int(meta.water_n)
+	heights = FileAccess.get_file_as_bytes("res://data/offroad/height.bin").to_float32_array()
+	surf = FileAccess.get_file_as_bytes("res://data/offroad/surf.bin")
+	level = FileAccess.get_file_as_bytes("res://data/offroad/level.bin").to_float32_array()
+	var t0 := Time.get_ticks_msec()
+	_terrain()
+	var t1 := Time.get_ticks_msec()
+	_collision()
+	var t2 := Time.get_ticks_msec()
+	_water()
+	_waterfall()
+	var t3 := Time.get_ticks_msec()
+	_props()
+	var t4 := Time.get_ticks_msec()
+	_colliders()
+	var t5 := Time.get_ticks_msec()
+	_signs()
+	_splash_fx()
+	for k in meta.places:
+		var pl: Dictionary = meta.places[k]
+		var p := Vector3(pl.p[0], pl.p[1], pl.p[2])
+		places[k] = _pose(p, Vector3(pl.f[0], 0, pl.f[1]))
+	var at := OS.get_environment("APEX_OFFROAD")
+	start_xf = places.get(at, places.camp)
+	_last_dry = start_xf
+	print("OFFROAD built: terrain %d ms, collision %d ms, water %d ms, props %d ms, colliders %d ms" % [t1 - t0, t2 - t1, t3 - t2, t4 - t3, t5 - t4])
+
+
+## A car on the ground at p, nose along f.
+func _pose(p: Vector3, f: Vector3, lift := 0.6) -> Transform3D:
+	f = Vector3(f.x, 0, f.z).normalized()
+	var rgt := f.cross(Vector3.UP).normalized()
+	return Transform3D(Basis(rgt, Vector3.UP, -f), Vector3(p.x, height_at(p.x, p.z), p.z) + Vector3.UP * lift)
+
+
+## The ground's height at x, z (between the 2 m samples).
+func height_at(x: float, z: float) -> float:
+	var fx := clampf((x - X0) / RES, 0.0, N - 1.001)
+	var fz := clampf((z - X0) / RES, 0.0, N - 1.001)
+	var i := int(fx)
+	var j := int(fz)
+	var tx := fx - i
+	var tz := fz - j
+	var a := lerpf(heights[j * N + i], heights[j * N + i + 1], tx)
+	var b := lerpf(heights[(j + 1) * N + i], heights[(j + 1) * N + i + 1], tx)
+	return lerpf(a, b, tz)
+
+
+## The water's level at x, z, or -1000 where there's none (4 m grid).
+func water_at(x: float, z: float) -> float:
+	var i := clampi(int(round((x - X0) / 4.0)), 0, WN - 1)
+	var j := clampi(int(round((z - X0) / 4.0)), 0, WN - 1)
+	return level[j * WN + i]
+
+
+func _tex(path: String) -> Texture2D:
+	# mipmaps made here: the imported texture has none, and the far ground shimmered without them
+	var img: Image = (load(path) as Texture2D).get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+# ------------------------------------------------------------------------------------ the ground
+## One grid per detail level, 256 m square, samples `step` apart (in 2 m units), with a skirt
+## round the edge (y = 1, pushed down by the shader) that hides the cracks between levels.
+func _grid_mesh(step: int) -> ArrayMesh:
+	var cells := 128 / step
+	var m := cells + 1
+	var vs := PackedVector3Array()
+	var ix := PackedInt32Array()
+	for j in m:
+		for i in m:
+			vs.append(Vector3(i * step * RES, 0.0, j * step * RES))
+	for j in cells:
+		for i in cells:
+			var a := j * m + i
+			ix.append_array([a, a + 1, a + m + 1, a, a + m + 1, a + m])
+	# the skirt: each edge vertex again, one row down
+	var ring := []
+	for i in m:
+		ring.append(i)
+	for j in range(1, m):
+		ring.append(j * m + cells)
+	for i in range(cells - 1, -1, -1):
+		ring.append(cells * m + i)
+	for j in range(cells - 1, 0, -1):
+		ring.append(j * m)
+	var base := vs.size()
+	for k in ring.size():
+		var v: Vector3 = vs[ring[k]]
+		vs.append(Vector3(v.x, 1.0, v.z))
+	for k in ring.size():
+		var k2 := (k + 1) % ring.size()
+		var a: int = ring[k]
+		var b: int = ring[k2]
+		ix.append_array([a, base + k, b, b, base + k, base + k2])
+		ix.append_array([a, b, base + k, b, base + k2, base + k])   # both faces: the skirt is seen from either side
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_INDEX] = ix
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return mesh
+
+
+func _terrain() -> void:
+	var img := Image.create_from_data(N, N, false, Image.FORMAT_RF, heights.to_byte_array())
+	var htex := ImageTexture.create_from_image(img)
+	_colour_tex = _tex("res://assets/offroad/colour.png")
+	_terrain_mat = race.builder._shader_mat(TERRAIN, {"hmap": htex, "cmap": _colour_tex, "nmap": _tex("res://assets/offroad/normal.png"),
+		"origin": Vector2(X0, X0), "span": (N - 1) * RES, "res": RES, "last": float(N - 1)})
+	# detail levels: 2, 4, 8 and 16 m between samples; how far each reaches from the tile's middle
+	var steps := [1, 2, 4, 8]
+	var reach := [300.0, 620.0, 1250.0, 0.0] if _q >= 2 else ([240.0, 520.0, 1100.0, 0.0] if _q == 1 else [190.0, 420.0, 900.0, 0.0])
+	var meshes := []
+	for s in steps:
+		meshes.append(_grid_mesh(s))
+	var tn := int(meta.tiles.n)
+	var size := float(meta.tiles.size)
+	for tj in tn:
+		for ti in tn:
+			var mm: Array = meta.tiles.minmax[tj * tn + ti]
+			var aabb := AABB(Vector3(0, float(mm[0]) - 20.0, 0), Vector3(size, float(mm[1]) - float(mm[0]) + 22.0, size))
+			for k in steps.size():
+				var mi := MeshInstance3D.new()
+				mi.mesh = meshes[k]
+				mi.material_override = _terrain_mat
+				mi.custom_aabb = aabb
+				mi.position = Vector3(X0 + ti * size, 0.0, X0 + tj * size)
+				mi.visibility_range_begin = 0.0 if k == 0 else reach[k - 1]
+				mi.visibility_range_end = reach[k]
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(mi)
+
+
+func _collision() -> void:
+	var body := Ground.new()
+	body.name = "OffroadGround"
+	body.surf = surf
+	body.n = N
+	body.res = RES
+	body.x0 = X0
+	body.set_meta("surface", 2)
+	var hs := HeightMapShape3D.new()
+	hs.map_width = N
+	hs.map_depth = N
+	hs.map_data = heights
+	var cs := CollisionShape3D.new()
+	cs.shape = hs
+	cs.scale = Vector3(RES, 1.0, RES)
+	cs.position = Vector3(X0 + (N - 1) * RES * 0.5, 0.0, X0 + (N - 1) * RES * 0.5)
+	body.add_child(cs)
+	add_child(body)
+
+
+# ------------------------------------------------------------------------------------- the water
+func _water() -> void:
+	var raw := FileAccess.get_file_as_bytes("res://data/offroad/water.bin").to_float32_array()
+	var mat: ShaderMaterial = race.builder._shader_mat(WATER, {})
+	for ch in meta.water_chunks:
+		var off: int = int(ch[2])
+		var cnt: int = int(ch[3])
+		var vs := PackedVector3Array()
+		var uv := PackedVector2Array()
+		vs.resize(cnt)
+		uv.resize(cnt)
+		var lo := Vector3(INF, INF, INF)
+		var hi := -lo
+		for k in cnt:
+			var b := (off + k) * 5
+			var v := Vector3(raw[b], raw[b + 1], raw[b + 2])
+			vs[k] = v
+			uv[k] = Vector2(raw[b + 3], raw[b + 4])
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = vs
+		arr[Mesh.ARRAY_TEX_UV] = uv
+		var nn := PackedVector3Array()
+		nn.resize(cnt)
+		nn.fill(Vector3.UP)
+		arr[Mesh.ARRAY_NORMAL] = nn
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 1600.0
+		add_child(mi)
+
+
+## The falls: a sheet of water from the lip of the shelf down the cliff into the pool, mist where
+## it lands and a pale ring of churned water.
+func _waterfall() -> void:
+	var f: Dictionary = meta.fall
+	var top := Vector3(f.top[0], f.top[1], f.top[2])
+	var d := Vector3(f.dir[0], 0.0, f.dir[1]).normalized()
+	var side := d.cross(Vector3.UP).normalized()
+	var w: float = float(f.width)
+	var bottom: float = float(f.bottom_y)
+	var vs := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var rows := 16
+	var prev := []
+	for k in rows + 1:
+		var t := float(k) / rows
+		var y := lerpf(top.y + 0.3, bottom - 0.2, t)
+		# the water leaves the lip and falls clear of the face, out over the pool
+		var out := 1.0 + sqrt(t) * 7.0
+		var c := top + d * out
+		c.y = y
+		# keep it in front of the cliff: never inside the ground
+		var gh := height_at(c.x, c.z)
+		var push := 0
+		while gh > y - 0.4 and push < 20:
+			c += d * 0.5
+			gh = height_at(c.x, c.z)
+			push += 1
+		var ww := w * (1.0 + t * 0.35)
+		var a := c - side * ww * 0.5
+		var b := c + side * ww * 0.5
+		if k > 0:
+			vs.append_array([prev[0], prev[1], b, prev[0], b, a])
+			uv.append_array([Vector2(0, prev[2]), Vector2(1, prev[2]), Vector2(1, t), Vector2(0, prev[2]), Vector2(1, t), Vector2(0, t)])
+		prev = [a, b, t]
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var sh := Shader.new()
+	sh.code = FALL
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	Shaders.bind_noise(mat, FALL)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	# mist and spray where it lands
+	var land: Vector3 = prev[0].lerp(prev[1], 0.5)
+	land.y = bottom
+	var mist := CPUParticles3D.new()
+	mist.amount = 36 if _q >= 1 else 16
+	mist.lifetime = 2.6
+	mist.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	mist.emission_sphere_radius = 4.0
+	mist.direction = Vector3.UP
+	mist.spread = 60.0
+	mist.initial_velocity_min = 1.5
+	mist.initial_velocity_max = 4.0
+	mist.gravity = Vector3(0, -0.6, 0)
+	mist.scale_amount_min = 3.0
+	mist.scale_amount_max = 6.0
+	var q := QuadMesh.new()
+	q.size = Vector2(1.6, 1.6)
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	pm.albedo_color = Color(0.94, 0.97, 1.0, 0.22)
+	pm.vertex_color_use_as_albedo = true
+	q.material = pm
+	mist.mesh = q
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1, 1, 1, 0.0))
+	grad.set_color(1, Color(1, 1, 1, 0.0))
+	grad.add_point(0.25, Color(1, 1, 1, 1.0))
+	mist.color_ramp = grad
+	mist.position = land + Vector3.UP * 0.6
+	add_child(mist)
+
+
+# ------------------------------------------------------------------------------ plants and rocks
+func _prop_mat(near_cut: float, far_cut: float, sway: float) -> ShaderMaterial:
+	var m: ShaderMaterial = race.builder._shader_mat(PROP, {"near_cut": near_cut, "far_cut": far_cut, "sway": sway})
+	_prop_mats.append(m)
+	return m
+
+
+## A far-off stand-in for a tree or cactus: a trunk and a two-cone crown in the piece's own
+## colours, a few dozen triangles.
+func _far_mesh(src: ArrayMesh, name: String) -> ArrayMesh:
+	var ab := src.get_aabb()
+	var h := ab.size.y
+	var r := maxf(ab.size.x, ab.size.z) * 0.42
+	var arr := src.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+	# trunk colour from the lowest part; crown colour from what differs from it (the leaves),
+	# so branches don't turn a far tree brown
+	var bot := Color(0, 0, 0)
+	var nb := 0
+	for k in vs.size():
+		if vs[k].y < h * 0.12:
+			bot += cs[k]
+			nb += 1
+	bot = bot / maxf(nb, 1)
+	var top := Color(0, 0, 0)
+	var nt := 0
+	var any_top := Color(0, 0, 0)
+	var na := 0
+	for k in vs.size():
+		if vs[k].y > h * 0.3:
+			any_top += cs[k]
+			na += 1
+			var c: Color = cs[k]
+			if absf(c.r - bot.r) + absf(c.g - bot.g) + absf(c.b - bot.b) > 0.18:
+				top += c
+				nt += 1
+	top = top / nt if nt > na / 8 else any_top / maxf(na, 1)
+	top.a = 1.0
+	bot.a = 1.0
+	var pine := name.begins_with("Pine")
+	var cactus := name.begins_with("Cactus")
+	var y0 := 0.0 if cactus else h * (0.12 if pine else 0.3)
+	# crown outline from its base up: (height share, radius share)
+	var prof := [Vector2(0, 0), Vector2(0.25, 0.85), Vector2(0.6, 1.0), Vector2(0.88, 0.6), Vector2(1, 0)]
+	if pine:
+		prof = [Vector2(0, 0), Vector2(0.06, 0.95), Vector2(1, 0)]
+	elif cactus:
+		r *= 0.45
+		prof = [Vector2(0, 1), Vector2(0.9, 1), Vector2(1, 0)]
+	var out_v := PackedVector3Array()
+	var out_c := PackedColorArray()
+	var out_n := PackedVector3Array()
+	var sides := 6
+	var tr := maxf(r * 0.08, 0.15)
+	for s in sides:
+		var a0 := TAU * s / sides
+		var a1 := TAU * (s + 1) / sides
+		var p0 := Vector3(cos(a0), 0, sin(a0))
+		var p1 := Vector3(cos(a1), 0, sin(a1))
+		if y0 > 0.0:
+			for v in [p0 * tr, p1 * tr, p1 * tr + Vector3.UP * y0, p0 * tr, p1 * tr + Vector3.UP * y0, p0 * tr + Vector3.UP * y0]:
+				out_v.append(v)
+				out_c.append(bot)
+				out_n.append(Vector3(v.x, 0, v.z).normalized())
+		for i in prof.size() - 1:
+			var ya: float = lerpf(y0, h, prof[i].x)
+			var yb: float = lerpf(y0, h, prof[i + 1].x)
+			var ra: float = r * prof[i].y
+			var rb: float = r * prof[i + 1].y
+			var qa0 := p0 * ra + Vector3.UP * ya
+			var qa1 := p1 * ra + Vector3.UP * ya
+			var qb0 := p0 * rb + Vector3.UP * yb
+			var qb1 := p1 * rb + Vector3.UP * yb
+			var slope := Vector2(rb - ra, yb - ya)
+			var shade := lerpf(0.78, 1.0, prof[i].x)
+			for v in [qa0, qa1, qb1, qa0, qb1, qb0]:
+				var radial := Vector3(v.x, 0, v.z).normalized()
+				out_v.append(v)
+				out_c.append(top * shade)
+				out_n.append((radial * slope.y - Vector3.UP * slope.x).normalized())
+	var a2 := []
+	a2.resize(Mesh.ARRAY_MAX)
+	a2[Mesh.ARRAY_VERTEX] = out_v
+	a2[Mesh.ARRAY_NORMAL] = out_n
+	a2[Mesh.ARRAY_COLOR] = out_c
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a2)
+	return m
+
+
+func _props() -> void:
+	var raw := FileAccess.get_file_as_bytes("res://data/offroad/mm.bin").to_float32_array()
+	# distance bands (m) per quality: full detail, simplified, far shapes; low plants
+	var hi_d := 95.0 if _q >= 2 else (75.0 if _q == 1 else 55.0)
+	var lo_d := 170.0 if _q >= 2 else (135.0 if _q == 1 else 100.0)
+	var far_d := 1150.0 if _q >= 2 else (900.0 if _q == 1 else 650.0)
+	var cover_d := 70.0 if _q >= 2 else (52.0 if _q == 1 else 36.0)
+	var rock_hi := hi_d * 1.4
+	var rock_lo := 480.0 if _q >= 1 else 320.0
+	var mats := {
+		"hi_tree": _prop_mat(0.0, hi_d, 1.0), "lo_tree": _prop_mat(hi_d, lo_d, 0.0), "far": _prop_mat(lo_d, far_d, 0.0),
+		"hi_rock": _prop_mat(0.0, rock_hi, 0.0), "lo_rock": _prop_mat(rock_hi, rock_lo, 0.0), "far_rock": _prop_mat(rock_lo, far_d, 0.0),
+		"cover": _prop_mat(0.0, cover_d * 0.45, 0.5), "cover_lo": _prop_mat(cover_d * 0.45, cover_d, 0.0),
+	}
+	var reach := {"far": far_d, "lo_rock": rock_lo, "far_rock": far_d}
+	var begin := {"far": lo_d, "lo_rock": rock_hi, "far_rock": rock_lo}
+	var types: Array = meta.types
+	var cell: Dictionary = meta.band_cell
+	# further out: fixed cells, simplified rocks and far shapes
+	for part in meta.mm:
+		var band: String = part[0]
+		var t: int = int(part[1])
+		var name: String = types[t][0]
+		var rocky: bool = types[t][1] == "rock"
+		var mesh: Mesh = _prop_mesh(name, "far" if (band == "far" and not rocky) else "lo")
+		var mat_k := ("far_rock" if rocky else "far") if band == "far" else "lo_rock"
+		var cnt: int = int(part[5])
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = cnt
+		mm.buffer = raw.slice(int(part[4]) * 12, (int(part[4]) + cnt) * 12)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mats[mat_k]
+		var cs: float = float(cell[band])
+		# the cell's own reach, from its middle, so whole cells beyond their band aren't drawn at all
+		mi.visibility_range_end = reach[mat_k] + cs * 0.75
+		mi.visibility_range_begin = maxf(float(begin[mat_k]) - cs * 0.75, 0.0)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	# close up: one MultiMesh per kind and band, refilled from the 32 m grid as the camera moves
+	_near_raw = raw
+	var nb := FileAccess.get_file_as_bytes("res://data/offroad/near.bin").to_int32_array()
+	for k in nb.size() / 5:
+		var key := Vector2i(nb[k * 5], nb[k * 5 + 1])
+		if not _near.has(key):
+			_near[key] = PackedInt32Array()
+		_near[key].append_array(PackedInt32Array([nb[k * 5 + 2], nb[k * 5 + 3], nb[k * 5 + 4]]))
+		var t := nb[k * 5 + 2]
+		if _near_sets.has(t):
+			continue
+		var name: String = types[t][0]
+		var kind: String = types[t][1]
+		var sets := []
+		if kind == "trunk":
+			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.hi_tree, 0.0, hi_d, false))
+			# its shadow from the far shape: a few dozen triangles instead of thousands
+			if _q >= 1:
+				var sh: Array = _near_mm(_prop_mesh(name, "far"), mats.hi_tree, 0.0, hi_d, true)
+				sh[0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				sets.append(sh)
+			sets.append(_near_mm(_prop_mesh(name, "lo"), mats.lo_tree, hi_d, lo_d, false))
+		elif kind == "rock":
+			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.hi_rock, 0.0, rock_hi, _q >= 1))
+		else:
+			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.cover, 0.0, cover_d * 0.45, false))
+			sets.append(_near_mm(_prop_mesh(name, "lo"), mats.cover_lo, cover_d * 0.45, cover_d, false))
+		_near_sets[t] = sets
+	_near_reach = maxf(lo_d, rock_hi)
+
+
+var _near := {}           # 32 m cell -> [kind, offset, count, ...]
+var _near_sets := {}      # kind -> [[MultiMeshInstance3D, from, to], ...]
+var _near_raw := PackedFloat32Array()
+var _near_at := Vector3(INF, 0.0, INF)
+var _near_reach := 200.0
+var _mesh_cache := {}
+var _col_shapes := {}
+
+
+func _prop_mesh(name: String, band: String) -> Mesh:
+	var key := band + ":" + name
+	if _mesh_cache.has(key):
+		return _mesh_cache[key]
+	var dir := "res://assets/props/stage/" if name.begins_with("clump_") else "res://assets/props/offroad/"
+	var m: Mesh
+	if band == "hi":
+		m = load(dir + name + ".res")
+	elif band == "far":
+		m = _far_mesh(load(dir + name + "_lo.res"), name)
+	else:
+		m = load(dir + name + "_lo.res")
+	_mesh_cache[key] = m
+	return m
+
+
+func _near_mm(mesh: Mesh, mat: Material, from: float, to: float, shadow: bool) -> Array:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visible = false
+	add_child(mi)
+	return [mi, from, to]
+
+
+## Refill the close-up plants and rocks around `p`: only the 32 m cells that touch each band
+## (with room for 12 m of travel before the next refill) go to the GPU.
+func _near_refill(p: Vector3) -> void:
+	var t0 := Time.get_ticks_usec()
+	_near_at = p
+	var cs: float = float(meta.near_cell)
+	var c0 := Vector2i(int(floor((p.x - X0) / cs)), int(floor((p.z - X0) / cs)))
+	var nr := int(ceil((_near_reach + cs) / cs))
+	var margin := cs * 0.71 + 12.0
+	var bufs := {}
+	var here := Vector2(p.x, p.z)
+	for dz in range(-nr, nr + 1):
+		for dx in range(-nr, nr + 1):
+			var key := c0 + Vector2i(dx, dz)
+			if not _near.has(key):
+				continue
+			var d := here.distance_to(Vector2(X0 + (key.x + 0.5) * cs, X0 + (key.y + 0.5) * cs))
+			if d - margin > _near_reach:
+				continue
+			var arr: PackedInt32Array = _near[key]
+			for i in range(0, arr.size(), 3):
+				for e in _near_sets[arr[i]]:
+					if d + margin >= e[1] and d - margin <= e[2]:
+						var mi: MultiMeshInstance3D = e[0]
+						if not bufs.has(mi):
+							bufs[mi] = PackedFloat32Array()
+						bufs[mi].append_array(_near_raw.slice(arr[i + 1] * 12, (arr[i + 1] + arr[i + 2]) * 12))
+	var n := 0
+	for sets in _near_sets.values():
+		for e in sets:
+			var mi: MultiMeshInstance3D = e[0]
+			var buf: PackedFloat32Array = bufs.get(mi, PackedFloat32Array())
+			mi.multimesh.instance_count = buf.size() / 12
+			if buf.size() > 0:
+				mi.multimesh.buffer = buf
+			mi.visible = buf.size() > 0
+			n += buf.size() / 12
+	if _tour:
+		print("OFFROAD near refill: %d instances, %.1f ms" % [n, (Time.get_ticks_usec() - t0) / 1000.0])
+
+
+func _process(_delta: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		var p := cam.global_position
+		for m in _prop_mats:
+			m.set_shader_parameter("cam", p)
+		if Vector2(p.x - _near_at.x, p.z - _near_at.z).length() > 10.0:
+			_near_refill(p)
+	if _map:
+		_map.queue_redraw()
+	if _area_l and player:
+		var pp: Vector3 = player.global_position
+		_alt_l.text = "%d m up" % int(round(pp.y))
+		var a := _area_at(pp.x, pp.z)
+		if a != _area:
+			_area = a
+			_area_l.text = str(meta.areas.names[a])
+
+
+## Trunks and rocks the car hits: one body per 256 m square, shapes shared between like pieces.
+func _colliders() -> void:
+	var raw := FileAccess.get_file_as_bytes("res://data/offroad/props.bin").to_float32_array()
+	var types: Array = meta.types
+	var bodies := {}
+	var shapes := _col_shapes   # kept: the physics server only holds their ids
+	var hull := {}
+	for k in raw.size() / 6:
+		var b := k * 6
+		var t := int(raw[b])
+		var name: String = types[t][0]
+		var kind: String = types[t][1]
+		var p := Vector3(raw[b + 1], raw[b + 2], raw[b + 3])
+		var yaw := raw[b + 4]
+		var s := raw[b + 5]
+		var key := Vector2i(int(floor((p.x - X0) / 256.0)), int(floor((p.z - X0) / 256.0)))
+		if not bodies.has(key):
+			var sb := StaticBody3D.new()
+			sb.set_meta("surface", 0)
+			bodies[key] = sb
+		var body: StaticBody3D = bodies[key]
+		var shape: Shape3D
+		var xf := Transform3D(Basis(Vector3.UP, yaw), p)
+		if kind == "trunk":
+			var r := _trunk_r(name) * s
+			var h := 4.0 * s
+			var sk := "t%.2f|%.1f" % [snappedf(r, 0.05), snappedf(h, 0.5)]
+			if not shapes.has(sk):
+				var cy := CylinderShape3D.new()
+				cy.radius = snappedf(r, 0.05)
+				cy.height = snappedf(h, 0.5)
+				shapes[sk] = cy
+			shape = shapes[sk]
+			xf.origin += Vector3.UP * (h * 0.5 - 0.3)
+		else:
+			var sq := snappedf(s, 0.2)
+			var sk := "r%s|%.1f" % [name, sq]
+			if not shapes.has(sk):
+				if not hull.has(name):
+					# a simplified hull, worked out once per kind of rock and scaled after
+					var lo: ArrayMesh = load("res://assets/props/offroad/%s_lo.res" % name)
+					var cvx := lo.create_convex_shape(true, true)
+					hull[name] = cvx.points
+				var pts := PackedVector3Array()
+				for v in hull[name]:
+					pts.append(v * sq)
+				var cv := ConvexPolygonShape3D.new()
+				cv.points = pts
+				shapes[sk] = cv
+			shape = shapes[sk]
+		# straight to the physics server, before the body is in the world (each shape added to a
+		# body already in the world rebuilds it)
+		PhysicsServer3D.body_add_shape(body.get_rid(), shape.get_rid(), xf)
+	for sb in bodies.values():
+		add_child(sb)
+
+
+func _trunk_r(name: String) -> float:
+	if name.begins_with("Cactus"):
+		return 0.28
+	if name.begins_with("Palm"):
+		return 0.3
+	if name.begins_with("Willow"):
+		return 0.45
+	if name.contains("Dead"):
+		return 0.25
+	if name.begins_with("Birch"):
+		return 0.25
+	return 0.35
+
+
+# ------------------------------------------------------------------------- signs, splash, places
+func _signs() -> void:
+	for k in meta.places:
+		if k == "camp":
+			continue
+		var pl: Dictionary = meta.places[k]
+		var p := Vector3(pl.p[0], pl.p[1], pl.p[2])
+		var f := Vector3(pl.f[0], 0, pl.f[1]).normalized()
+		var at := p - f.cross(Vector3.UP) * 5.0
+		at.y = height_at(at.x, at.z)
+		_post(at, PLACE_NAMES.get(k, k))
+	# the camp: a few posts and a sign at the start
+	var c: Dictionary = meta.places.camp
+	_post(Vector3(c.p[0] + 6.0, height_at(c.p[0] + 6.0, c.p[2] - 4.0), c.p[2] - 4.0), "Off-Road Playground")
+
+
+func _post(at: Vector3, text: String) -> void:
+	var post := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.22, 3.2, 0.22)
+	post.mesh = bm
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.42, 0.29, 0.17)
+	Toon.std(wood, false)
+	post.material_override = wood
+	post.position = at + Vector3.UP * 1.5
+	add_child(post)
+	var board := MeshInstance3D.new()
+	var bb := BoxMesh.new()
+	bb.size = Vector3(2.8, 0.75, 0.12)
+	board.mesh = bb
+	board.material_override = wood
+	board.position = at + Vector3.UP * 2.9
+	add_child(board)
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 64
+	l.pixel_size = 0.012
+	l.outline_size = 10
+	l.modulate = Color(1.0, 0.94, 0.8)
+	l.outline_modulate = Color(0.12, 0.08, 0.04)
+	l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+	l.visibility_range_end = 180.0
+	l.position = at + Vector3.UP * 3.6
+	add_child(l)
+
+
+func _splash_fx() -> void:
+	_splash = CPUParticles3D.new()
+	_splash.emitting = false
+	_splash.amount = 40 if _q >= 1 else 16
+	_splash.lifetime = 0.9
+	_splash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	_splash.emission_box_extents = Vector3(1.4, 0.1, 2.2)
+	_splash.direction = Vector3.UP
+	_splash.spread = 35.0
+	_splash.initial_velocity_min = 2.0
+	_splash.initial_velocity_max = 5.5
+	_splash.gravity = Vector3(0, -9.8, 0)
+	_splash.scale_amount_min = 0.5
+	_splash.scale_amount_max = 1.2
+	var q := QuadMesh.new()
+	q.size = Vector2(0.6, 0.6)
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	pm.albedo_color = Color(0.9, 0.95, 1.0, 0.55)
+	q.material = pm
+	_splash.mesh = q
+	_splash.local_coords = false
+	add_child(_splash)
+
+
+func _area_at(x: float, z: float) -> int:
+	var g: int = int(meta.areas.grid)
+	var i := clampi(int((x - X0) / float(meta.areas.cell)), 0, g - 1)
+	var j := clampi(int((z - X0) / float(meta.areas.cell)), 0, g - 1)
+	return int(meta.areas.ids[j * g + i])
+
+
+# ----------------------------------------------------------------------------------- each step
+func step(delta: float) -> void:
+	if player == null:
+		return
+	if _tour:
+		_tour_t -= delta
+		if _tour_t <= 0.0:
+			if _tour_k >= 0:
+				print("OFFROAD tour %s fps %d draws %d prims %d" % [PLACE_ORDER[_tour_k], Engine.get_frames_per_second(),
+					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+				var tally := {}
+				for sets in _near_sets.values():
+					for e in sets:
+						var mi: MultiMeshInstance3D = e[0]
+						if not mi.visible:
+							continue
+						var mesh: ArrayMesh = mi.multimesh.mesh
+						var tri: int = mesh.surface_get_array_index_len(0) / 3 if mesh.surface_get_array_index_len(0) > 0 else mesh.surface_get_array_len(0) / 3
+						var k := "%s-%d" % [mi.material_override.get_shader_parameter("far_cut"), int(mi.cast_shadow)]
+						tally[k] = tally.get(k, 0) + tri * mi.multimesh.instance_count
+				print("OFFROAD near tris ", tally)
+				DirAccess.make_dir_recursive_absolute("/tmp/shots")
+				get_viewport().get_texture().get_image().save_png("/tmp/shots/or_%s.png" % PLACE_ORDER[_tour_k])
+			_tour_k += 1
+			if _tour_k >= PLACE_ORDER.size():
+				_tour = false
+			else:
+				_tour_t = float(OS.get_environment("APEX_OFFROAD_TOUR"))
+				player.reset_to(places[PLACE_ORDER[_tour_k]])
+	if _drive.size() > 0:
+		_drive_step(delta)
+	var p: Vector3 = player.global_position
+	var lv := water_at(p.x, p.z)
+	var gh := height_at(p.x, p.z)
+	var depth := lv - gh if lv > -999.0 else 0.0
+	var wet: bool = depth > 0.08 and p.y < lv + 1.6
+	var v: Vector3 = player.linear_velocity
+	if wet:
+		# the water holds the car back, more the deeper it is and the faster it pushes through
+		var hv := Vector3(v.x, 0.0, v.z)
+		var k := clampf(depth / 1.2, 0.1, 1.0) * (0.55 + hv.length() * 0.05)
+		player.apply_central_force(-hv * player.mass * k)
+		if not _in_water and hv.length() > 3.0:
+			_splash.amount = 40 if _q >= 1 else 16
+		_splash.global_position = Vector3(p.x, lv + 0.05, p.z)
+		_splash.emitting = hv.length() > 2.5
+		_splash.initial_velocity_max = clampf(hv.length() * 0.5, 2.0, 7.0)
+	else:
+		_splash.emitting = false
+	_in_water = wet
+	# too deep: the engine would drown, so back to the last dry spot
+	if wet and depth > 1.7:
+		_deep_t += delta
+		if _deep_t > 2.2:
+			_deep_t = 0.0
+			player.reset_to(_last_dry)
+			if race.hud:
+				race.hud.show_message("Too deep", "Back to dry land", 2.0)
+			return
+	else:
+		_deep_t = 0.0
+	# remember where the car last stood dry and upright
+	_dry_t += delta
+	if _dry_t > 1.0:
+		_dry_t = 0.0
+		if not wet and player.grounded >= 3 and player.global_transform.basis.y.y > 0.85:
+			var f: Vector3 = -player.global_transform.basis.z
+			_last_dry = _pose(p, f if Vector2(f.x, f.z).length() > 0.2 else Vector3(0, 0, -1))
+	# out past the mountains (a jump off a ridge): back in
+	if absf(p.x) > 1010.0 or absf(p.z) > 1010.0 or p.y < -40.0:
+		player.reset_to(_last_dry)
+
+
+func reset_pose(car) -> Transform3D:
+	var p: Vector3 = car.global_position
+	var lv := water_at(p.x, p.z)
+	if lv > -999.0 and lv - height_at(p.x, p.z) > 0.6:
+		return _last_dry
+	var f: Vector3 = -car.global_transform.basis.z
+	f.y = 0.0
+	if f.length() < 0.1:
+		f = Vector3(0, 0, -1)
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 4.0, p + Vector3.DOWN * 80.0, 1)
+	q.exclude = [car.get_rid()]
+	var hit := space.intersect_ray(q)
+	if hit.is_empty():
+		return _last_dry
+	var xf := _pose(hit.position, f)
+	xf.origin.y = hit.position.y + 0.6
+	return xf
+
+
+# ------------------------------------------------------------------------------------------ HUD
+func build_hud(root: Control) -> void:
+	if race.hud and race.hud.get("map") != null:
+		race.hud.map.visible = false
+	_panel = UI.panel(Vector4(16, 10, 16, 12), Color(0.05, 0.055, 0.07, 0.62), 14)
+	_panel.position = Vector2(20, 16)
+	root.add_child(_panel)
+	var v := UI.vbox(2)
+	_panel.add_child(v)
+	v.add_child(UI.label("OFF-ROAD PLAYGROUND", 18, UI.TEXT, UI.display(700)))
+	_area_l = UI.label("", 16, UI.ACCENT, UI.body(600))
+	v.add_child(_area_l)
+	_alt_l = UI.label("", 14, UI.MUTED, UI.body(500))
+	v.add_child(_alt_l)
+	v.add_child(UI.spacer(0, 4))
+	var go := _btn("Places", func(): _grid.visible = not _grid.visible)
+	v.add_child(go)
+	_grid = GridContainer.new()
+	_grid.columns = 3
+	_grid.add_theme_constant_override("h_separation", 6)
+	_grid.add_theme_constant_override("v_separation", 6)
+	_grid.visible = false
+	v.add_child(_grid)
+	for k in PLACE_ORDER:
+		if not places.has(k):
+			continue
+		var key: String = k
+		_grid.add_child(_btn(PLACE_NAMES[k], func():
+			_grid.visible = false
+			_teleport(places[key])))
+	# a map of the country round the car, top right, in place of the circuit map
+	_map = Control.new()
+	_map.custom_minimum_size = Vector2(176, 176)
+	_map.size = Vector2(176, 176)
+	_map.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_map.position = Vector2(-196, 78)
+	_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_map.draw.connect(_draw_map)
+	root.add_child(_map)
+
+
+func _btn(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(118, 40)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", UI.display(700))
+	b.add_theme_font_size_override("font_size", 15)
+	b.pressed.connect(func():
+		UI._click()
+		cb.call())
+	return b
+
+
+func _teleport(xf: Transform3D) -> void:
+	if race.phase != "racing" or player == null:
+		return
+	player.reset_to(xf)
+	_last_dry = xf
+
+
+func _draw_map() -> void:
+	if player == null or _colour_tex == null:
+		return
+	var s := _map.size
+	var p: Vector3 = player.global_position
+	var span := 2048.0
+	var view := 520.0   # metres across
+	var px := float(_colour_tex.get_width())
+	var src := Rect2(((p.x - view * 0.5) - X0) / span * px, ((p.z - view * 0.5) - X0) / span * px, view / span * px, view / span * px)
+	_map.draw_rect(Rect2(Vector2.ZERO, s), Color(0, 0, 0, 0.45))
+	_map.draw_texture_rect_region(_colour_tex, Rect2(Vector2(3, 3), s - Vector2(6, 6)), src, Color(1, 1, 1, 0.92))
+	# the places
+	for k in meta.places:
+		var pl: Dictionary = meta.places[k]
+		var q := Vector2((pl.p[0] - p.x) / view + 0.5, (pl.p[2] - p.z) / view + 0.5) * s
+		if q.x > 4 and q.y > 4 and q.x < s.x - 4 and q.y < s.y - 4:
+			_map.draw_circle(q, 3.5, Color(1.0, 0.85, 0.3))
+	# the car: an arrow pointing where it faces
+	var f: Vector3 = -player.global_transform.basis.z
+	var a := Vector2(f.x, f.z).normalized() if Vector2(f.x, f.z).length() > 0.01 else Vector2(0, -1)
+	var c := s * 0.5
+	var r := Vector2(-a.y, a.x)
+	_map.draw_colored_polygon(PackedVector2Array([c + a * 9.0, c - a * 6.0 + r * 6.0, c - a * 3.0, c - a * 6.0 - r * 6.0]), UI.ACCENT)
+	_map.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, 0.25), false, 2.0)

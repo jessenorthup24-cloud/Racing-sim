@@ -195,6 +195,18 @@ const THEMES := {
 		"band1": Color(0.95, 0.42, 0.05), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 0.0,
 		"freeway": true,
 	},
+	# Off-Road Playground (build 160): wild country under a high clear sky. offroad_park.gd makes
+	# the ground, water and plants, so the builder only lights it
+	"offroad": {
+		"sun": Vector2(50, 222), "sun_col": Color(1.0, 0.95, 0.86), "sun_e": 1.3, "night": false,
+		"sky_top": Color(0.14, 0.4, 0.82), "sky_hor": Color(0.78, 0.87, 0.95), "sky_bot": Color(0.45, 0.43, 0.4), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.66, "fog": Color(0.8, 0.85, 0.9), "fog_d": 0.00038, "exposure": 1.0,
+		"ground_a": Color(0.4, 0.55, 0.24), "ground_b": Color(0.34, 0.48, 0.2), "urban": 0.0,
+		"bld": [Color(0.86, 0.84, 0.8)], "bld_h": Vector2(6, 12), "style": Vector2(0.0, 0.3), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": false,
+		"trees": ["PineTree_2"], "tree_gap": 40.0, "tree_s": 3.0,
+		"band1": Color(0.95, 0.42, 0.05), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 0.0,
+		"offroad": true,
+	},
 }
 
 ## Light for a time of day other than the circuit's own (the sun keeps the circuit's bearing).
@@ -295,6 +307,10 @@ func build(t, q: int = 2, at_time := "") -> void:
 	if track.gravel:
 		_verge_body = _static_body(2)
 		_verge_body.name = "VergeBody"
+	if theme.get("offroad", false):
+		# Off-Road Playground (build 160): offroad_park.gd builds all of it
+		_flush_multimeshes()
+		return
 	if theme.get("freeway", false):
 		# Freeway Loop (build 151): its own road, structures and scenery
 		_ground()
