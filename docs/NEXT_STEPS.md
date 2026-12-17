@@ -5,6 +5,10 @@ manifest for the next free build number before shipping, since several threads s
 Next free build after 160 is 161. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
+## OTA packs are close to GitHub's 100 MB file limit
+
+Each OTA pack holds every file changed since the 0.2.0 base, so it only grows: build 159 was 89 MB and build 160 is 97 MB after packing the off-road data (106 MB unpacked, which GitHub refused; sizes as GitHub counts them, in MiB). The next big addition will not fit. Ways out: host the pack as a GitHub release asset (2 GB limit; ota.gd's HTTPRequest follows the redirect, untested on the phone), or ship a new APK whose base pack holds today's files so patches start small again.
+
 ## Off-Road Playground (build 160): check on the phone
 
 Frame rate on the S24 in the forests (Pinewood Hills and Falls Shelf draw the most: about 1.1 to 1.3 million triangles on Medium on the test box, 0.25 to 0.8 million elsewhere), any hitch when the near plants refill (about 1 ms each on the test box, every 10 m driven), the loading time (rock and trunk colliders take about a second to build), and whether the far tree stand-ins read as trees at a distance. The Low and High quality bands in offroad_park.gd _props are the knobs if fps is short.

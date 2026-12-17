@@ -910,3 +910,7 @@ col_rows = [r for r in rows if TYPES[int(r[0])][1]]
 np.array(col_rows, dtype="<f4").tofile(os.path.join(ROOT, "data/offroad/props.bin"))
 json.dump(meta, open(os.path.join(ROOT, "data/offroad/map.json"), "w"), separators=(",", ":"))
 print("  %d far parts, %d near groups, %d instance rows, %d colliders" % (len(mm_index), len(near_rows), moff, len(col_rows)))
+
+# pack the bins for shipping (build 160): deflate, heights to 1/128 m
+import subprocess
+subprocess.run([sys.executable, "-I", os.path.join(os.path.dirname(os.path.abspath(__file__)), "pack_offroad_bins.py")], check=True)

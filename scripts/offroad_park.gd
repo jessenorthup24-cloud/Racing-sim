@@ -208,6 +208,15 @@ static func _parse_drive(txt: String) -> Array:
 	return out
 
 
+## The map's binary data, deflated for shipping (build 160, tools/pack_offroad_bins.py)
+static func _bin(name: String) -> PackedByteArray:
+	var raw := FileAccess.get_file_as_bytes("res://data/offroad/%s.bin" % name)
+	var out := raw.decompress_dynamic(-1, FileAccess.COMPRESSION_DEFLATE)
+	if out.is_empty() and not raw.is_empty():
+		push_error("offroad: could not unpack %s.bin" % name)
+	return out
+
+
 ## Test hook: drive through the waypoints with a plain steer-at-it autopilot and log the run.
 func _drive_step(delta: float) -> void:
 	_drive_t += delta
@@ -269,9 +278,9 @@ func build(r) -> void:
 	RES = float(meta.res)
 	X0 = float(meta.x0)
 	WN = int(meta.water_n)
-	heights = FileAccess.get_file_as_bytes("res://data/offroad/height.bin").to_float32_array()
-	surf = FileAccess.get_file_as_bytes("res://data/offroad/surf.bin")
-	level = FileAccess.get_file_as_bytes("res://data/offroad/level.bin").to_float32_array()
+	heights = _bin("height").to_float32_array()
+	surf = _bin("surf")
+	level = _bin("level").to_float32_array()
 	var t0 := Time.get_ticks_msec()
 	_terrain()
 	var t1 := Time.get_ticks_msec()
@@ -428,7 +437,7 @@ func _collision() -> void:
 
 # ------------------------------------------------------------------------------------- the water
 func _water() -> void:
-	var raw := FileAccess.get_file_as_bytes("res://data/offroad/water.bin").to_float32_array()
+	var raw := _bin("water").to_float32_array()
 	var mat: ShaderMaterial = race.builder._shader_mat(WATER, {})
 	for ch in meta.water_chunks:
 		var off: int = int(ch[2])
@@ -638,7 +647,7 @@ func _far_mesh(src: ArrayMesh, name: String) -> ArrayMesh:
 
 
 func _props() -> void:
-	var raw := FileAccess.get_file_as_bytes("res://data/offroad/mm.bin").to_float32_array()
+	var raw := _bin("mm").to_float32_array()
 	# distance bands (m) per quality: full detail, simplified, far shapes; low plants
 	var hi_d := 95.0 if _q >= 2 else (75.0 if _q == 1 else 55.0)
 	var lo_d := 170.0 if _q >= 2 else (135.0 if _q == 1 else 100.0)
@@ -680,7 +689,7 @@ func _props() -> void:
 		add_child(mi)
 	# close up: one MultiMesh per kind and band, refilled from the 32 m grid as the camera moves
 	_near_raw = raw
-	var nb := FileAccess.get_file_as_bytes("res://data/offroad/near.bin").to_int32_array()
+	var nb := _bin("near").to_int32_array()
 	for k in nb.size() / 5:
 		var key := Vector2i(nb[k * 5], nb[k * 5 + 1])
 		if not _near.has(key):
@@ -809,7 +818,7 @@ func _process(_delta: float) -> void:
 
 ## Trunks and rocks the car hits: one body per 256 m square, shapes shared between like pieces.
 func _colliders() -> void:
-	var raw := FileAccess.get_file_as_bytes("res://data/offroad/props.bin").to_float32_array()
+	var raw := _bin("props").to_float32_array()
 	var types: Array = meta.types
 	var bodies := {}
 	var shapes := _col_shapes   # kept: the physics server only holds their ids

@@ -97,7 +97,7 @@ func _save(name: String, vs: PackedVector3Array, ns: PackedVector3Array, cs: Pac
 	arr[Mesh.ARRAY_INDEX] = ix
 	var hi := ArrayMesh.new()
 	hi.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	ResourceSaver.save(hi, "res://out/%s.res" % name)
+	ResourceSaver.save(hi, "res://out/%s.res" % name, ResourceSaver.FLAG_COMPRESS)
 	var im := ImporterMesh.new()
 	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr)
 	im.generate_lods(lod_err, 60.0, [])
@@ -108,7 +108,7 @@ func _save(name: String, vs: PackedVector3Array, ns: PackedVector3Array, cs: Pac
 	arr2[Mesh.ARRAY_INDEX] = lo_ix
 	var lo := ArrayMesh.new()
 	lo.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr2)
-	ResourceSaver.save(lo, "res://out/%s_lo.res" % name)
+	ResourceSaver.save(lo, "res://out/%s_lo.res" % name, ResourceSaver.FLAG_COMPRESS)
 	var ab := hi.get_aabb()
 	print("%-20s %5d tris, lo %5d, %.2f x %.2f x %.2f m" % [name, ix.size() / 3, lo_ix.size() / 3, ab.size.x, ab.size.y, ab.size.z])
 
