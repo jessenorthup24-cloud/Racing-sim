@@ -259,7 +259,7 @@ func default_save() -> Dictionary:
 		"feud": {}, "settled": {},
 		"settings": {
 			"controls": "buttons", "steer_sens": 1.0, "abs": true, "tc": true, "stability": false, "steer_assist": true,
-			"auto_gears": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps60": false, "sfx": 0.9, "engine": 0.9, "music": 0.6,
+			"auto_gears": true, "paddles": true, "line": "full", "camera": 0, "units": "mph", "quality": 1, "fps60": false, "sfx": 0.9, "engine": 0.9, "music": 0.6,
 			"haptics": true, "haptics_level": 2, "wheel_sens": 1.0, "difficulty": 1, "damage": true, "tilt_invert": false, "tilt_horizon": 2,
 			"touch_size": 1, "touch_opacity": 0.8, "left_handed": false, "toon": true, "speed_lines": true,
 			"show_fps": false, "touch_layout": {}, "songs_off": [], "radio": true,

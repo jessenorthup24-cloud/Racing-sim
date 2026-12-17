@@ -134,7 +134,10 @@ func _ready() -> void:
 		cfg = {"mode": "quick", "track": "riviera", "laps": 2, "car": game.cars[0].id, "field": game.opponents(game.cars[0].id, 7, 0.9, 1), "grid": "mid", "reward": 1000, "cls": "D", "goal": 0, "round": 0}
 	_headless = DisplayServer.get_name() == "headless"
 	if OS.get_environment("APEX_TEST") != "":
-		autopilot = true
+		autopilot = OS.get_environment("APEX_PADDLETEST") == ""
+		if not autopilot:
+			game.save.settings["auto_gears"] = false
+			game.save.settings["paddles"] = true
 		if OS.get_environment("APEX_SEED") != "":
 			seed(int(OS.get_environment("APEX_SEED")))
 		var e := func(k, d): return OS.get_environment(k) if OS.get_environment(k) != "" else d
@@ -1405,6 +1408,22 @@ func _player_input(delta: float) -> void:
 		elif _pad_look and cam:
 			cam.look_hold = false
 			_pad_look = false
+	if OS.get_environment("APEX_PADDLETEST") != "" and phase == "racing":
+		# test hook (build 154): nobody at the wheel; the + paddle is tapped whenever it glows
+		steer = clampf(-player.rotation.y * 0.0, -1.0, 1.0)
+		if hud.pads.has("pup") and hud.pads.pup.get_meta("hot", false):
+			hud._on_pad_down("pup")
+		if int(race_time * 2.0) != int((race_time - delta) * 2.0):
+			print("PADDLE t %.1f kmh %.0f gear %d rpm %.0f thr %.1f hot %s" % [race_time, player.speed_abs * 3.6, player.gear, player.rpm, player.in_throttle, hud.pads.pup.get_meta("hot", false) if hud.pads.has("pup") else "-"])
+	# manual with paddles (build 154, Jesse): the car accelerates by itself; holding the brake
+	# lifts off. On the grid it holds the revs in the launch window for you.
+	if hud.paddles and not game.pad_mode:
+		if player.prestart:
+			var z: Vector2 = player.launch_zone()
+			var xr: float = player.rpm / maxf(player.spec.redline, 1.0)
+			thr = 1.0 if xr < lerpf(z.x, z.y, 0.45) else 0.0
+		else:
+			thr = 0.0 if brk > 0.05 else 1.0
 	player.in_throttle = thr
 	player.in_brake = brk
 	player.in_steer = steer
@@ -3233,7 +3252,7 @@ func _ui_test() -> void:
 				b.pressed.emit()
 		await get_tree().process_frame
 		print("UI pause settings rows=", rows, " abs ", player.abs_on == (not was_abs), " gears ", player.auto_gears == (not was_auto),
-			" manual pads ", hud.pads.has("up") == was_auto, " camera ", cam.mode == Cam.next_mode(was_cam))
+			" manual pads ", (hud.pads.has("up") or hud.pads.has("pup")) == was_auto, " camera ", cam.mode == Cam.next_mode(was_cam))
 		game.set_setting("abs", was_abs)
 		game.set_setting("auto_gears", was_auto)
 		game.set_setting("camera", was_cam)

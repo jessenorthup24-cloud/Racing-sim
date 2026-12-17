@@ -41,7 +41,13 @@ static func add_rows(v: VBoxContainer, game, in_race := false) -> void:
 	for r in wheel_rows:
 		r.visible = game.setting("controls") == "wheel"
 		v.add_child(r)
-	v.add_child(choice_row("Gears", ["Automatic", "Manual"], 0 if game.setting("auto_gears") else 1, func(i): game.set_setting("auto_gears", i == 0)))
+	# build 154: Manual is paddle shifting that drives itself (no throttle pedal: + paddle right,
+	# − paddle left, the brake where the throttle was); Manual + pedal is the old manual
+	var gi := 0 if game.setting("auto_gears") else (1 if game.setting("paddles") else 2)
+	v.add_child(choice_row("Gears", ["Automatic", "Manual", "Manual + pedal"], gi, func(i):
+		game.set_setting("auto_gears", i == 0)
+		if i > 0:
+			game.set_setting("paddles", i == 1)))
 	v.add_child(choice_row("Camera", ["Chase", "Close", "Hood", "Bumper", "Cockpit"], int(game.setting("camera")), func(i): game.set_setting("camera", i)))
 	v.add_child(choice_row("Racing line", ["Off", "Braking", "Full"], ["off", "braking", "full"].find(game.line_mode()), func(i): game.set_setting("line", ["off", "braking", "full"][i])))
 	v.add_child(choice_row("Touch size", ["Small", "Medium", "Large"], int(game.setting("touch_size")), func(i): game.set_setting("touch_size", i)))

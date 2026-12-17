@@ -226,6 +226,10 @@ func _hub_test() -> void:
 			var act: String = st.action
 			if act.begins_with("car:") or act == "locker":
 				done = modal != null
+			elif act.begins_with("race:"):
+				done = page == "race"
+			elif act.begins_with("drive:"):
+				done = game.current() == act.substr(6)
 			elif act == "customs" or act == "hall":
 				done = hub.space == act and not hub._busy
 			else:
@@ -296,16 +300,18 @@ func _hub_test() -> void:
 	else:
 		bad += 1
 		print("HUB TEST: virtual stick FAILED (%.2f m, idx %d)" % [jmoved, hub._joy_idx])
-	# standing at the trophy desk, the gold button shows its name and a touch on it opens it
+	# standing at the trophy desk, the card shows its name and a touch on its button opens it
 	for st in hub.stations:
 		if st.id == "cards":
 			hub.spawn("hall", st.stand, -st.face)
 	for f in 10:
 		await get_tree().process_frame
-	if hub._use_ui.visible:
+	if hub._use_ui.visible and not hub._use_btns.is_empty():
+		# the card's first button (build 154)
+		var bc: Control = hub._use_btns[0][0]
 		var be := InputEventScreenTouch.new()
 		be.index = 1
-		be.position = hub._use_ui.global_position + hub._use_ui.size * 0.5
+		be.position = bc.global_position + bc.size * 0.5
 		be.pressed = true
 		get_viewport().push_input(be, true)
 	for f in 300:
@@ -1801,6 +1807,21 @@ func _hub_use(action: String) -> void:
 	if action.begins_with("car:"):
 		_hub_car_modal(action.substr(4))
 		return
+	# build 154: the card's buttons by a car: put it on the stand, tune it, or race it
+	for pre in ["drive:", "tune:", "race:"]:
+		if action.begins_with(pre):
+			var id := action.substr(pre.length())
+			UI._click()
+			if game.owned(id) and id != game.current():
+				game.set_current(id)
+				show_car(id)
+				if pre == "drive:":
+					_toast("%s is on the stand" % game.base(id).name)
+			if pre == "tune:":
+				_go("garage")
+			elif pre == "race:":
+				_go("race")
+			return
 	UI._click()
 	match action:
 		"locker":

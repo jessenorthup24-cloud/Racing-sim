@@ -84,7 +84,7 @@ func _build_pads() -> void:
 
 ## The button's size at factor 1: its standard size under the Touch size setting.
 func _base(n: String) -> Vector2:
-	return (Hud.PAD_DEFAULTS[n][0] as Rect2).size * _k
+	return Hud.pad_size(game, n) * _k
 
 
 func _pad_input(n: String, ev: InputEvent) -> void:

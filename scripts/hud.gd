@@ -82,6 +82,8 @@ var timing: Control        # lap time, best and delta
 var hints: Control   # how long the motion sensor has given nothing
 var sens := 1.0
 var manual := false
+var paddles := false        # manual with paddles, the car accelerating by itself (build 154)
+const SHIFT_AT := 0.86      # the share of the redline where the shift lights all flash
 # the steering wheel (update 110, Jesse): turn it with a thumb, it springs back when let go
 var wheel_mode := false
 var wheel_sens := 1.0
@@ -101,6 +103,7 @@ func setup(r, c) -> void:
 	_fake_roll = deg_to_rad(float(OS.get_environment("APEX_TILT_DEG"))) if OS.get_environment("APEX_TILT_DEG") != "" else 0.0
 	_read_steer_settings(game)
 	manual = not game.setting("auto_gears")
+	paddles = paddle_mode(game) and not drag
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -132,6 +135,7 @@ func reload_settings() -> void:
 	var game := get_node("/root/Game")
 	_read_steer_settings(game)
 	manual = not game.setting("auto_gears")
+	paddles = paddle_mode(game) and not drag
 	if fps_l:
 		fps_l.visible = bool(game.setting("show_fps"))
 	for n in pads:
@@ -390,9 +394,16 @@ const PAD_DEFAULTS := {
 	"nos": [Rect2(24, -336, 150, 104), false],
 	# the steering wheel (update 110): bottom left, where the arrows sit; nitrous moves beside it
 	"wheel": [Rect2(20, -290, 270, 270), false],
+	# manual with paddles (build 154): tall paddles at the screen's edges, at thumb height, + right
+	# and − left as behind a wheel
+	"pup": [Rect2(-130, -478, 106, 136), true],
+	"pdown": [Rect2(24, -478, 106, 136), false],
 }
 
-const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down", "shift": "Shift", "nos": "Nitrous", "wheel": "Steering wheel"}
+## Where the brake and handbrake go with paddles: the brake takes the throttle's big spot.
+const PADDLE_SPOTS := {"brake": Rect2(-194, -250, 170, 226), "hand": Rect2(-372, -214, 160, 190)}
+
+const PAD_NAMES := {"left": "Steer left", "right": "Steer right", "brake": "Brake", "gas": "Throttle", "hand": "Handbrake", "up": "Shift up", "down": "Shift down", "shift": "Shift", "nos": "Nitrous", "wheel": "Steering wheel", "pup": "Shift up paddle", "pdown": "Shift down paddle"}
 
 
 ## Which buttons show: the steering arrows or the wheel (none with tilt), the shift buttons with
@@ -403,11 +414,27 @@ static func pads_in_use(game) -> Array:
 		out.append("wheel")
 	elif game.setting("controls") != "tilt":
 		out += ["left", "right"]
-	out += ["brake", "gas", "hand"]
-	if not game.setting("auto_gears"):
-		out += ["up", "down"]
+	if paddle_mode(game):
+		# it drives itself: no throttle pedal, the paddles change gear
+		out += ["brake", "hand", "pup", "pdown"]
+	else:
+		out += ["brake", "gas", "hand"]
+		if not game.setting("auto_gears"):
+			out += ["up", "down"]
 	out.append("nos")
 	return out
+
+
+## A button's default size before Touch size: the brake and handbrake are bigger with paddles.
+static func pad_size(game, n: String) -> Vector2:
+	if paddle_mode(game) and PADDLE_SPOTS.has(n):
+		return (PADDLE_SPOTS[n] as Rect2).size
+	return (PAD_DEFAULTS[n][0] as Rect2).size
+
+
+## Manual gears with paddles and the car accelerating by itself (build 154, Jesse).
+static func paddle_mode(game) -> bool:
+	return not game.setting("auto_gears") and bool(game.setting("paddles"))
 
 
 ## Where each button goes on a screen of size `vs` (top-left rects): the default spot, scaled by
@@ -421,6 +448,8 @@ static func pad_rects(game, vs: Vector2, names: Array, use_layout := true) -> Di
 	for n in names:
 		var d: Rect2 = PAD_DEFAULTS[n][0]
 		var right: bool = PAD_DEFAULTS[n][1]
+		if paddle_mode(game) and PADDLE_SPOTS.has(n) and not "gas" in names:
+			d = PADDLE_SPOTS[n]
 		if lh and n in ["left", "right"]:
 			# mirrored, the arrows keep their order: left arrow on the left of the pair
 			d.position.x = 186 if n == "left" else 24
@@ -428,7 +457,7 @@ static func pad_rects(game, vs: Vector2, names: Array, use_layout := true) -> Di
 			# with the wheel, nitrous sits low beside it, in reach of the same thumb
 			d.position = Vector2(304, -128)
 		var rr := Rect2(d.position * k, d.size * k)
-		if lh:
+		if lh and not n in ["pup", "pdown"]:   # the paddles stay + right, − left
 			right = not right
 			rr.position.x = -(rr.position.x + rr.size.x)
 		var pos := Vector2(vs.x + rr.position.x if right else rr.position.x, vs.y + rr.position.y)
@@ -538,6 +567,24 @@ static func draw_pad(c: Control, name: String, pressed: bool) -> void:
 			var sub := "NITROUS" if ready or burn > 0.0 else ("filling" if charge >= 0.0 else "used")
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 4), "N2O", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, tc)
 			c.draw_string(UI.body(600), Vector2(0, c.size.y - 22), sub, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 13, Color(tc, 0.8))
+		"pup", "pdown":
+			# a paddle: + glows green when it's time to change up, − amber when the revs are too low
+			var up := name == "pup"
+			var hot: bool = c.get_meta("hot", false)
+			var hc: Color = UI.GOOD if up else UI.GOLD
+			if hot:
+				c.draw_style_box(UI.sb(Color(hc, 0.32), hc, 22, 3), r)
+			var pc := Color(hc, 1.0) if hot else col
+			# the sign drawn as bars, so it's big and crisp at any size
+			var ctr := Vector2(c.size.x * 0.5, c.size.y * 0.47)
+			var arm := minf(c.size.x, c.size.y) * 0.2
+			c.draw_line(ctr - Vector2(arm, 0), ctr + Vector2(arm, 0), pc, 7.0, true)
+			if up:
+				c.draw_line(ctr - Vector2(0, arm), ctr + Vector2(0, arm), pc, 7.0, true)
+			c.draw_string(UI.display(700), Vector2(0, c.size.y - 16), "SHIFT UP" if up else "DOWN", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 14, Color(pc, 0.85))
+			var gtxt: String = str(c.get_meta("gear", ""))
+			if gtxt != "":
+				c.draw_string(UI.display(700), Vector2(0, 30), gtxt, HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 16, Color(1, 1, 1, 0.45))
 		"up":
 			c.draw_string(UI.display(700), Vector2(0, c.size.y * 0.5 + 10), "+", HORIZONTAL_ALIGNMENT_CENTER, c.size.x, 30, col)
 		"down":
@@ -768,7 +815,7 @@ func show_hints() -> void:
 	elif wheel_mode:
 		steer_hint = "Turn the wheel with your thumb to steer: it straightens when you let go"
 	var lines := [steer_hint,
-		"Right pedal: throttle  ·  left pedal: brake" + ("  ·  + and − change gear" if manual else ""),
+		("It accelerates by itself  ·  hold BRAKE to slow  ·  + paddle (right) shifts up, − (left) down, in the green" if paddles else "Right pedal: throttle  ·  left pedal: brake" + ("  ·  + and − change gear" if manual else "")),
 		"Swipe the middle of the screen to look around the car",
 		"Camera button changes the view  ·  the line on the road turns red where you should brake"]
 	for l in lines:
@@ -817,10 +864,27 @@ func _draw_speedo() -> void:
 	# manual gears (update 42): an amber band before the red tells you when to change up, and
 	# the gear badge flashes while the needle is in it
 	var shift_now := false
-	if not car.prestart and manual and not car.spec.electric and car.gear > 0 and car.gear < car.spec.gears.size():
-		shift_now = x >= 0.86
-		zones.append([0.86, 0.955, Color(UI.GOLD, 0.9 if shift_now else 0.4)])
+	var lights_on: bool = not car.prestart and manual and not car.spec.electric and car.gear > 0 and car.gear < car.spec.gears.size()
+	if lights_on:
+		shift_now = x >= SHIFT_AT
+		zones.append([SHIFT_AT, 0.955, Color(UI.GOOD, 0.95 if shift_now else 0.45)])
 	draw_dial(g, c, r, x, red, zones, hot)
+	if lights_on:
+		# build 154: shift lights over the dial, filling green as the revs climb to the shift point,
+		# then all of them flash
+		var n := 7
+		var from := 0.6
+		var lit := clampf((x - from) / (SHIFT_AT - from), 0.0, 1.0) * n
+		var blink := shift_now and fmod(Time.get_ticks_msec() / 1000.0, 0.2) < 0.12
+		var w := 15.0
+		var gap := 7.0
+		var x0 := c.x - (n * w + (n - 1) * gap) * 0.5
+		var ly := c.y - r - 30.0
+		g.draw_style_box(UI.sb(Color(0.03, 0.03, 0.04, 0.85), UI.LINE, 10), Rect2(x0 - 10.0, ly - 9.0, n * w + (n - 1) * gap + 20.0, 18.0))
+		for i in n:
+			var on := float(i) < lit
+			var lc: Color = UI.GOOD if not shift_now else (UI.GOOD if blink else Color(UI.GOOD, 0.35))
+			g.draw_circle(Vector2(x0 + i * (w + gap) + w * 0.5, ly), 5.5, lc if on else Color(1, 1, 1, 0.1))
 	# the number in the gap at the bottom of the dial: revs on the line, then the speed
 	var big := ("%d" % int(round(car.rpm / 10.0) * 10.0)) if car.prestart else speed_l.text
 	var unit := "RPM" if car.prestart else unit_l.text
@@ -831,11 +895,11 @@ func _draw_speedo() -> void:
 	# the gear in a badge on the dial's lower right
 	var gc := c + Vector2(r * 0.86, r * 0.86)
 	var flash := shift_now and fmod(Time.get_ticks_msec() / 1000.0, 0.24) < 0.14
-	g.draw_circle(gc, 21.0, UI.GOLD if flash else Color(0.03, 0.03, 0.04, 0.92))
-	g.draw_arc(gc, 21.0, 0.0, TAU, 32, UI.GOLD if shift_now else Color(UI.ACCENT, 0.9), 2.0, true)
+	g.draw_circle(gc, 21.0, UI.GOOD if flash else Color(0.03, 0.03, 0.04, 0.92))
+	g.draw_arc(gc, 21.0, 0.0, TAU, 32, UI.GOOD if shift_now else Color(UI.ACCENT, 0.9), 2.0, true)
 	var gt := gear_l.text
 	var gs := f.get_string_size(gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
-	g.draw_string(f, gc + Vector2(-gs * 0.5, 9.0), gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.05, 0.05, 0.06) if flash else (UI.GOLD if shift_now else UI.ACCENT))
+	g.draw_string(f, gc + Vector2(-gs * 0.5, 9.0), gt, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.05, 0.05, 0.06) if flash else (UI.GOOD if shift_now else UI.ACCENT))
 
 
 ## A round tachometer (build 33/34): 270 degrees from 0 to the redline, ticks every 1000 rpm,
@@ -1078,9 +1142,9 @@ func _on_pad_down(p: String) -> void:
 	elif p == "nos":
 		if race:
 			race.player_nos()
-	elif p == "up":
+	elif p == "up" or p == "pup":
 		car.shift_up()
-	elif p == "down":
+	elif p == "down" or p == "pdown":
 		car.shift_down()
 	if race and race.haptics:
 		race.haptics.tap()
@@ -1229,6 +1293,20 @@ func _process(delta: float) -> void:
 		if ns != pads.nos.get_meta("nos", []):
 			pads.nos.set_meta("nos", ns)
 			pads.nos.queue_redraw()
+	if paddles and car and pads.has("pup"):
+		# the + paddle glows green at the shift point, the − amber when the revs sag too low
+		var red: float = maxf(car.spec.redline, 1.0)
+		var xr: float = car.rpm_needle / red
+		var top: bool = car.gear >= car.spec.gears.size()
+		var up_hot: bool = not car.prestart and car.gear > 0 and not top and not car.spec.electric and xr >= SHIFT_AT
+		var dn_hot: bool = not car.prestart and car.gear > 1 and not car.spec.electric and xr < 0.42 and car.in_brake < 0.2
+		var gt: String = "R" if car.gear < 0 else ("N" if car.gear == 0 else str(car.gear))
+		for pr in [["pup", up_hot], ["pdown", dn_hot]]:
+			var pc: Control = pads[pr[0]]
+			if pc.get_meta("hot", false) != pr[1] or str(pc.get_meta("gear", "")) != gt:
+				pc.set_meta("hot", pr[1])
+				pc.set_meta("gear", gt)
+				pc.queue_redraw()
 	if drag and pads.has("gas") and race and race.drag_mode:
 		var dm = race.drag_mode
 		var as_shift: bool = dm.running or dm.done

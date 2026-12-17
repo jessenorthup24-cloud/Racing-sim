@@ -28,6 +28,12 @@ const CarShadow = preload("res://scripts/car_shadow.gd")
 
 signal use_station(action: String)
 
+## build 154 (Jesse: "everything in the hub is far too spread out... somewhat close to each other in
+## the back of the showroom"): the desks, boards, locker and the shop's door gather round the race
+## board on the far wall, in the hall's own frame
+const DESK_Z := -29.0      # the dealer's desk and the trophy cabinet, either side of the aisle
+const LOUNGE_Z := -22.5    # the locker and the lounge, just in front of them
+const DOOR_X := 10.0       # the doors to Lo-Fi Customs, in the far wall right of the race board, past the trophies
 const CUSTOMS_AT := Vector3(0, 0, 420)   # the shop stands far off in the same world, out of sight
 const CUSTOMS_FLOOR := 0.18
 const CUSTOMS_LAYER := 16
@@ -70,6 +76,10 @@ var _joy_vec := Vector2.ZERO
 var _joy_ui: Control
 var _use_ui: PanelContainer
 var _use_l: Label
+var _use_k: Label
+var _use_row: HBoxContainer
+var _use_btns: Array = []   # [Control, action]: the card's buttons, hit by hand like the stick
+var _use_key := ""          # the station and car the card was built for
 var _clip := ""
 var cam: Camera3D
 var _yaw := 0.0
@@ -393,7 +403,7 @@ func _hall_props() -> void:
 	# --- dealer: a computer desk on the left of the aisle, facing across it: a racing seat at a
 	# curved screen that shows the dealership
 	var d := Node3D.new()
-	d.position = Vector3(-5.6, 0, -13.0)
+	d.position = Vector3(-5.6, 0, DESK_Z)
 	d.rotation.y = PI * 0.5   # its front (+z) faces +x, the aisle
 	hall.add_child(d)
 	prop("desk_black", d, Vector3(0, 0, -0.1))
@@ -405,11 +415,11 @@ func _hall_props() -> void:
 	prop("bin", d, Vector3(-1.15, 0, -0.25), 0.3, 0.7)
 	prop("pendant", d, Vector3(0, 4.35, -0.1))
 	_sign(d, "DEALER", Vector3(0, 2.35, -0.3), 72)
-	_station("dealer", "hall", _hw(-3.85, -13.0), _hdir(-1, 0), _hw(-5.6, -13.0, 1.0), 1.5, "dealer", "Dealer")
+	_station("dealer", "hall", _hw(-3.85, DESK_Z), _hdir(-1, 0), _hw(-5.6, DESK_Z, 1.0), 1.5, "dealer", "Dealer")
 	# --- trophy cards: a lit glass cabinet of cups across the aisle, and a desk in front of it
 	# with the three big ones
 	var t := Node3D.new()
-	t.position = Vector3(6.1, 0, -13.0)
+	t.position = Vector3(6.1, 0, DESK_Z)
 	t.rotation.y = -PI * 0.5
 	hall.add_child(t)
 	_box(t, Vector3(2.4, 0.5, 0.6), Vector3(0, 0.25, 0), "oak")
@@ -439,7 +449,7 @@ func _hall_props() -> void:
 	prop("plant_leafy", t, Vector3(1.55, 0, 0.6))
 	_sign(t, "TROPHIES", Vector3(0, 3.2, 0), 64)
 	_cards_l = _sign(t, "", Vector3(0, 2.68, 0.1), 26, Color(1.0, 0.86, 0.5))
-	_station("cards", "hall", _hw(3.85, -13.0), _hdir(1, 0), _hw(5.5, -13.0, 1.2), 1.7, "cards", "Trophy cards")
+	_station("cards", "hall", _hw(3.85, DESK_Z), _hdir(1, 0), _hw(5.5, DESK_Z, 1.2), 1.7, "cards", "Trophy cards")
 	# --- the race board: a big screen on the far wall, and the goals board beside it
 	var rb := Node3D.new()
 	rb.position = Vector3(0, 0, -38.15)
@@ -458,7 +468,7 @@ func _hall_props() -> void:
 	_station("daily", "hall", _hw(-6.0, -34.6), _hdir(0, -1), _hw(-6.4, -38.7, 2.0), 1.7, "daily", "Goals")
 	# --- the locker: change character
 	var lk := Node3D.new()
-	lk.position = Vector3(-6.2, 0, 24.0)
+	lk.position = Vector3(-6.2, 0, LOUNGE_Z)
 	lk.rotation.y = PI * 0.5
 	hall.add_child(lk)
 	prop("locker", lk, Vector3(-0.66, 0, 0))
@@ -467,10 +477,10 @@ func _hall_props() -> void:
 	for sx in [-0.8, 0.8]:
 		_box(lk, Vector3(0.06, 0.42, 0.36), Vector3(sx, 0.21, 0.85), "steel")
 	_sign(lk, "LOCKER", Vector3(0, 2.45, 0), 56)
-	_station("locker", "hall", _hw(-4.3, 24.0), _hdir(-1, 0), _hw(-6.2, 24.0, 1.0), 1.5, "locker", "Change character")
+	_station("locker", "hall", _hw(-4.3, LOUNGE_Z), _hdir(-1, 0), _hw(-6.2, LOUNGE_Z, 1.0), 1.5, "locker", "Change character")
 	# --- a lounge across from it: a sofa on a rug, a jukebox, the coffee corner, plants
 	var lg := Node3D.new()
-	lg.position = Vector3(5.6, 0, 24.0)
+	lg.position = Vector3(5.6, 0, LOUNGE_Z)
 	lg.rotation.y = -PI * 0.5   # facing the aisle
 	hall.add_child(lg)
 	prop("rug", lg, Vector3(0, 0, 1.0))
@@ -480,19 +490,81 @@ func _hall_props() -> void:
 	prop("jukebox", lg, Vector3(-2.3, 0, -0.35))
 	prop("plant_palm", lg, Vector3(1.75, 0, -0.3))
 	prop("floor_lamp", lg, Vector3(-1.55, 0, -0.35))
-	prop("foosball", hall, Vector3(4.6, 0, 18.0), PI * 0.5)
-	prop("fridge", hall, Vector3(-6.45, 0, 28.0), PI * 0.5)
-	prop("plant_tall", hall, Vector3(-6.5, 0, 20.6))
-	# the far wall: a clock and a painting either side of the race board
-	prop("clock", hall, Vector3(5.6, 3.9, -38.8))
-	prop("art_river", hall, Vector3(6.0, 1.6, -38.8))
+	prop("foosball", hall, Vector3(4.6, 0, LOUNGE_Z + 5.0), PI * 0.5)
+	prop("fridge", hall, Vector3(-6.45, 0, LOUNGE_Z + 3.6), PI * 0.5)
+	prop("plant_tall", hall, Vector3(-6.5, 0, LOUNGE_Z - 3.2))
+	# the far wall: a clock and a painting out past the boards
+	prop("clock", hall, Vector3(-11.5, 4.1, -38.8))
+	prop("art_river", hall, Vector3(-11.5, 1.6, -38.8))
 	prop("plant_palm", hall, Vector3(-4.6, 0, -37.9))
 	prop("plant_palm", hall, Vector3(4.6, 0, -37.9))
-	# --- the way out to the shop, over the hall's doors at the near end
-	_sign(hall, "LO-FI CUSTOMS  ›", Vector3(0, 4.3, 38.7), 96, Color(0.4, 0.9, 1.0), true).rotation.y = PI
-	_box(hall, Vector3(5.0, 0.05, 0.06), Vector3(0, 3.7, 39.0), "glow")
-	_station("to_customs", "hall", _hw(0, 37.6), _hdir(0, 1), _hw(0, 38.9, 2.0), 2.4, "customs", "Lo-Fi Customs")
+	# --- Lo-Fi Customs (build 154, Jesse: "should be a door"): a pair of doors in the back wall
+	# beside the race board, under a neon sign; they swing open as you go through
+	_customs_door(hall)
+	_station("to_customs", "hall", _hw(DOOR_X, -35.4), _hdir(0, -1), _hw(DOOR_X, -38.6, 1.6), 1.8, "customs", "Lo-Fi Customs")
 	refresh_boards()
+
+
+## The doors to Lo-Fi Customs (build 154): a steel frame in the far wall, two dark leaves with a
+## cyan strip each, a dark passage behind, and the shop's neon over it. _door_swing opens them.
+var _door_l: Node3D
+var _door_r: Node3D
+
+func _customs_door(hall: Node3D) -> void:
+	var dr := Node3D.new()
+	dr.name = "CustomsDoor"
+	dr.position = Vector3(DOOR_X, 0, -38.62)
+	hall.add_child(dr)
+	const W := 2.6    # the opening
+	const H := 3.1
+	# the passage behind: dark, with a cool glow deep in it, so open doors show a way through
+	var back := _box(dr, Vector3(W, H, 0.04), Vector3(0, H * 0.5, -0.16), "dark")
+	var bm := StandardMaterial3D.new()
+	bm.albedo_color = Color(0.01, 0.015, 0.02)
+	bm.emission_enabled = true
+	bm.emission = Color(0.1, 0.45, 0.6)
+	bm.emission_energy_multiplier = 0.35
+	back.material_override = bm
+	# the frame
+	_box(dr, Vector3(W + 0.44, 0.22, 0.34), Vector3(0, H + 0.11, 0), "dark")
+	for sx in [-1.0, 1.0]:
+		_box(dr, Vector3(0.22, H + 0.22, 0.34), Vector3(sx * (W * 0.5 + 0.11), (H + 0.22) * 0.5, 0), "dark")
+	var cyan := StandardMaterial3D.new()
+	cyan.albedo_color = Color(0, 0, 0)
+	cyan.emission_enabled = true
+	cyan.emission = Color(0.3, 0.85, 1.0)
+	cyan.emission_energy_multiplier = 3.2
+	var trim := _box(dr, Vector3(W + 0.2, 0.035, 0.05), Vector3(0, H + 0.02, 0.17), "dark")
+	trim.material_override = cyan
+	# the two leaves, hung on their outer edges
+	for side in [-1.0, 1.0]:
+		var hinge := Node3D.new()
+		hinge.position = Vector3(side * W * 0.5, 0, 0.02)
+		dr.add_child(hinge)
+		var lw := W * 0.5 - 0.02
+		_box(hinge, Vector3(lw, H - 0.04, 0.07), Vector3(-side * lw * 0.5, H * 0.5, 0), "dark")
+		# a tall window of smoked glass and a lit pull bar by the meeting edge
+		_box(hinge, Vector3(lw - 0.36, H * 0.55, 0.075), Vector3(-side * lw * 0.5, H * 0.6, 0), "glass")
+		var bar := _box(hinge, Vector3(0.05, 1.1, 0.05), Vector3(-side * (lw - 0.14), 1.15, 0.07), "steel")
+		bar.material_override = cyan
+		if side < 0.0:
+			_door_l = hinge
+		else:
+			_door_r = hinge
+	# a line of light on the floor in front, and the sign over it
+	var fl := _box(dr, Vector3(W, 0.01, 0.06), Vector3(0, 0.006, 0.45), "dark")
+	fl.material_override = cyan
+	_sign(dr, "LO-FI CUSTOMS", Vector3(0, H + 0.75, 0.2), 64, Color(0.4, 0.9, 1.0), true)
+
+
+## Swing the doors open (into the hall) or shut.
+func _door_swing(open: bool, secs := 0.45) -> void:
+	if _door_l == null:
+		return
+	var a := deg_to_rad(100.0) if open else 0.0
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT if open else Tween.EASE_OUT)
+	tw.tween_property(_door_l, "rotation:y", -a, secs)
+	tw.tween_property(_door_r, "rotation:y", a, secs)
 
 
 ## Fill the live screens: the race board, the goals board and the dealer's monitor.
@@ -584,12 +656,12 @@ func _station(id: String, sp: String, stand: Vector3, face: Vector3, pick: Vecto
 ## frame (the hall's x across / z along; the shop's from its origin): the whole front of the race
 ## board, the length of the tool chests, the office doorway.
 const ZONES := {
-	"dealer": Rect2(-5.0, -14.6, 2.2, 3.2),
-	"cards": Rect2(3.0, -14.8, 2.0, 3.6),
-	"race": Rect2(-4.6, -38.0, 9.2, 5.6),
+	"dealer": Rect2(-5.0, -30.6, 2.2, 3.2),
+	"cards": Rect2(3.0, -30.8, 2.0, 3.6),
+	"race": Rect2(-4.4, -38.0, 8.8, 5.4),
 	"daily": Rect2(-8.2, -38.2, 3.6, 4.4),
-	"locker": Rect2(-5.6, 22.3, 2.3, 3.4),
-	"to_customs": Rect2(-4.5, 35.0, 9.0, 4.0),
+	"locker": Rect2(-5.6, -24.2, 2.3, 3.4),
+	"to_customs": Rect2(DOOR_X - 1.6, -38.2, 3.2, 3.6),
 	"toolbox": Rect2(-9.7, -6.7, 11.0, 2.4),
 	"office": Rect2(2.9, -5.3, 7.6, 3.0),
 	"to_hall": Rect2(-6.5, 5.0, 13.0, 3.0),
@@ -784,21 +856,36 @@ func _bake_nav(sp: String) -> void:
 	nm.agent_radius = 0.5    # whole cells (0.25): no rounding warning
 	nm.agent_height = 1.75
 	nm.agent_max_climb = 0.25
-	var region := NavigationRegion3D.new()
-	region.navigation_mesh = nm
+	# the region is kept and its mesh replaced when the hall is baked again (parked cars change)
+	var region: NavigationRegion3D = _regions.get(sp)
+	var fresh := region == null
+	if fresh:
+		region = NavigationRegion3D.new()
 	var obstacles: Array = []   # [x, z, half x, half z, yaw] in the place's own frame
 	var rect: Rect2
 	if sp == "hall":
-		rect = Rect2(-7.3, -37.6, 14.6, 76.2)
-		menu._hall_pivot.add_child(region)
-		region.position.y = _hall_floor
-		obstacles = [[-5.4, -13.0, 1.1, 1.3, 0.0], [5.6, -13.0, 1.0, 1.8, 0.0], [-6.1, 24.0, 0.9, 1.3, 0.0], [-6.4, -38.3, 1.4, 0.4, 0.0],
-			[5.4, 24.0, 1.6, 2.6, 0.0], [4.6, 18.0, 0.7, 0.95, 0.0], [-6.45, 28.0, 0.45, 0.55, 0.0], [-6.5, 20.6, 0.35, 0.35, 0.0], [4.6, -37.9, 0.4, 0.4, 0.0], [-4.6, -37.9, 0.4, 0.4, 0.0], [0.0, -38.1, 4.3, 0.3, 0.0]]
+		# build 154: the whole floor, bays included, so you can walk round the parked cars
+		rect = Rect2(-15.3, -38.2, 30.6, 76.6)
+		if fresh:
+			menu._hall_pivot.add_child(region)
+			region.position.y = _hall_floor
+		obstacles = [[-5.4, DESK_Z, 1.1, 1.3, 0.0], [5.6, DESK_Z, 1.0, 1.8, 0.0], [-6.1, LOUNGE_Z, 0.9, 1.3, 0.0], [-6.4, -38.3, 1.4, 0.4, 0.0],
+			[5.4, LOUNGE_Z, 1.6, 2.6, 0.0], [4.6, LOUNGE_Z + 5.0, 0.7, 0.95, 0.0], [-6.45, LOUNGE_Z + 3.6, 0.45, 0.55, 0.0], [-6.5, LOUNGE_Z - 3.2, 0.35, 0.35, 0.0],
+			[4.6, -37.9, 0.4, 0.4, 0.0], [-4.6, -37.9, 0.4, 0.4, 0.0], [0.0, -38.1, 4.3, 0.3, 0.0]]
+		# each parked car, the shape of its body
+		for id in menu._parked:
+			var mdl = menu._parked[id]
+			if mdl == null or not is_instance_valid(mdl) or not (mdl as Node3D).visible:
+				continue
+			var hf := _car_half(str(id))
+			var tf: Transform3D = (mdl as Node3D).transform
+			obstacles.append([tf.origin.x, tf.origin.z, hf.x, hf.y, (mdl as Node3D).rotation.y])
 		_bounds[sp] = [region, Rect2(-15.6, -38.8, 31.2, 77.6), 5.6]
 	else:
 		rect = Rect2(-9.8, -6.3, 19.6, 13.8)
-		_customs.add_child(region)
-		region.position.y = CUSTOMS_FLOOR
+		if fresh:
+			_customs.add_child(region)
+			region.position.y = CUSTOMS_FLOOR
 		# the car in its bay, the lift posts, the office, the tool chests, the wall-side kit
 		obstacles = [[-5.3, 1.9, 1.3, 2.7, 0.0], [3.3, 0.8, 0.3, 0.3, 0.0], [7.3, 0.8, 0.3, 0.3, 0.0], [6.8, -5.9, 4.1, 2.0, 0.0],
 			[-4.2, -6.9, 5.6, 0.7, 0.0], [-9.9, -1.8, 0.6, 2.4, 0.0], [9.9, -1.8, 0.6, 2.4, 0.0], [-9.8, 3.6, 0.6, 0.6, 0.0], [9.8, 3.6, 0.6, 0.6, 0.0],
@@ -818,10 +905,32 @@ func _bake_nav(sp: String) -> void:
 		var c := Vector3(o[0], 0, o[1])
 		var hx: float = o[2]
 		var hz: float = o[3]
-		src.add_projected_obstruction(PackedVector3Array([c + Vector3(-hx, 0, -hz), c + Vector3(hx, 0, -hz), c + Vector3(hx, 0, hz), c + Vector3(-hx, 0, hz)]), -1.0, 4.0, false)
+		var bs := Basis(Vector3.UP, float(o[4]))
+		src.add_projected_obstruction(PackedVector3Array([c + bs * Vector3(-hx, 0, -hz), c + bs * Vector3(hx, 0, -hz), c + bs * Vector3(hx, 0, hz), c + bs * Vector3(-hx, 0, hz)]), -1.0, 4.0, false)
 	NavigationServer3D.bake_from_source_geometry_data(nm, src)
 	region.navigation_mesh = nm
 	_regions[sp] = region
+
+
+## Half the footprint of a car (across, along), from its measured body, with a little room.
+func _car_half(id: String) -> Vector2:
+	var d: Dictionary = game.base(id).get("dims", {})
+	if d.is_empty():
+		return Vector2(1.05, 2.5)
+	return Vector2(float(d.get("width", 2.0)) * 0.5 + 0.08, maxf(absf(float(d.get("front", 2.4))), absf(float(d.get("rear", 2.4)))) + 0.08)
+
+
+## The parked cars as they stand now: when it changes the hall's floor is baked again.
+var _nav_sig := ""
+var _nav_t := 0.0
+
+func _parked_sig() -> String:
+	var out := ""
+	for id in menu._parked:
+		var mdl = menu._parked[id]
+		if mdl != null and is_instance_valid(mdl) and (mdl as Node3D).visible:
+			out += "%s@%.1f,%.1f;" % [id, (mdl as Node3D).position.x, (mdl as Node3D).position.z]
+	return out
 
 
 # ------------------------------------------------------------------ the player
@@ -880,7 +989,8 @@ func spawn(sp: String, at := Vector3.INF, face := Vector3.ZERO) -> void:
 	_turn_then = Callable()
 	if at == Vector3.INF:
 		if sp == "hall":
-			at = _hw(0, 34.5)
+			# between the car on the plinth and the desks, facing them (build 154)
+			at = _hw(0, -15.0)
 			face = _hdir(0, -1)
 		else:
 			at = _cw(0, 5.6)
@@ -954,23 +1064,28 @@ func _make_hud() -> void:
 	_joy_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_joy_ui.draw.connect(_draw_joy)
 	root.add_child(_joy_ui)
+	# what you're next to (build 154, Jesse: "should be more sleek and should have an option to go
+	# to the race hub"): a dark card, what it is, and a row of buttons; a car gets Drive, Tune and Race
 	_use_ui = PanelContainer.new()
-	_use_ui.add_theme_stylebox_override("panel", UI.sb(Color(1.0, 0.76, 0.3, 0.96), Color(1.0, 0.92, 0.7, 0.9), 70, 3, Vector4(28, 16, 28, 16)))
+	_use_ui.add_theme_stylebox_override("panel", UI.sb(Color(0.045, 0.05, 0.07, 0.88), Color(1, 1, 1, 0.13), 20, 1, Vector4(18, 13, 18, 16)))
 	_use_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_use_ui.custom_minimum_size = Vector2(170, 140)
+	_use_ui.custom_minimum_size = Vector2(300, 0)
 	_use_ui.visible = false
-	var uv := UI.vbox(0)
-	uv.alignment = BoxContainer.ALIGNMENT_CENTER
+	var uv := UI.vbox(4)
 	uv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_use_ui.add_child(uv)
-	var ut := UI.label("USE", 15, Color(0.24, 0.13, 0.02, 0.8), UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
-	ut.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	uv.add_child(ut)
-	_use_l = UI.label("", 26, Color(0.16, 0.08, 0.0), UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+	_use_k = UI.label("", 13, Color(UI.GOLD, 0.9), UI.display(600))
+	_use_k.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	uv.add_child(_use_k)
+	_use_l = UI.label("", 25, UI.TEXT, UI.display(700))
 	_use_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	uv.add_child(_use_l)
+	uv.add_child(UI.spacer(0, 6))
+	_use_row = UI.hbox(8)
+	_use_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	uv.add_child(_use_row)
 	root.add_child(_use_ui)
-	_hint = UI.label("Stick to walk  ·  Drag to look around  ·  The gold button uses what you're next to", 16, Color(UI.TEXT, 0.8), UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
+	_hint = UI.label("Stick to walk  ·  Drag to look around  ·  Walk up to a car or a desk to use it", 16, Color(UI.TEXT, 0.8), UI.body(600), HORIZONTAL_ALIGNMENT_CENTER)
 	_hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_hint.offset_top = -64
 	_hint.offset_bottom = -30
@@ -1012,6 +1127,11 @@ func handle_input(event: InputEvent) -> bool:
 			interact()
 			return true
 		return false
+	# Ⓧ: the card's last button (a car's Race)
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_X:
+		if not _near.is_empty() and _use_btns.size() > 1:
+			interact(str(_use_btns[-1][1]))
+			return true
 	# only touches count: a phone's touch also comes as a mouse event, and on a computer the
 	# project turns the mouse into touches (emulate_touch_from_mouse), so mouse events are doubles
 	if event is InputEventMouseButton or event is InputEventMouseMotion:
@@ -1035,9 +1155,15 @@ func handle_input(event: InputEvent) -> bool:
 	var vs := get_viewport().get_visible_rect().size
 	if pressed:
 		# the gold button (hit here rather than as a GUI button, so it works with a thumb on the stick)
-		if _use_ui.visible and Rect2(_use_ui.global_position, _use_ui.size).grow(18.0).has_point(pos):
-			interact()
-			return true
+		if _use_ui.visible:
+			for ub in _use_btns:
+				var c: Control = ub[0]
+				if Rect2(c.global_position, c.size).grow(8.0).has_point(pos):
+					_press_btn(c)
+					interact(str(ub[1]))
+					return true
+			if Rect2(_use_ui.global_position, _use_ui.size).has_point(pos):
+				return true   # the card itself: nothing, and not a look-drag either
 		# the stick: anywhere in the lower left, it centres where the thumb lands
 		if _joy_idx == -1 and pos.x < vs.x * 0.45 and pos.y > vs.y * 0.32:
 			_joy_idx = idx
@@ -1093,15 +1219,79 @@ func tap(pos: Vector2) -> void:
 
 
 ## Use what the player is next to: turn to it, then open it.
-func interact() -> void:
+func interact(action := "") -> void:
 	if _near.is_empty() or _busy or _turning != "" or menu.modal != null:
 		return
 	_path = PackedVector3Array()
 	_strafe_to = Vector3.INF
 	_speed = 0.0
-	_target = str(_near.action)
+	_target = action if action != "" else str(_near.action)
 	_face_dir = _near.face
+	if _near.has("car_tf"):
+		# face the car itself, from wherever round it you stand
+		var to: Vector3 = (_near.car_tf as Transform3D).origin - player.global_position
+		to.y = 0.0
+		if to.length() > 0.1:
+			_face_dir = to.normalized()
 	_arrive()
+
+
+## The card's buttons as the station wants them: [label, action], the first is what Ⓐ and arriving do.
+func _actions(st: Dictionary) -> Array:
+	var act := str(st.action)
+	if act.begins_with("drive:") or act.begins_with("race:"):
+		var id := act.get_slice(":", 1)
+		if str(st.id) == "plinth":
+			return [["RACE  ›", "race:" + id], ["TUNE", "tune:" + id]]
+		return [["DRIVE", "drive:" + id], ["TUNE", "tune:" + id], ["RACE  ›", "race:" + id]]
+	var verb: String = {"dealer": "BROWSE CARS", "cards": "VIEW CARDS", "race": "PICK AN EVENT", "daily": "VIEW GOALS",
+		"locker": "CHANGE", "customs": "GO IN", "hall": "BACK TO THE SHOWROOM", "garage": "TUNE & UPGRADE"}.get(act, "OPEN")
+	return [[verb, act]]
+
+
+func _press_btn(c: Control) -> void:
+	c.pivot_offset = c.size * 0.5
+	var tw := c.create_tween()
+	tw.tween_property(c, "scale", Vector2.ONE * 0.94, 0.06)
+	tw.tween_property(c, "scale", Vector2.ONE, 0.12)
+
+
+## Build the card for the station you're at (only when it changes).
+func _fill_card(st: Dictionary) -> void:
+	var key := "%s|%s|%s|%s" % [st.id, st.action, game.current(), game.pad_mode]
+	if key == _use_key:
+		return
+	_use_key = key
+	var act := str(st.action)
+	if str(st.id) == "plinth":
+		_use_k.text = "ON THE STAND  ·  DRIVING"
+	elif act.begins_with("drive:"):
+		_use_k.text = "PARKED  ·  YOURS"
+	else:
+		_use_k.text = {"customs": "THROUGH THE DOORS", "hall": "THROUGH THE DOORS"}.get(act, "")
+	_use_k.visible = _use_k.text != ""
+	_use_l.text = str(st.label).to_upper()
+	for c in _use_row.get_children():
+		c.queue_free()
+	_use_btns.clear()
+	var acts := _actions(st)
+	for i in acts.size():
+		var primary := i == 0
+		var b := PanelContainer.new()
+		b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.custom_minimum_size = Vector2(0, 46)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_stylebox_override("panel", UI.sb(Color(1.0, 0.78, 0.36) if primary else Color(1, 1, 1, 0.07), Color(0, 0, 0, 0) if primary else Color(1, 1, 1, 0.22), 12, 0 if primary else 1, Vector4(16, 8, 16, 8)))
+		var glyph := ""
+		if game.pad_mode:
+			glyph = "Ⓐ  " if primary else ("Ⓧ  " if i == acts.size() - 1 else "")
+		var l := UI.label(glyph + str(acts[i][0]), 18, UI.CTA_TEXT if primary else UI.TEXT, UI.display(700), HORIZONTAL_ALIGNMENT_CENTER)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(l)
+		_use_row.add_child(b)
+		_use_btns.append([b, acts[i][1]])
+	_use_ui.reset_size()
 
 
 func _ray_sphere(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
@@ -1125,14 +1315,16 @@ func _all_stations() -> Array:
 			var c: Vector3 = (mdl as Node3D).global_position
 			var local: Vector3 = _hall_xf().affine_inverse() * c
 			var side := signf(local.x)
-			out.append({"id": "car_" + str(id), "space": "hall", "stand": _hw(side * 6.4, local.z), "face": _hdir(side, 0), "pick": c + Vector3(0, 0.7, 0), "pick_r": 2.2, "action": "car:" + str(id), "label": game.base(str(id)).name})
+			# build 154: the floor runs round the cars, so "next to" is anywhere round the body
+			out.append({"id": "car_" + str(id), "space": "hall", "stand": _hw(side * 6.4, local.z), "face": _hdir(side, 0), "pick": c + Vector3(0, 0.7, 0), "pick_r": 2.2,
+				"action": "drive:" + str(id), "label": game.base(str(id)).name, "car_tf": (mdl as Node3D).global_transform, "half": _car_half(str(id))})
 		# the car on the plinth
 		var cur: String = game.current()
 		if cur != "":
 			var to_p := (player.global_position - Vector3(0, player.global_position.y, 0))
 			to_p.y = 0.0
 			var near := to_p.normalized() * 6.2 if to_p.length() > 0.1 else _hdir(0, 1) * 6.2
-			out.append({"id": "plinth", "space": "hall", "stand": Vector3(near.x, _hall_floor, near.z), "face": -to_p.normalized(), "pick": Vector3(0, 0.7, 0), "pick_r": 2.8, "action": "car:" + cur, "label": game.base(cur).name})
+			out.append({"id": "plinth", "space": "hall", "stand": Vector3(near.x, _hall_floor, near.z), "face": -to_p.normalized(), "pick": Vector3(0, 0.7, 0), "pick_r": 2.8, "action": "race:" + cur, "label": game.base(cur).name})
 	return out
 
 
@@ -1188,6 +1380,13 @@ func _bubble_text(t: String) -> void:
 
 # ------------------------------------------------------------------ the loop
 func _process(delta: float) -> void:
+	_nav_t -= delta
+	if _nav_t <= 0.0 and menu and _regions.has("hall"):
+		_nav_t = 0.6
+		var sig := _parked_sig()
+		if sig != _nav_sig:
+			_nav_sig = sig
+			_bake_nav("hall")
 	if not active:
 		return
 	var moving := _locomote(delta)
@@ -1254,8 +1453,9 @@ func _use(action: String) -> void:
 		"hall":
 			_travel("hall")
 		_:
-			if action.begins_with("car:"):
+			if action.begins_with("car:") or action.begins_with("drive:"):
 				use_station.emit(action)
+				_use_key = ""
 				return
 			# lean in toward the desk and dip to black, then the page opens out of it
 			_busy = true
@@ -1278,14 +1478,23 @@ func _travel(to: String) -> void:
 	_busy = true
 	if to == "hall" and _customs_anim and _customs_anim.has_animation("Door_Open"):
 		_customs_anim.play("Door_Open")
+	if to == "customs":
+		_door_swing(true)
 	var tw := create_tween()
-	tw.tween_interval(0.35 if to == "hall" else 0.0)
+	tw.tween_interval(0.35)
 	tw.tween_property(_fade, "color:a", 1.0, 0.35)
 	tw.tween_callback(func():
 		if to == "customs" and _customs_anim and _customs_anim.has_animation("Door_Close"):
 			_customs_anim.play("Door_Close")
 			_customs_anim.seek(_customs_anim.current_animation_length, true)
-		spawn(to)
+		if to == "hall":
+			# out through the shop's doors in the far wall, which swing shut behind
+			spawn("hall", _hw(DOOR_X, -36.2), _hdir(0, 1))
+			_door_swing(true, 0.01)
+			get_tree().create_timer(0.55).timeout.connect(func(): _door_swing(false, 0.6))
+		else:
+			_door_swing(false, 0.01)
+			spawn(to)
 		menu.hub_space_changed(to))
 	tw.tween_interval(0.15)
 	tw.tween_property(_fade, "color:a", 0.0, 0.4)
@@ -1514,16 +1723,18 @@ func _update_joy() -> void:
 	_joy_ui.queue_redraw()
 	var show := not _near.is_empty() and not _busy and not _preview and _turning == "" and menu.modal == null
 	if show:
-		_use_l.text = str(_near.label).to_upper() if not game.pad_mode else "Ⓐ  " + str(_near.label).to_upper()
+		_fill_card(_near)
 		var vs := get_viewport().get_visible_rect().size
-		_use_ui.reset_size()
-		_use_ui.position = Vector2(vs.x - _use_ui.size.x - 60.0, vs.y - _use_ui.size.y - 60.0)
+		_use_ui.position = Vector2(vs.x - _use_ui.size.x - 44.0, vs.y - _use_ui.size.y - 44.0)
 	if show != _use_ui.visible:
 		_use_ui.visible = show
 		if show:
-			_use_ui.pivot_offset = _use_ui.size * 0.5
-			_use_ui.scale = Vector2.ONE * 0.85
-			_use_ui.create_tween().tween_property(_use_ui, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK)
+			_use_ui.pivot_offset = _use_ui.size * Vector2(1.0, 1.0)
+			_use_ui.scale = Vector2.ONE * 0.92
+			_use_ui.modulate.a = 0.0
+			var tw := _use_ui.create_tween().set_parallel(true)
+			tw.tween_property(_use_ui, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			tw.tween_property(_use_ui, "modulate:a", 1.0, 0.16)
 
 
 # ------------------------------------------------------------------ polish (build 146)
@@ -1649,6 +1860,12 @@ func _nearest() -> Dictionary:
 		# inside its zone (desks, boards, doors), or within 2 m of its spot (cars)
 		var ds := me.distance_to(Vector2(st.stand.x, st.stand.z))
 		var d := ds - 2.0
+		if st.has("car_tf"):
+			# within 1.6 m of the car's body, any side
+			var lc: Vector3 = (st.car_tf as Transform3D).affine_inverse() * player.global_position
+			var hf: Vector2 = st.half
+			var gap := Vector2(maxf(absf(lc.x) - hf.x, 0.0), maxf(absf(lc.z) - hf.y, 0.0)).length()
+			d = gap - 1.6
 		var z: Rect2 = st.get("zone", Rect2())
 		if z.has_area():
 			var lp: Vector3 = (_hall_xf().affine_inverse() * player.global_position) if space == "hall" else (player.global_position - CUSTOMS_AT)
