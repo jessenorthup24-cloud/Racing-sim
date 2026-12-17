@@ -77,6 +77,7 @@ const BODIES := [
 	["sedan", "Sedan", ["sedan", "sedan_classic", "ev"]],
 	["suv", "SUV", ["suv"]],
 	["pickup", "Pickup truck", ["truck", "truck_classic", "ev_truck", "trophy_truck"]],
+	["offroad", "Off-roader", ["crawler"]],
 	["coupe", "Coupe", ["sports", "sports_classic", "jdm", "jdm_classic", "track_toy"]],
 	["muscle", "Muscle", ["muscle", "muscle_classic", "hotrod"]],
 	["gt", "GT", ["gt", "gt_classic", "gt3", "gt1"]],

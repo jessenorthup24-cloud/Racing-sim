@@ -41,7 +41,7 @@ func _run() -> void:
 	for c in JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json")):
 		if str(c.file).begins_with("event/"):
 			ev_ids[str(c.file).get_file()] = str(c.id)
-	for prefix in ["race", "road", "event"]:
+	for prefix in ["race", "road", "event", "offroad"]:
 		var dir := "res://assets/cars/%s" % prefix
 		for f in DirAccess.get_files_at(dir):
 			if not (f.ends_with(".gltf") or f.ends_with(".glb") and ev_ids.has(f)):

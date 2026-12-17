@@ -26,9 +26,15 @@ def hsv(rgb):
     d=np.maximum(mx-mn,1e-6); r,g,b=rgb[:,0],rgb[:,1],rgb[:,2]
     h=np.where(mx==r,((g-b)/d)%6,np.where(mx==g,(b-r)/d+2,(r-g)/d+4))/6.0
     return h%1.0,s,v
+CAB_ONLY={'Off_Hauler':-0.9,'Off_Ranchhand':-1.3,'Off_Timberline':-1.1,'Off_Sixer':-1.1}
 out={}; imgcache={}
+# binary .glb cars (the event prize cars) were keyed by hand: keep what the file has for them
+_old=json.load(open(f'{ROOT}/data/paint_keys.json')) if os.path.exists(f'{ROOT}/data/paint_keys.json') else {}
 for c in cars:
     path=f"{ROOT}/assets/cars/{c['file']}"; d=os.path.dirname(path)
+    if path.endswith('.glb'):
+        if c['id'] in _old: out[c['id']]=_old[c['id']]
+        continue
     g=json.load(open(path))
     bins=[open(os.path.join(d,b['uri']),'rb').read() for b in g['buffers']]
     body=[n for n in g['nodes'] if n.get('name')=='Body']
@@ -46,6 +52,9 @@ for c in cars:
         a=pos[idx[:,1]]-pos[idx[:,0]]; b=pos[idx[:,2]]-pos[idx[:,0]]
         cr=np.cross(a,b); nl=np.linalg.norm(cr,axis=1)+1e-12; ny=cr[:,1]/nl
         w=nl*0.5*np.clip((ny+0.25)/0.5,0,1)*(1.0-0.35*np.clip(ny,0,1))
+        if c['id'] in CAB_ONLY:
+            # work trucks (build 159): the paint is the cab, not the long grey bed or the load behind it
+            w=w*((pos[idx].mean(1)[:,2])<CAB_ONLY[c['id']])
         ti=g['textures'][pbr['baseColorTexture']['index']]['source']
         uri=os.path.normpath(os.path.join(d,g['images'][ti]['uri']))
         if uri not in imgcache: imgcache[uri]=np.asarray(Image.open(uri).convert('RGB')).astype(float)/255.0

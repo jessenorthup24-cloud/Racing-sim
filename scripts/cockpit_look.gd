@@ -8,7 +8,7 @@ const Toon = preload("res://scripts/toon.gd")
 ## Trim kinds by the car data's type. Race cars of any type use "race".
 const KIND := {
 	"hatch": "eco", "hatch_tiny": "eco", "sedan": "eco", "ev": "ev", "ev_truck": "ev",
-	"suv": "truck", "truck": "truck", "trophy_truck": "race",
+	"suv": "truck", "truck": "truck", "crawler": "truck", "trophy_truck": "race",
 	"sedan_classic": "classic", "muscle_classic": "classic", "sports_classic": "classic", "jdm_classic": "classic",
 	"truck_classic": "classic", "hotrod": "classic", "gt_classic": "classic_lux", "super_classic": "classic_lux",
 	"sports": "sport", "jdm": "sport", "muscle": "sport", "track_toy": "sport",

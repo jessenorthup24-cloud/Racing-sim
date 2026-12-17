@@ -3369,7 +3369,7 @@ func _type_name(t: String) -> String:
 		"truck_classic": "Classic pickup", "ev_truck": "Electric pickup", "ev": "Electric", "jdm_classic": "Classic coupe", "jdm": "Sports coupe",
 		"sports_classic": "Classic sports", "sports": "Sports car", "muscle_classic": "Classic muscle", "muscle": "Muscle car", "gt_classic": "Classic GT",
 		"gt": "Grand tourer", "super_classic": "Classic supercar", "super": "Supercar", "hyper": "Hypercar", "hotrod": "Hot rod", "track_toy": "Track car",
-		"touring": "Touring racer", "stock": "Stock car", "trophy_truck": "Trophy truck", "gt3": "GT3 racer", "gt1": "GT1 racer", "proto": "Prototype",
+		"touring": "Touring racer", "stock": "Stock car", "trophy_truck": "Trophy truck", "crawler": "Crawler", "gt3": "GT3 racer", "gt1": "GT1 racer", "proto": "Prototype",
 }
 	return names.get(t, t)
 
@@ -5461,7 +5461,7 @@ func _flame_preview(id: String) -> void:
 		var b: Dictionary = game.base(id)
 		fx = preload("res://scripts/nos_fx.gd").new()
 		fx.name = "NosFx"
-		fx.build(b.dims, str(b.get("type", "")) in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck", "van"])
+		fx.build(b.dims, str(b.get("type", "")) in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck", "van", "crawler"])
 		show_inst.add_child(fx)
 	fx.set_colour(game.flame(id))
 	fx.preview(1.6)

@@ -239,6 +239,7 @@ class Wheel:
 func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	spec = car_spec
 	car_id = spec.id
+	mud_tyres = str(spec.get("tyres", "")) == "mt"
 	display_name = spec.name
 	mass = spec.mass
 	mass_static = spec.mass
@@ -278,7 +279,13 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	# wheel geometry from the model
 	var zf := 0.0
 	var zr := 0.0
-	for key in ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]:
+	var zm := 0.0
+	# six-wheelers (build 159): the middle axle comes after the rear one, so wheels[0..3] stay
+	# the front and rear pairs everywhere else; the middle pair is driven and braked as a rear axle
+	var keys := ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]
+	if ws.has("Wheel_ML") and ws.has("Wheel_MR"):
+		keys += ["Wheel_ML", "Wheel_MR"]
+	for key in keys:
 		var w := Wheel.new()
 		w.name = key
 		var d: Array = ws[key]
@@ -290,8 +297,14 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 		wheels.append(w)
 		if w.front:
 			zf = w.pos.z
+		elif key.begins_with("Wheel_M"):
+			zm = w.pos.z
 		else:
 			zr = w.pos.z
+	_rear_axles = (wheels.size() - 2) / 2
+	# a tandem steers about the middle of its two axles
+	if _rear_axles > 1:
+		zr = (zr + zm) * 0.5
 	wheelbase = absf(zr - zf)
 	_rear_roll_trim = 1.0
 	if not spec.get("race", false):
@@ -313,7 +326,7 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	inertia = Vector3(mass * (H * H + L * L) / 12.0 * 0.85, mass * (W * W + L * L) / 12.0 * 0.85, mass * (W * W + H * H) / 12.0 * 0.9)
 	# suspension: rates from ride frequency, travel deep enough for the static sag
 	for w in wheels:
-		var share: float = (wf if w.front else 1.0 - wf) * 0.5
+		var share: float = wf * 0.5 if w.front else (1.0 - wf) * 0.5 / _rear_axles
 		var mc: float = mass * share
 		var f: float = spec.spring_f if w.front else spec.spring_r
 		w.k = mc * pow(TAU * f, 2.0)
@@ -330,6 +343,9 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	var clear := 0.12 if spec.race else 0.17
 	if spec.type in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck"]:
 		clear = 0.32
+	elif spec.type == "crawler":
+		# crawlers (build 159): the box starts well up, so rocks reach the tyres before the body
+		clear = clampf(wheels[0].pos.y + wheels[0].radius * 0.35, 0.45, 0.95)
 	var top: float = maxf(H * 0.92, clear + 0.5)
 	body_box = CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -406,7 +422,7 @@ func _nos_flames() -> void:
 			return
 		nos_fx = preload("res://scripts/nos_fx.gd").new()
 		nos_fx.name = "NosFx"   # kept off the sticker and scuff layer (build 155)
-		nos_fx.build(spec.dims, spec.type in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck", "van"])
+		nos_fx.build(spec.dims, spec.type in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck", "van", "crawler"])
 		model.add_child(nos_fx)
 	nos_fx.set_colour(nos_hex)
 	nos_fx.set_on(on)
@@ -498,19 +514,20 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		w.comp = clampf(w.travel + w.radius - dist, 0.0, w.travel + 0.05)
 		var col: Object = hit.collider
 		w.surface = col.get_meta("surface", 0) if col else 0
+		var share := 1.0 / wheels.size()
 		match w.surface:
 			1:
 				w.grip = curb_grip
 				on_curb = true
 			2:
-				w.grip = 0.62
-				off_road += 0.25
+				w.grip = 0.62 if not mud_tyres else 0.94
+				off_road += share
 			3:
-				w.grip = 0.45
-				off_road += 0.25
+				w.grip = 0.45 if not mud_tyres else 0.82
+				off_road += share
 			4:
-				w.grip = gravel_grip
-				on_gravel += 0.25
+				w.grip = gravel_grip if not mud_tyres else maxf(gravel_grip, 0.95)
+				on_gravel += share
 			_:
 				w.grip = 1.0
 	if on_gravel > 0.0:
@@ -526,7 +543,7 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	# slowly turns around on the one rear tyre left; real makers soften the rear on cars this
 	# tall, so the rear bar counts for less the higher the weight sits (polish pass, build 27).
 	# Tuned bars still move the balance the same way, just from a safer start.
-	for axle in 2:
+	for axle in wheels.size() / 2:
 		var wl: Wheel = wheels[axle * 2]
 		var wr: Wheel = wheels[axle * 2 + 1]
 		var arb: float = spec.arb_f if axle == 0 else spec.arb_r * _rear_roll_trim
@@ -876,6 +893,8 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 
 
 var _driven_cache: Array = []
+var _rear_axles := 1          # 2 on a six-wheeler (build 159)
+var mud_tyres := false        # crawlers' tyres keep their bite on grass, sand and gravel
 
 
 ## The wheels the engine drives (made once; the drive layout doesn't change in a race).
@@ -885,7 +904,7 @@ func _driven_wheels() -> Array:
 			"FWD":
 				_driven_cache = [wheels[0], wheels[1]]
 			"RWD":
-				_driven_cache = [wheels[2], wheels[3]]
+				_driven_cache = wheels.slice(2)
 			_:
 				_driven_cache = wheels
 	return _driven_cache
@@ -1027,16 +1046,33 @@ func _split_torque(t_axle: float) -> void:
 		"FWD":
 			_axle_torque(0, t_axle, lsd)
 		"RWD":
-			_axle_torque(1, t_axle, lsd)
+			for ax in _rear_axles:
+				_axle_torque(1 + ax, t_axle / _rear_axles, lsd)
 		_:
+			if mud_tyres:
+				# crawler: locked centre and transfer case, so each axle pulls with the weight it carries
+				var loads := []
+				var tot := 0.0
+				for ax in wheels.size() / 2:
+					var l: float = maxf(wheels[ax * 2].fz + wheels[ax * 2 + 1].fz, 0.0)
+					loads.append(l)
+					tot += l
+				for ax in wheels.size() / 2:
+					var share: float = loads[ax] / tot if tot > 100.0 else 2.0 / wheels.size()
+					_axle_torque(ax, t_axle * share, lsd)
+				return
 			var fs: float = spec.awd_front
 			# centre coupling: send torque away from the axle that spins faster
 			var of_: float = (absf(wheels[0].omega) + absf(wheels[1].omega)) * 0.5
-			var or_: float = (absf(wheels[2].omega) + absf(wheels[3].omega)) * 0.5
+			var or_ := 0.0
+			for i in range(2, wheels.size()):
+				or_ += absf(wheels[i].omega)
+			or_ /= float(wheels.size() - 2)
 			var bias := clampf((or_ - of_) * 0.08, -0.25, 0.25)
 			fs = clampf(fs + bias, 0.15, 0.85)
 			_axle_torque(0, t_axle * fs, lsd)
-			_axle_torque(1, t_axle * (1.0 - fs), lsd)
+			for ax in _rear_axles:
+				_axle_torque(1 + ax, t_axle * (1.0 - fs) / _rear_axles, lsd)
 
 
 func _axle_torque(axle: int, t: float, lsd: float) -> void:
@@ -1054,7 +1090,7 @@ func _brakes() -> void:
 	var bias: float = spec.brake_bias
 	abs_active = false
 	for w in wheels:
-		var b = in_brake * total * (bias if w.front else 1.0 - bias) * 0.5 * w.radius / 0.33
+		var b = in_brake * total * (bias * 0.5 if w.front else (1.0 - bias) * 0.5 / _rear_axles) * w.radius / 0.33
 		if gear < 0:
 			b = 0.0
 		if in_handbrake > 0.0 and not w.front:
@@ -1161,6 +1197,9 @@ func _update_controls(dt: float) -> void:
 			if w.contact and w.kappa > 0.02:
 				var sx: float = w.kappa / kp
 				var sy: float = tan(w.alpha) / ap
+				if mud_tyres and speed_abs < 4.0:
+					# crawling: the slip angle is noise at walking pace, so judge the spin alone
+					sy = 0.0
 				if drift > 0.05:
 					# the drift assist holds the slide: let the wheels spin up, cut only a wild spin
 					worst = maxf(worst, sx * 0.3)
@@ -1176,7 +1215,7 @@ func _update_controls(dt: float) -> void:
 	var target := in_steer
 	if steer_assist and speed_abs > 4.0:
 		# full input asks for roughly the peak-grip steering angle at this speed
-		var a_lat: float = spec.tire_mu * Perf.ARCADE_GRIP * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo * (1.0 + CORNER_GRIP * _corner_scale * ASSIST_CG) * lerpf(1.0, gravel_grip, on_gravel)
+		var a_lat: float = spec.tire_mu * Perf.ARCADE_GRIP * tyre_grip() * G * (1.0 + 0.5 * AIR * spec.cl_a * speed_abs * speed_abs / (mass * G)) * assist_geo * (1.0 + CORNER_GRIP * _corner_scale * ASSIST_CG) * lerpf(1.0, gravel_grip if not mud_tyres else maxf(gravel_grip, 0.95), on_gravel)
 		var geo := atan(wheelbase * a_lat / (speed_abs * speed_abs))
 		var peak := deg_to_rad(9.0 if not spec.race else 6.5) * slip_scale * lerpf(1.0, GRAVEL_PEAK, on_gravel)
 		var lim_a := clampf(geo + peak * assist_peak, deg_to_rad(3.0), lock)
@@ -1343,7 +1382,7 @@ func _process(delta: float) -> void:
 				gn += 1
 		if gn > 0:
 			contact_shadow.position.y = gy / gn + 0.025
-		_shadow_fade = move_toward(_shadow_fade, float(gn) / 4.0, delta * 4.0)
+		_shadow_fade = move_toward(_shadow_fade, float(gn) / wheels.size(), delta * 4.0)
 		contact_shadow.set_instance_shader_parameter("fade", _shadow_fade)
 	if scrape_t > 0.0:
 		scrape_t -= delta

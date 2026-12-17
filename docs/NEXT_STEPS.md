@@ -2,8 +2,12 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 158 is 159. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 159 is 160. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Off-road crawlers (build 159): check on the phone
+
+Feel of the six crawlers on the S24 (soft springs, body roll, low gears; car.gd mud_tyres and the locked AWD split), the chase camera height behind the tall trucks, and frame time with a six-wheeler in a full grid. The off-road playground map for them is being built next (task "Build an off-road crawler playground").
 
 ## Hub stations and dressed bays (build 155): check on the phone
 

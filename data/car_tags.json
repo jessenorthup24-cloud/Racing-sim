@@ -297,5 +297,11 @@
 	"RaceCar_105": "handling",
 	"RaceCar_107": "traction",
 	"RaceCar_108": "handling",
-	"RaceCar_109": "handling"
+	"RaceCar_109": "handling",
+	"Off_Bastion": "traction",
+	"Off_Hauler": "traction",
+	"Off_Ranchhand": "traction",
+	"Off_Sixer": "traction",
+	"Off_Timberline": "traction",
+	"Off_Trailhound": "traction"
 }

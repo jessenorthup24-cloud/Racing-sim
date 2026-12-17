@@ -7,6 +7,15 @@ extends RefCounted
 const CarPaint = preload("res://scripts/car_paint.gd")
 const KEYS := ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]
 
+
+## The wheels of one car: a six-wheeler (build 159) adds its middle pair, which takes the rear rim.
+static func keys_of(own: Dictionary) -> Array:
+	return KEYS + ["Wheel_ML", "Wheel_MR"] if own.get("wheels", {}).has("Wheel_ML") else KEYS
+
+
+static func _donor_key(k: String) -> String:
+	return k.replace("Wheel_M", "Wheel_R")
+
 static var _list: Array = []
 static var _price := {}
 static var _wheels := {}   # donor id -> {key: {"mesh", "mats", "basis"}}, a few at a time
@@ -69,7 +78,9 @@ static func _find(n: Node, key: String) -> MeshInstance3D:
 
 
 ## The basis and hub that put the donor's wheel `key` on a car with spec `own`
-static func fit(donor: Dictionary, key: String, own: Dictionary, src_basis: Basis) -> Array:
+static func fit(donor: Dictionary, key: String, own: Dictionary, src_basis: Basis, own_key: String = "") -> Array:
+	if own_key == "":
+		own_key = key
 	var ax_d: Array = donor.get("axles", {}).get(key, [])
 	var a := Vector3.RIGHT
 	var hub := Vector3.ZERO
@@ -81,7 +92,7 @@ static func fit(donor: Dictionary, key: String, own: Dictionary, src_basis: Basi
 		a = -a
 	var fix := Basis(Quaternion(a, Vector3.RIGHT)) if a.x < 0.99995 else Basis()
 	var dw: Array = donor.wheels[key]
-	var ow: Array = own.wheels[key]
+	var ow: Array = own.wheels[own_key]
 	var rs: float = float(ow[3]) / maxf(float(dw[3]), 0.05)
 	var ws: float = float(ow[4]) / maxf(float(dw[4]), 0.05)
 	ws = clampf(ws, rs * 0.7, rs * 1.4)
@@ -95,17 +106,18 @@ static func swap(model: Node, own: Dictionary, donor: Dictionary) -> Dictionary:
 	if donor.is_empty() or str(donor.id) == str(own.id):
 		return fits
 	var dw := _donor(donor)
-	for k in KEYS:
-		if not dw.has(k):
+	for k in keys_of(own):
+		var dk := _donor_key(k)
+		if not dw.has(dk):
 			continue
 		var mi := _find(model, k)
 		if mi == null:
 			continue
-		var w: Dictionary = dw[k]
+		var w: Dictionary = dw[dk]
 		mi.mesh = w.mesh
 		for i in mi.mesh.get_surface_count():
 			mi.set_surface_override_material(i, w.mats[i] if i < w.mats.size() else null)
-		fits[k] = fit(donor, k, own, w.basis)
+		fits[k] = fit(donor, dk, own, w.basis, k)
 	return fits
 
 
@@ -113,7 +125,7 @@ static func swap(model: Node, own: Dictionary, donor: Dictionary) -> Dictionary:
 static func apply_static(model: Node, own: Dictionary, donor: Dictionary) -> void:
 	# where each wheel's hub sits now, from the car's own fitted axles
 	var centres := {}
-	for k in KEYS:
+	for k in keys_of(own):
 		var mi := _find(model, k)
 		if mi == null:
 			continue
