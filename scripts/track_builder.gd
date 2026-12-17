@@ -4,6 +4,7 @@ const Cockpit = preload("res://scripts/cockpit.gd")
 ## catch fencing, city blocks, trees, lamps, grandstands, start gantry, water, sky and lighting.
 
 const Sponsors = preload("res://scripts/sponsors.gd")
+const FreewayBuild = preload("res://scripts/freeway_build.gd")
 const Shaders = preload("res://scripts/shaders.gd")
 const Toon = preload("res://scripts/toon.gd")
 const Crowd = preload("res://scripts/crowd.gd")
@@ -180,6 +181,20 @@ const THEMES := {
 		"band1": Color(0.95, 0.42, 0.05), "band2": Color(0.96, 0.96, 0.96), "rows": 1, "lamp": false, "neon": 0.0, "park": 0.0,
 		"sparse": 0.92, "skyline": true, "open_in": true,
 	},
+	# Freeway Loop (build 151): a desert metro freeway under a big sky. freeway_build.gd makes
+	# the road, barriers, ramps, bridges, signs, lamps and the city; the haze is thin so the
+	# towers and the mountains carry across the valley
+	"freeway": {
+		"sun": Vector2(46, 205), "sun_col": Color(1.0, 0.94, 0.84), "sun_e": 1.32, "night": false,
+		"sky_top": Color(0.12, 0.38, 0.8), "sky_hor": Color(0.78, 0.86, 0.94), "sky_bot": Color(0.5, 0.45, 0.4), "stars": 0.0, "glow": Color(0, 0, 0),
+		"amb": 0.64, "fog": Color(0.82, 0.84, 0.88), "fog_d": 0.00042, "exposure": 1.0,
+		"ground_a": Color(0.74, 0.62, 0.46), "ground_b": Color(0.64, 0.53, 0.39), "urban": 0.0,
+		"bld": [Color(0.9, 0.82, 0.68), Color(0.86, 0.76, 0.6), Color(0.94, 0.9, 0.82)],
+		"bld_h": Vector2(6, 12), "style": Vector2(0.0, 0.3), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": true, "roof_col": Color(0.7, 0.36, 0.22),
+		"trees": ["PalmTree_1", "PalmTree_4"], "tree_gap": 40.0, "tree_s": 2.8,
+		"band1": Color(0.95, 0.42, 0.05), "band2": Color(0.96, 0.96, 0.96), "rows": 0, "lamp": false, "neon": 0.0, "park": 0.0,
+		"freeway": true,
+	},
 }
 
 ## Light for a time of day other than the circuit's own (the sun keeps the circuit's bearing).
@@ -196,6 +211,7 @@ const TIME_LIGHT := {
 }
 
 var track
+var freeway = null     # Freeway Loop's builder (freeway_build.gd), which the traffic reads
 var theme: Dictionary
 var time := ""          # day, dusk or night
 var dusk := false
@@ -279,6 +295,14 @@ func build(t, q: int = 2, at_time := "") -> void:
 	if track.gravel:
 		_verge_body = _static_body(2)
 		_verge_body.name = "VergeBody"
+	if theme.get("freeway", false):
+		# Freeway Loop (build 151): its own road, structures and scenery
+		_ground()
+		freeway = FreewayBuild.new()
+		freeway.build(self)
+		_flush_multimeshes()
+		_reflections()
+		return
 	_road()
 	_curbs()
 	if track.gravel:
@@ -1345,6 +1369,8 @@ func _flush_multimeshes() -> void:
 		# the distant skyline stays drawn out to the far plane
 		# trees and other props stop past 900 m, where they are a few pixels tall (build 32)
 		mmi.visibility_range_end = 2400.0 if k.begins_with("sky|") else (1400.0 if k.split("|")[0] in ["bld", "roof", "pole", "glow"] else 900.0)
+		if k.begins_with("fwsky|") or k.begins_with("fwglow|"):
+			mmi.visibility_range_end = 0.0   # Freeway Loop's city and its lights across the valley
 		mmi.set_meta("key", k)
 		add_child(mmi)
 	if keep_groups:

@@ -2,8 +2,18 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 150 is 151. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 151 is 152. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Freeway Loop (build 151): check on the phone
+
+Frame time on the S24 with traffic (freeway_traffic.gd target_count by quality: 24/36/46) by day and
+at night (traffic glints and headlight pools add a draw each), and the build time while it loads
+(the road and scenery are made at load, about 2 s on a desktop). Feel: traffic speeds (LANE_V,
+TRUCK_V), how often they change lanes and exit, near miss reach (NEAR_GAP 1.5 m), the chain
+(BANK_GAP 5 s, MULT_STEP 0.25) and the pay (PAY_RATE 0.06 dollars a point in class D). Ideas not
+done: police, a freight train on the rail bridge, traffic on the street bridges, rain on the
+freeway, a minimap with the exits.
 
 ## Builds 149-150: check on the phone
 

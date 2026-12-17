@@ -39,6 +39,9 @@ var surface := "tarmac"
 var gravel := false
 var grip := 1.0
 var jumps: Array = []
+## Freeway Loop (build 151): the freeway's own data (cross section, banking, interchanges,
+## ramps, bridges, districts); empty on every other track
+var fw := {}
 var _live := PackedByteArray()
 # spatial hash of samples for nearest queries
 var _cell := 24.0
@@ -90,6 +93,7 @@ func _load(track_id: String) -> void:
 			cps.append(int(c))
 		marks = d.get("marks", [])
 		reversed = bool(d.get("reverse", false))
+	fw = d.get("fw", {})
 	surface = str(d.get("surface", "tarmac"))
 	gravel = surface == "gravel"
 	if gravel:

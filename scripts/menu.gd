@@ -2920,6 +2920,7 @@ const MODE_TILES := [
 	["drag", "Drag", "Quarter-mile duels at Mesa Dragway.", Color("f2994a")],
 	["drift", "Drift", "Timed slide runs, scored for medals.", Color("b06cff")],
 	["quick", "Quick race", "Any track, any time, your rules.", Color("3ddc84")],
+	["freeway", "Freeway", "Cut through traffic on an 11-mile loop. Clean driving pays.", Color("f2c94c")],
 ]
 
 
@@ -2977,6 +2978,11 @@ func _mode_progress(id: String) -> String:
 			for ti in GameS.DRIFT_TIERS.size():
 				md += (game.drift_medals(ti) as Array).filter(func(x): return int(x) > 0).size()
 			return "%d of %d medals won" % [md, game.drift_events().size()]
+		"freeway":
+			var fb: Dictionary = game.save.get("freeway", {})
+			if int(fb.get("drives", 0)) == 0:
+				return "New: free drive in traffic"
+			return "Best %s  ·  %s driven" % [GameS.fmt_money(int(fb.get("best", 0))), game.dist_text(float(fb.get("km", 0.0)) * 1000.0, 0)]
 		"quick":
 			if game.tracks.has(q_var):
 				return "Last: " + str(game.tracks[q_var].name)
@@ -3088,9 +3094,33 @@ func _mode_tile(m: Array) -> Control:
 	v.add_child(pr)
 	b.pressed.connect(func():
 		UI._click()
-		_go(id))
+		if id == "freeway":
+			_freeway_pick()
+		else:
+			_go(id))
 	UI.press_fx(b)
 	return b
+
+
+## Freeway Loop (build 151): the time of day, your bests, and off you go.
+func _freeway_pick() -> void:
+	var mv := _modal(560)
+	mv.add_child(UI.heading("Freeway Loop", 34))
+	var ml := UI.label("%s in traffic on an 11-mile (17 km) desert loop with four interchanges. Points for clean driving at speed, more for near misses, threading gaps and slipstreaming trucks; a crash loses the chain. End the drive from the pause menu to collect." % game.base(game.current()).name, 15, UI.MUTED)
+	ml.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ml.custom_minimum_size = Vector2(496, 0)
+	mv.add_child(ml)
+	var fb: Dictionary = game.save.get("freeway", {})
+	if int(fb.get("drives", 0)) > 0:
+		mv.add_child(UI.label("Best score %s  ·  best chain %s  ·  longest clean run %s" % [GameS.fmt_money(int(fb.get("best", 0))), GameS.fmt_money(int(fb.get("best_chain", 0))), game.dist_text(float(fb.get("best_streak", 0.0)))], 15, UI.GOLD, UI.body(600)))
+	var h := UI.hbox(10)
+	for t in [["day", "Day"], ["dusk", "Evening"], ["night", "Night"]]:
+		var tid: String = t[0]
+		h.add_child(UI.button(t[1], func():
+			_close_modal()
+			game.start_freeway(tid), tid == "day", 158, 56))
+	mv.add_child(h)
+	mv.add_child(UI.button("Close", _close_modal, false, 496, 48))
 
 
 ## A race mode's title with its way back to the Race screen (update 101).

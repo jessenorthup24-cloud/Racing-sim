@@ -28,6 +28,7 @@ const DragMode = preload("res://scripts/drag_mode.gd")
 const CarGlow = preload("res://scripts/car_glow.gd")
 const Haptics = preload("res://scripts/haptics.gd")
 const StuntPark = preload("res://scripts/stunt_park.gd")
+const FreewayMode = preload("res://scripts/freeway_mode.gd")
 const WET_GRIP := 0.8
 const TT_BRONZE := 1.13
 const TT_SILVER := 1.075
@@ -428,6 +429,8 @@ func _show_loading() -> void:
 		what = "Practice"
 	elif cfg.mode == "test":
 		what = "Free drive" if cfg.track == "stuntpark" else "Test drive"
+	elif cfg.mode == "freeway":
+		what = "Free drive in traffic"
 	elif cfg.mode == "drift":
 		what = str(game.drift_event(str(cfg.get("drift", ""))).get("name", "Drift"))
 	elif cfg.mode == "drag":
@@ -505,6 +508,12 @@ func _build() -> void:
 		stunt.name = "StuntPark"
 		add_child(stunt)
 		stunt.build(self)
+	elif not track.fw.is_empty():
+		# Freeway Loop (build 151): free driving in traffic, in the same slot as Stunt Park
+		stunt = FreewayMode.new()
+		stunt.name = "Freeway"
+		add_child(stunt)
+		stunt.build(self)
 	if autopilot:
 		print("TIMING track data %d ms, build %d ms" % [t1 - t0, Time.get_ticks_msec() - t1])
 	skids = preload("res://scripts/skidmarks.gd").new()
@@ -515,6 +524,8 @@ func _build() -> void:
 	if stunt:
 		player.global_transform = stunt.start_xf
 		stunt.player = player
+		if stunt.has_method("start"):
+			stunt.start(player)
 	if tyres_on:
 		var lap_wear := 0.15 if cfg.get("tyres", false) else 0.11
 		for c in cars:
@@ -523,7 +534,7 @@ func _build() -> void:
 			if OS.get_environment("APEX_PITTEST") != "":
 				state[c].pit_at = 0.0
 	var lm: String = game.line_mode()
-	if lm != "off":
+	if lm != "off" and track.fw.is_empty():   # no racing line on the freeway (build 151)
 		rline = preload("res://scripts/racing_line.gd").new()
 		add_child(rline)
 		rline.build(track, player, lm, builder.night)
@@ -541,7 +552,7 @@ func _build() -> void:
 	cam.target = player
 	cam.mode = int(game.setting("camera"))
 	cam.make_current()
-	cam.far = 2500.0
+	cam.far = 2500.0 if track.fw.is_empty() else 24000.0   # the freeway's mountains are 8 to 21 km out
 	cam.near = 0.08
 	cam.intro = 3.2 if not autopilot else 0.01
 	if wet and OS.get_environment("APEX_NORAIN") == "":
@@ -560,7 +571,7 @@ func _build() -> void:
 		add_child(trails)
 	hud.setup(self, player)
 	haptics.setup(game, self)
-	if not cfg.mode in ["drift", "drag"]:
+	if not cfg.mode in ["drift", "drag", "freeway"]:
 		crowd_fx = preload("res://scripts/crowd_fx.gd").new()
 		add_child(crowd_fx)
 		crowd_fx.setup(self)
@@ -571,7 +582,7 @@ func _build() -> void:
 		radio = preload("res://scripts/radio.gd").new()
 		add_child(radio)
 		radio.setup(self)
-	if not cfg.mode in ["test", "drift", "drag"]:
+	if not cfg.mode in ["test", "drift", "drag", "freeway"]:
 		rivals = preload("res://scripts/rivals.gd").new()
 		add_child(rivals)
 		rivals.setup(self)
@@ -630,7 +641,7 @@ func _build() -> void:
 		if hud.map:
 			hud.map.visible = false
 		hud.fps_l.position.y = 150
-	if not cfg.mode in ["drift", "drag"]:
+	if not cfg.mode in ["drift", "drag", "freeway"]:
 		skill = preload("res://scripts/skill_chain.gd").new()
 		skill.name = "Skill"
 		hud.root.add_child(skill)
@@ -639,7 +650,7 @@ func _build() -> void:
 	replay.name = "Replay"
 	add_child(replay)
 	replay.setup(self)
-	if not cfg.mode in ["tt", "drift", "drag"]:
+	if not cfg.mode in ["tt", "drift", "drag", "freeway"]:
 		rewind = preload("res://scripts/rewind.gd").new()
 		rewind.name = "Rewind"
 		add_child(rewind)
@@ -1048,7 +1059,10 @@ func _physics_process(delta: float) -> void:
 			player.prestart = false
 			hud.recenter_tilt()
 			_go()
-			hud.show_message("Stunt Park", "Mega ramp on your left, Only Up on your right", 3.0)
+			if stunt.get("intro_title") != null:
+				hud.show_message(str(stunt.intro_title), str(stunt.intro_sub), 3.2)
+			else:
+				hud.show_message("Stunt Park", "Mega ramp on your left, Only Up on your right", 3.0)
 		elif cam.intro <= 0.0:
 			phase = "lights"
 			lights_t = 0.0
@@ -1147,7 +1161,7 @@ func _physics_process(delta: float) -> void:
 			var dg: float = 1.0 if hud.gas or Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP) else _pad_gas_amount()
 			drag_mode.pre_step(delta, dg)
 	elif player:
-		if (phase == "finished" and player_finished) or (autopilot and not stunt):
+		if (phase == "finished" and player_finished) or (autopilot and (not stunt or (stunt.get("autodrive") == true and OS.get_environment("APEX_FWBOT") == ""))):
 			if autopilot and hud.tilt and phase == "racing":
 				hud.steer_input()   # test runs: the horizon still follows a faked tilt (APEX_TILT_DEG)
 				cam.horizon_want = hud.horizon_roll()
@@ -1988,6 +2002,8 @@ func _shots(delta: float) -> void:
 	var vp := get_viewport()
 	if _shot_pending:
 		_shot_pending = false
+		if OS.get_environment("APEX_NOHUD") != "":   # test hook (build 151): pictures without the HUD
+			hud.visible = false
 		await RenderingServer.frame_post_draw
 		vp.get_texture().get_image().save_png("/tmp/shots/shot_%04d.png" % _shot_n)
 		print("SHOT ", _shot_n, " t ", snappedf(race_time, 0.1), "  draws ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
@@ -3415,7 +3431,12 @@ func _pause_menu() -> void:
 		v.add_child(mh)
 	if cfg.mode == "test":
 		_test_presets()
-	if cfg.mode == "champ" and phase in ["intro", "lights", "racing"]:
+	if cfg.mode == "freeway" and stunt and stunt.has_method("finish"):
+		# the drive pays out when it ends (build 151)
+		v.add_child(UI.button("End drive  ·  collect $%s" % GameS.fmt_money(stunt.cash()), func():
+			_resume()
+			stunt.finish(), true))
+	elif cfg.mode == "champ" and phase in ["intro", "lights", "racing"]:
 		v.add_child(UI.button("Retire from round", _confirm_retire))
 	elif cfg.mode == "test":
 		v.add_child(UI.button("Back to garage", _quit_race))
@@ -3586,6 +3607,29 @@ func _test_presets() -> void:
 				game.go_scene("res://scenes/race.tscn"))
 		sr.add_child(b)
 	v.add_child(sr)
+
+
+## Freeway Loop (build 151): the drive is over. Pay out the score and show what it earned.
+func end_freeway() -> void:
+	if results_ui:
+		return
+	var res := {"position": 0, "best_lap": 0.0, "damage": player.damage.duplicate(), "contacts": contacts, "medal": 0,
+		"order": [], "distance": 0.0, "grid": 0, "fastest": false, "rewinds": 0, "top_kmh": int(top_kmh), "nos_used": nos_used}
+	res.merge(stunt.result(), true)
+	if autopilot:
+		print("FREEWAY result ", stunt.result())
+	var out: Dictionary = game.finish_race(res)
+	results_ui = stunt.results_panel(out)
+	hud.visible = false
+	overlay.add_child(results_ui)
+	_pad_focus_in.call_deferred(results_ui)
+	if OS.get_environment("APEX_RESULTS") != "":
+		print("RESULTS ", out)
+		if not _headless:
+			await get_tree().create_timer(1.2).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/results.png")
+		get_tree().quit()
 
 
 ## Leaving mid-race: the damage taken so far stays on the car.

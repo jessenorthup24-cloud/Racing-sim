@@ -206,6 +206,10 @@ func _ready() -> void:
 	var sp: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/tracks/stuntpark.json"))
 	tracks["stuntpark"] = {"id": "stuntpark", "name": sp.name, "city": sp.city, "inspired": sp.inspired, "theme": sp.theme,
 		"length": sp.length, "laps": 1, "reverse": false, "night": false}
+	# Freeway Loop (build 151): free driving in traffic for points and cash, kept out of every lap list
+	# (its data is 2 MB: the card's few facts are written here rather than read at start-up)
+	tracks["freeway"] = {"id": "freeway", "name": "Freeway Loop", "city": "Saguaro Valley", "inspired": "a desert metro loop freeway",
+		"theme": "freeway", "length": 17709.0, "laps": 1, "reverse": false, "night": false}
 	for b in BODIES:
 		for t in b[2]:
 			_body_of[t] = b[0]
@@ -1842,6 +1846,13 @@ func drag_wins(ti: int, leave_out := "") -> int:
 
 
 ## "1/8 mile", "1/4 mile" or "1/2 mile" for a distance in metres.
+## A distance given in metres, in the player's units ("4.2 mi", "6.8 km"); `dp` decimals.
+func dist_text(m: float, dp := 1) -> String:
+	if setting("units") == "kmh":
+		return ("%." + str(dp) + "f km") % (m / 1000.0)
+	return ("%." + str(dp) + "f mi") % (m / 1609.344)
+
+
 ## A speed given in km/h, in the player's units ("145 mph").
 func speed_text(kmh: float) -> String:
 	if setting("units") == "kmh":
@@ -2593,6 +2604,17 @@ func start_test(track_id: String) -> void:
 	_go_race()
 
 
+## Freeway Loop (build 151): the current car in traffic on the freeway, by day, evening or night.
+## Clean driving scores; the score pays out when the drive ends.
+func start_freeway(time := "day") -> void:
+	return_page = "home"
+	var car := current()
+	pending = {"mode": "freeway", "event": "", "track": "freeway", "laps": 999, "car": car, "field": [],
+		"grid": "mid", "reward": 0, "cls": cls(car).id, "goal": 0, "round": 0, "weather": "dry", "time": time}
+	_set_variant()
+	_go_race()
+
+
 ## Stunt Park (build 117): free driving in the stunt lot, in the current car, in daylight.
 func start_stunt() -> void:
 	start_test("stuntpark")
@@ -2854,9 +2876,26 @@ func finish_race(r: Dictionary) -> Dictionary:
 				var gr := drag_result(p, r, mult, notes)
 				earned = int(gr.earned)
 				success = bool(gr.success)
+		"freeway":
+			# build 151: the score pays as it was earned (no AI level to scale it)
+			earned = int(r.get("fw_cash", 0))
+			var fb: Dictionary = save.get("freeway", {})
+			var sc := int(r.get("fw_score", 0))
+			if sc > int(fb.get("best", 0)) and sc > 0:
+				notes.append("New best freeway score: %s" % fmt_money(sc))
+				fb.best = sc
+			fb.best_chain = maxi(int(fb.get("best_chain", 0)), int(r.get("fw_best_chain", 0)))
+			fb.best_streak = maxf(float(fb.get("best_streak", 0.0)), float(r.get("fw_streak", 0.0)))
+			fb.near = int(fb.get("near", 0)) + int(r.get("fw_near", 0))
+			fb.km = float(fb.get("km", 0.0)) + float(r.get("distance", 0.0)) / 1000.0
+			fb.drives = int(fb.get("drives", 0)) + 1
+			save.freeway = fb
 	# what this race paid, line by line, for the results card to count up (build 39)
 	var lines := []
-	if earned > 0:
+	if p.mode == "freeway":
+		for ln in r.get("fw_lines", []):
+			lines.append(ln)
+	elif earned > 0:
 		var base_l := "Prize"
 		match p.mode:
 			"race", "quick", "champ":
@@ -3070,6 +3109,8 @@ func finish_race(r: Dictionary) -> Dictionary:
 		xp += [0, 70, 120, 200][int(r.get("medal", 0))]
 	elif p.mode == "drag":
 		xp += 60 if bool(r.get("drag_won", false)) else 20
+	elif p.mode == "freeway":
+		xp += mini(int(r.get("fw_score", 0)) / 120, 900)
 	if success:
 		xp += 80
 	if last_bounty > 0 and racing:
