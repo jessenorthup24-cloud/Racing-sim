@@ -2,7 +2,7 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 156 is 157. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 157 is 158. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
 ## Hub stations and dressed bays (build 155): check on the phone

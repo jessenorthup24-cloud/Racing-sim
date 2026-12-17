@@ -851,6 +851,19 @@ func _outer() -> void:
 			last.append_array(runs[0])
 			runs[0] = last
 		for run: Array in runs:
+			# where a ramp's road takes over, the narrow run reaches back one sample (at its own
+			# width) to meet the cap across the gore nose, so no slot opens between the two
+			var wov := {}
+			var k0: int = run[0]
+			var k1: int = run[run.size() - 1]
+			var nose0 := absf(outer_w(side, k0) - outer_w(side, k0 - 1)) > 1.5 and outer_w(side, k0 - 1) > outer_w(side, k0)
+			var nose1 := absf(outer_w(side, k1 + 1) - outer_w(side, k1)) > 1.5 and outer_w(side, k1 + 1) > outer_w(side, k1)
+			if nose0:
+				wov[k0 - 1] = outer_w(side, k0)
+				run.push_front(k0 - 1)
+			if nose1:
+				wov[k1 + 1] = outer_w(side, k1)
+				run.append(k1 + 1)
 			var c := 0
 			while c < run.size() - 1:
 				var c1 := mini(c + CHUNK, run.size() - 1)
@@ -860,19 +873,40 @@ func _outer() -> void:
 					part.append(run[m])
 				if part[part.size() - 1] != run[c1]:
 					part.append(run[c1])
-				_barrier_chunk(side, part)
+				_barrier_chunk(side, part, wov)
 				c = c1
-			# a crash cushion where traffic meets the start of a run head on (an exit nose)
-			var k0: int = run[0]
-			var sw := absf(outer_w(side, k0) - outer_w(side, k0 - 1)) > 1.5
-			if sw and outer_w(side, k0 - 1) > outer_w(side, k0) and side > 0.0:
-				_attenuator(k0, side, 1.0)
-			var k1: int = run[run.size() - 1]
-			if absf(outer_w(side, k1 + 1) - outer_w(side, k1)) > 1.5 and side < 0.0 and outer_w(side, k1 + 1) > outer_w(side, k1):
-				_attenuator(k1, side, -1.0)
+			# the gore noses: a barrier across from this run to the ramp's own parapet, with a
+			# crash cushion in front where traffic meets it head on (the exit nose)
+			if nose0:
+				_gore_cap(k0 - 1, side, 1.0 if side > 0.0 else 0.0)
+			if nose1:
+				_gore_cap(k1 + 1, side, -1.0 if side < 0.0 else 0.0)
 
 
-func _barrier_chunk(side: float, ks: Array) -> void:
+## A barrier across the gore at sample k (the last wide sample), from the outer barrier line to
+## the ramp's left parapet; `dir` +1/-1 puts a cushion in front facing traffic, 0 none.
+func _gore_cap(k: int, side: float, dir: float) -> void:
+	var i := _i(k)
+	var r: Vector3 = track.right[i] * side
+	var f: Vector3 = track.fwd[i]
+	var w0 := float(fw.half) + 0.3
+	var w1 := float(side_row(side, k)[1]) - 0.4
+	var p0 := at(k, side * w0)
+	var p1 := at(k, side * w1)
+	var mid := (p0 + p1) * 0.5
+	var hw := (w1 - w0) * 0.5 + 0.2
+	var acc := _acc("concrete", k)
+	var bs := Basis(r, Vector3.UP, r.cross(Vector3.UP))
+	acc.box(Transform3D(bs, mid + Vector3(0, 0.36, 0)), Vector3(hw, 0.42, 0.3), 1.0)
+	if dir != 0.0:
+		var ca := Acc.new()
+		var fd := f * dir
+		var xf := Transform3D(bs, mid - fd * 2.5 + Vector3(0, 0.45, 0))
+		ca.box(xf, Vector3(minf(hw, 1.1), 0.45, 2.2), 0.5)
+		_commit(ca, mats.atten, wall_body, true, 500.0, "Cushion")
+
+
+func _barrier_chunk(side: float, ks: Array, wov := {}) -> void:
 	var acc := _acc("concrete", int(ks[0]))
 	var wacc := _acc("wall", int(ks[0]))
 	var verge := _acc("verge", int(ks[0]))
@@ -883,7 +917,7 @@ func _barrier_chunk(side: float, ks: Array) -> void:
 	var tall := false
 	var walls := []
 	for k: int in ks:
-		var w := outer_w(side, k) + 0.3
+		var w := float(wov.get(k, outer_w(side, k))) + 0.3
 		base.append(at(k, side * w, -0.02))
 		outd.append(track.right[_i(k)] * side)
 		ups.append(Vector3.UP)
@@ -933,18 +967,6 @@ func _barrier_chunk(side: float, ks: Array) -> void:
 		verge.strip(B, A, NA, NA, 1.0, 0.0, vs)
 
 
-func _attenuator(k: int, side: float, dir: float) -> void:
-	# a yellow and black crash cushion pointing at oncoming traffic (dir: +1 traffic comes from behind k)
-	var acc := Acc.new()
-	var i := _i(k)
-	var f: Vector3 = track.fwd[i] * dir
-	var r: Vector3 = track.right[i] * side
-	var p := at(k, side * (outer_w(side, k) + 0.6)) - f * 2.2
-	var xf := Transform3D(Basis(r, Vector3.UP, -f), p + Vector3(0, 0.45, 0))
-	acc.box(xf, Vector3(0.45, 0.45, 2.2), 0.5)
-	_commit(acc, mats.atten, wall_body, true, 500.0, "Cushion")
-
-
 # ---------------------------------------------------------------- interchanges
 func _interchange(ic: Dictionary) -> void:
 	var xsw := float(fw.x_switch)
@@ -957,6 +979,10 @@ func _interchange(ic: Dictionary) -> void:
 		var k1 := rows.size() - 1
 		while k1 > 0 and float(rows[k1][7]) >= 0.0 and float(rows[k1][7]) < xsw:
 			k1 -= 1
+		# overlap the carriageway's wide part by two rows (4 m), so the surface and the
+		# barriers run on without a slot where one ends and the other begins
+		k0 = maxi(k0 - 2, 0)
+		k1 = mini(k1 + 2, rows.size() - 1)
 		var pts := PackedVector3Array()
 		var rights := PackedVector3Array()
 		var info: Array = []
