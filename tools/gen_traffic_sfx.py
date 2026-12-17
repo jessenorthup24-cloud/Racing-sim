@@ -89,6 +89,7 @@ def siren_chirp():
         parts.append(np.zeros(int(0.03 * SR)))
     return lowpass(np.concatenate(parts), 0.5)
 
-save("siren_wail.wav", siren_wail())
-save("siren_chirp.wav", siren_chirp())
+# build 152: the sirens are real recordings now (CREDITS.md); not regenerated here
+# save("siren_wail.wav", siren_wail())
+# save("siren_chirp.wav", siren_chirp())
 print("police sounds done")

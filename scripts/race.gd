@@ -588,7 +588,7 @@ func _build() -> void:
 		rivals.setup(self)
 	if game.music:
 		game.music.now_playing.connect(hud.music_toast)
-		game.music.play("race")
+		game.music.play("freeway" if cfg.mode == "freeway" and not game.music.freeway_tracks.is_empty() else "race")
 		hud.music_toast(game.music.title())
 	hud.pause_pressed.connect(_pause)
 	hud.camera_pressed.connect(_cycle_cam)

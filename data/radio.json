@@ -1,0 +1,232 @@
+{
+ "start": [
+  {
+   "file": "res://assets/sfx/radio/start_1.ogg",
+   "who": "unit",
+   "text": "Dispatch, Seven One. I'm in pursuit of a speeding vehicle on Loop Seven."
+  },
+  {
+   "file": "res://assets/sfx/radio/start_2.ogg",
+   "who": "unit",
+   "text": "Seven Four, I've got a vehicle failing to yield, Loop Seven. Lights and siren."
+  },
+  {
+   "file": "res://assets/sfx/radio/start_3.ogg",
+   "who": "unit",
+   "text": "Dispatch, Seven Two. Initiating a pursuit, suspect vehicle just blew past me."
+  },
+  {
+   "file": "res://assets/sfx/radio/start_4.ogg",
+   "who": "unit",
+   "text": "Seven Six. I'm behind a reckless driver, he's not stopping. Starting pursuit."
+  }
+ ],
+ "ack": [
+  {
+   "file": "res://assets/sfx/radio/ack_1.ogg",
+   "who": "dispatch",
+   "text": "Copy. All units, pursuit in progress on Loop Seven. Use caution."
+  },
+  {
+   "file": "res://assets/sfx/radio/ack_2.ogg",
+   "who": "dispatch",
+   "text": "Ten four. Units in the area, a pursuit is in progress on the loop."
+  },
+  {
+   "file": "res://assets/sfx/radio/ack_3.ogg",
+   "who": "dispatch",
+   "text": "Copy that. Clear the channel, emergency traffic only."
+  }
+ ],
+ "heat2": [
+  {
+   "file": "res://assets/sfx/radio/heat2_1.ogg",
+   "who": "unit",
+   "text": "Suspect is not yielding. Requesting backup."
+  },
+  {
+   "file": "res://assets/sfx/radio/heat2_2.ogg",
+   "who": "unit",
+   "text": "He's weaving through traffic. I need another unit up ahead."
+  },
+  {
+   "file": "res://assets/sfx/radio/heat2_3.ogg",
+   "who": "dispatch",
+   "text": "Copy. Interceptor is en route, setting up ahead of the suspect."
+  },
+  {
+   "file": "res://assets/sfx/radio/heat2_4.ogg",
+   "who": "unit",
+   "text": "Interceptor responding. I'll be coming up from ahead of him."
+  }
+ ],
+ "heat3": [
+  {
+   "file": "res://assets/sfx/radio/heat3_1.ogg",
+   "who": "dispatch",
+   "text": "All units, all units. Code Three. Suspect is a danger to the public."
+  },
+  {
+   "file": "res://assets/sfx/radio/heat3_2.ogg",
+   "who": "unit",
+   "text": "He's doing over one twenty! Requesting all available units!"
+  },
+  {
+   "file": "res://assets/sfx/radio/heat3_3.ogg",
+   "who": "unit",
+   "text": "Pursuit unit is moving in. We're going to box him in."
+  },
+  {
+   "file": "res://assets/sfx/radio/heat3_4.ogg",
+   "who": "unit",
+   "text": "Suspect is driving recklessly, speeds in excess of one hundred. All units!"
+  }
+ ],
+ "lost": [
+  {
+   "file": "res://assets/sfx/radio/lost_1.ogg",
+   "who": "unit",
+   "text": "I've lost visual on the suspect."
+  },
+  {
+   "file": "res://assets/sfx/radio/lost_2.ogg",
+   "who": "unit",
+   "text": "Lost him in traffic. Last seen heading for the next exit."
+  },
+  {
+   "file": "res://assets/sfx/radio/lost_3.ogg",
+   "who": "unit",
+   "text": "Negative contact. Suspect is out of sight."
+  },
+  {
+   "file": "res://assets/sfx/radio/lost_4.ogg",
+   "who": "dispatch",
+   "text": "All units, suspect last seen on the loop. Keep your eyes open."
+  }
+ ],
+ "regain": [
+  {
+   "file": "res://assets/sfx/radio/regain_1.ogg",
+   "who": "unit",
+   "text": "I've got him! I've got eyes on the suspect again!"
+  },
+  {
+   "file": "res://assets/sfx/radio/regain_2.ogg",
+   "who": "unit",
+   "text": "There he is! Reacquired, still on Loop Seven."
+  },
+  {
+   "file": "res://assets/sfx/radio/regain_3.ogg",
+   "who": "unit",
+   "text": "Back on him. Suspect is right in front of me."
+  }
+ ],
+ "escape": [
+  {
+   "file": "res://assets/sfx/radio/escape_1.ogg",
+   "who": "unit",
+   "text": "Dispatch, we lost him. Calling off the pursuit."
+  },
+  {
+   "file": "res://assets/sfx/radio/escape_2.ogg",
+   "who": "dispatch",
+   "text": "All units, suspect has evaded. Disregard, resume patrol."
+  },
+  {
+   "file": "res://assets/sfx/radio/escape_3.ogg",
+   "who": "unit",
+   "text": "No sign of him. He's gone."
+  },
+  {
+   "file": "res://assets/sfx/radio/escape_4.ogg",
+   "who": "dispatch",
+   "text": "Copy. Pursuit terminated. Units return to your areas."
+  }
+ ],
+ "busted": [
+  {
+   "file": "res://assets/sfx/radio/busted_1.ogg",
+   "who": "unit",
+   "text": "Suspect vehicle is stopped! Driver, show me your hands!"
+  },
+  {
+   "file": "res://assets/sfx/radio/busted_2.ogg",
+   "who": "unit",
+   "text": "We got him boxed in. Suspect is stopped."
+  },
+  {
+   "file": "res://assets/sfx/radio/busted_3.ogg",
+   "who": "dispatch",
+   "text": "Copy, suspect in custody. Show all units Code Four."
+  }
+ ],
+ "spin": [
+  {
+   "file": "res://assets/sfx/radio/spin_1.ogg",
+   "who": "unit",
+   "text": "I'm out of it! I've been hit!"
+  },
+  {
+   "file": "res://assets/sfx/radio/spin_2.ogg",
+   "who": "unit",
+   "text": "I'm spun out, I'm out of the pursuit!"
+  },
+  {
+   "file": "res://assets/sfx/radio/spin_3.ogg",
+   "who": "unit",
+   "text": "Unit down, I lost it! Somebody pick him up!"
+  }
+ ],
+ "chatter": [
+  {
+   "file": "res://assets/sfx/radio/chatter_1.ogg",
+   "who": "dispatch",
+   "text": "Units be advised, debris reported in lane three near Coyote Pass Boulevard."
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_2.ogg",
+   "who": "unit",
+   "text": "Seven Four, show me available, back on the loop."
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_3.ogg",
+   "who": "dispatch",
+   "text": "Seven Two, traffic stop at Sunridge Road, are you Code Four?"
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_4.ogg",
+   "who": "unit",
+   "text": "Seven Two, Code Four. Driver is on his way with a warning."
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_5.ogg",
+   "who": "dispatch",
+   "text": "Units on Loop Seven, check your speeds near Palo Verde, heavy traffic reported."
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_6.ogg",
+   "who": "unit",
+   "text": "Seven Six, I'll be running radar near the Ocotillo interchange."
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_7.ogg",
+   "who": "dispatch",
+   "text": "Any unit in the area, disabled vehicle on the right shoulder near Sunridge."
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_8.ogg",
+   "who": "unit",
+   "text": "Seven One, copy. I'll swing by and check it out."
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_9.ogg",
+   "who": "dispatch",
+   "text": "All units, be on the lookout for a street racer reported on the loop tonight."
+  },
+  {
+   "file": "res://assets/sfx/radio/chatter_10.ogg",
+   "who": "unit",
+   "text": "Interceptor Nine, show me in service, patrolling westbound."
+  }
+ ]
+}

@@ -78,6 +78,20 @@ var _test := OS.get_environment("APEX_COPS")   # test hook: "chase" starts one a
 var _lookback := OS.get_environment("APEX_COPLOOK") != ""   # test hook: the camera looks back at a close unit
 
 # hud
+# police radio (build 152): data/radio.json, one line at a time, music ducked under it
+var _radio: AudioStreamPlayer
+var _radio_lines := {}
+var _radio_q: Array = []
+var _radio_gap := 4.0
+var _chatter_t := 22.0
+var _radio_last := {}
+var _cap: Label
+var _cap_box: PanelContainer
+var _cap_t := 0.0
+var _ducked := false
+const CHATTER_PAIRS := {2: 3, 6: 7}
+var _wail: AudioStream
+var _yelp: AudioStream
 var _edge: ColorRect
 var _edge_mat: ShaderMaterial
 var _edge_a := 0.0
@@ -126,28 +140,24 @@ func setup(r, m) -> void:
 	var st: Dictionary = preload("res://scripts/perf.gd").stats(player.spec)
 	_player_top = float(st.top_kmh) / 3.6
 	traffic.cop_contact.connect(_on_cop_contact)
+	_radio_setup()
 	# patrol cars in white, interceptors in black, from the game's everyday road cars
-	var sedans := []
-	var fast := []
-	for c in race.game.cars:
-		if bool(c.get("race", false)) or not str(c.file).begins_with("road"):
-			continue
-		if str(c.type) in ["sedan", "sedan_classic", "suv"]:
-			sedans.append(str(c.id))
-		elif str(c.type) in ["muscle", "sports", "gt", "touring"]:
-			fast.append(str(c.id))
-	sedans.sort()
-	fast.sort()
-	if sedans.is_empty():
-		sedans = [traffic._pool_ids[0]]
-	if fast.is_empty():
-		fast = sedans
+	# build 152: the pack's police cars: patrol cars in traffic, interceptors and the pursuit car held back
+	var patrols: Array = traffic.police_ids("patrol")
+	var po: int = traffic.rng.randi() % patrols.size()
+	patrols = patrols.slice(po) + patrols.slice(0, po)
 	for k in patrol_count:
-		cops.append(traffic.make_cop(sedans[k % sedans.size()], "f2f2f0"))
-	for k in 4:
-		var c = traffic.make_cop(fast[k % fast.size()], "141518")
+		cops.append(traffic.make_cop(patrols[k % patrols.size()]))
+	var fast: Array = traffic.police_ids("interceptor")
+	var fo: int = traffic.rng.randi() % fast.size()
+	fast = fast.slice(fo) + fast.slice(0, fo)
+	fast = fast.slice(0, 3) + traffic.police_ids("pursuit")
+	for id in fast:
+		var c = traffic.make_cop(id)
 		c.reserve = true
 		c.body.set_meta("interceptor", true)
+		if str(traffic.police_data[id].role) == "pursuit":
+			c.body.set_meta("pursuit", true)
 		cops.append(c)
 	# the first patrol car a little way up the road, so a chase is never far away
 	var pc: Array = traffic._player_ci()
@@ -228,6 +238,7 @@ func step(delta: float) -> void:
 				state = COOLDOWN
 				cool_left = float(cooldown_time[clampi(heat - 1, 0, 2)])
 				_play("racing", "checkpoint", -10.0)
+				radio("lost")
 			# busted: held nearly stopped right next to a unit
 			if player.speed_abs < 4.0 and nearest < 9.0:
 				_bust_t += delta
@@ -244,11 +255,14 @@ func step(delta: float) -> void:
 			if in_sight:
 				state = PURSUIT
 				_play("racing", "position_down", -10.0)
+				radio("regain")
 			else:
 				cool_left -= delta
 				if cool_left <= 0.0:
 					_escape()
 	_hud(delta)
+	_sirens()
+	_radio_tick(delta)
 	if _lookback and state == PURSUIT:
 		race.look_back(nearest < 90.0)
 	if _log:
@@ -339,6 +353,8 @@ func _start(c, why: String) -> void:
 	_join(c)
 	# a chirp, then the wail
 	_one_shot(c, "siren_chirp", 0.0)
+	radio("start", true)
+	radio("ack")
 	mode._popup("POLICE", "Heat 1  ·  lose them for the bonus", Color(1.0, 0.35, 0.35))
 	if _log:
 		print("COPS chase start (%s)" % why)
@@ -384,6 +400,7 @@ func _heat_up() -> void:
 	heat_t = 0.0
 	mode._popup("HEAT %d" % heat, "Units ahead  ·  x%.1f chase" % float(chase_multiplier[heat - 1]), Color(1.0, 0.35, 0.35))
 	_play("racing", "final_lap", -6.0)
+	radio("heat%d" % heat, true)
 	# interceptors in from ahead, well up the road, lights on so you see them coming
 	var n := 1 if heat == 2 else 2
 	for k in n:
@@ -394,7 +411,10 @@ func _intercept() -> void:
 	var pm: Dictionary = traffic._player_main
 	if pm.is_empty():
 		return
-	for c in cops:
+	var order: Array = cops.duplicate()
+	if heat >= 3:
+		order.sort_custom(func(x, y): return x.body.has_meta("pursuit") and not y.body.has_meta("pursuit"))
+	for c in order:
 		if c.mode != -1 or not c.reserve:
 			continue
 		var side := int(pm.side)
@@ -427,6 +447,7 @@ func _escape() -> void:
 	if clean > 0:
 		lines.append(["Clean escape", clean])
 	_show_banner("ESCAPED!", lines, total, UI.GOOD)
+	radio("escape", true)
 	_play("racing", "cash_in", -4.0)
 	if _log:
 		print("COPS escaped heat %d: base %d chase %d clean %d total %d" % [heat, base, nm, clean, total])
@@ -437,6 +458,7 @@ func _bust() -> void:
 	busts += 1
 	_show_banner("BUSTED", [["Chase bonus", -int(chase_pts * near_miss_cash_rate)]], 0, UI.BAD)
 	_play("racing", "position_down", -4.0)
+	radio("busted", true)
 	if _log:
 		print("COPS busted")
 	_end()
@@ -628,6 +650,8 @@ func _spin(c, strength: float) -> void:
 	c.recover_t = randf_range(2.2, 3.4)
 	c.body.angular_velocity += Vector3(0, randf_range(-2.0, 2.0), 0)
 	traffic.cop_lights(c, true, true)
+	if state != IDLE:
+		radio("spin")
 	if _log:
 		print("COPS unit spun out (%.2f)" % strength)
 
@@ -661,6 +685,131 @@ func _recover(c, dt: float) -> void:
 		_join(c)
 	else:
 		traffic.cop_lights(c, false)
+
+
+# ---------------------------------------------------------------- police radio (build 152)
+## Lines from data/radio.json (tools/gen_radio.py): chase calls and, between chases, patrol chatter.
+## One at a time, a short gap between; an urgent call clears what was waiting. Music ducks under it.
+func _radio_setup() -> void:
+	var txt := FileAccess.get_file_as_string("res://data/radio.json")
+	var d = JSON.parse_string(txt) if txt != "" else null
+	if d is Dictionary:
+		_radio_lines = d
+	_radio = AudioStreamPlayer.new()
+	_radio.bus = "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
+	_radio.volume_db = -3.0
+	_radio.finished.connect(_radio_done)
+	race.add_child(_radio)
+	_wail = load("res://assets/sfx/traffic/siren_wail.ogg")
+	_yelp = load("res://assets/sfx/traffic/siren_yelp.ogg")
+	for st in [_wail, _yelp]:
+		if st is AudioStreamOggVorbis:
+			(st as AudioStreamOggVorbis).loop = true
+
+
+## Queue a call; `urgent` drops whatever was waiting (a new chase event outranks old news).
+func radio(ev: String, urgent := false) -> void:
+	if not _radio_lines.has(ev) or float(race.game.setting("sfx")) <= 0.001:
+		return
+	if urgent:
+		_radio_q.clear()
+		_radio_gap = minf(_radio_gap, 0.4)
+	if _radio_q.size() < 3 and not ev in _radio_q:
+		_radio_q.append(ev)
+
+
+func _radio_tick(delta: float) -> void:
+	if _radio == null:
+		return
+	if _cap_box and _cap_t > 0.0:
+		_cap_t -= delta
+		_cap_box.modulate.a = clampf(_cap_t / 0.5, 0.0, 1.0)
+	if state == IDLE:
+		_chatter_t -= delta
+		if _chatter_t <= 0.0:
+			_chatter_t = randf_range(28.0, 62.0)
+			if _radio_q.is_empty():
+				radio("chatter")
+	else:
+		_chatter_t = maxf(_chatter_t, 25.0)
+	if _radio.playing:
+		return
+	_radio_gap -= delta
+	if _radio_gap > 0.0 or _radio_q.is_empty():
+		return
+	var ev: String = _radio_q.pop_front()
+	if ev.begins_with("chatter#"):
+		var pk := int(ev.get_slice("#", 1))
+		var cp: Array = _radio_lines.get("chatter", [])
+		if pk < cp.size():
+			_radio_say(cp[pk])
+		return
+	var pool: Array = _radio_lines[ev]
+	var i := randi() % pool.size()
+	if pool.size() > 1 and i == int(_radio_last.get(ev, -1)):
+		i = (i + 1) % pool.size()
+	if ev == "chatter" and CHATTER_PAIRS.values().has(i):
+		i = (i + 1) % pool.size()   # a reply never plays without its question
+	_radio_last[ev] = i
+	if ev == "chatter" and CHATTER_PAIRS.has(i):
+		_radio_q.push_front("chatter#%d" % int(CHATTER_PAIRS[i]))
+	_radio_say(pool[i])
+
+
+func _radio_say(line: Dictionary) -> void:
+	var st = load(str(line.file))
+	if st == null:
+		return
+	if st is AudioStreamOggVorbis:
+		(st as AudioStreamOggVorbis).loop = false
+	_radio.stream = st
+	_radio.play()
+	if race.game.music and not _ducked:
+		race.game.music.duck(true)
+		_ducked = true
+	if _cap:
+		_cap.text = "%s:  %s" % ["DISPATCH" if str(line.who) == "dispatch" else "UNIT", str(line.text)]
+		_cap_t = (st as AudioStream).get_length() + 1.2
+		_cap_box.modulate.a = 1.0
+		_cap_box.reset_size()
+
+
+func _radio_done() -> void:
+	# a chatter reply follows its question straight away
+	if not _radio_q.is_empty() and str(_radio_q[0]).begins_with("chatter#"):
+		var k := int(str(_radio_q.pop_front()).get_slice("#", 1))
+		var pool: Array = _radio_lines.get("chatter", [])
+		if k < pool.size():
+			_radio_gap = 0.35
+			await race.get_tree().create_timer(0.35).timeout
+			if is_instance_valid(_radio) and not _radio.playing:
+				_radio_say(pool[k])
+				return
+	_radio_gap = randf_range(1.0, 2.2)
+	if _ducked and not race.get_tree().paused and race.game.music:
+		race.game.music.duck(false)
+		_ducked = false
+
+
+## Pursuing units switch from the wail to the yelp when they're right on you (as real units do),
+## and back to the wail once they drop away.
+func _sirens() -> void:
+	if _wail == null or _yelp == null:
+		return
+	var pp: Vector3 = player.global_position
+	for u in units:
+		var sp: AudioStreamPlayer3D = u.siren
+		if sp == null or not sp.playing:
+			continue
+		var d: float = (u.body.global_position as Vector3).distance_to(pp)
+		var want: AudioStream = sp.stream
+		if d < 55.0:
+			want = _yelp
+		elif d > 85.0:
+			want = _wail
+		if want != sp.stream:
+			sp.stream = want
+			sp.play(randf() * 1.5)
 
 
 # ---------------------------------------------------------------- sound and hud
@@ -718,6 +867,17 @@ func build_hud(root: Control) -> void:
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.modulate.a = 0.0
 	root.add_child(_banner)
+	# the radio's words, small, in a dark strip under the status box
+	_cap_box = UI.panel(Vector4(12, 6, 12, 7), Color(0.03, 0.04, 0.06, 0.72), 10)
+	_cap_box.position = Vector2(20, 250)
+	_cap_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cap_box.modulate.a = 0.0
+	root.add_child(_cap_box)
+	_cap = UI.label("", 14, Color(0.8, 0.88, 1.0), UI.body(600))
+	_cap.custom_minimum_size = Vector2(460, 0)
+	_cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cap_box.add_child(_cap)
 
 
 func _dist_text(m: float) -> String:

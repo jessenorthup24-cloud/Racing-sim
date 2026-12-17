@@ -565,7 +565,7 @@ void fragment() {
 	float left = step(lp.x, 0.0);
 	vec3 col = mix(vec3(0.15, 0.35, 1.0), vec3(1.0, 0.06, 0.05), left);
 	float lit = on * mix(a, 1.0 - a, left) * mix(0.55, 1.0, strobe);
-	ALBEDO = mix(vec3(0.08, 0.08, 0.09), col * 0.6, on * 0.6);
+	ALBEDO = mix(col * 0.32 + 0.04, col * 0.6, on * 0.6);
 	EMISSION = col * lit * 7.0;
 	ROUGHNESS = 0.25;
 }
@@ -591,7 +591,71 @@ var _flash_mat: ShaderMaterial
 
 ## A police car for the chase (freeway_police.gd): a road car in white (patrol) or black
 ## (interceptor), a lightbar on the roof, the flash on the road and a siren, all off for now.
-func make_cop(id: String, hex: String) -> Veh:
+## The police cars (build 152): one GLB of the pack's patrol cars, interceptors and pursuit car, each a root
+## P<nnn> holding its Body and four wheels (hub at the origin); data/police.json has sizes, wheels and lightbar.
+var _police_lib: Node3D
+var police_data := {}
+
+func police_ids(role: String) -> Array:
+	_police_load()
+	var out := []
+	for k in police_data:
+		if str(police_data[k].role) == role:
+			out.append(k)
+	out.sort()
+	return out
+
+
+func _exit_tree() -> void:
+	# the police model library lives outside the tree: free it with the traffic
+	if is_instance_valid(_police_lib):
+		_police_lib.free()
+	_police_lib = null
+
+
+func _police_load() -> void:
+	if _police_lib != null:
+		return
+	police_data = JSON.parse_string(FileAccess.get_file_as_string("res://data/police.json"))
+	var scn: PackedScene = load("res://assets/police/police_cars.glb")
+	_police_lib = scn.instantiate()
+
+
+func _build_police(veh: Veh, pid: String) -> void:
+	_police_load()
+	var d: Dictionary = police_data[pid]
+	veh.id = pid
+	veh.mass = 1800.0
+	var src: Node3D = _police_lib.get_node(pid)
+	var model: Node3D = src.duplicate()
+	model.position = Vector3.ZERO
+	veh.vis = Node3D.new()
+	veh.vis.name = "Vis"
+	veh.body.add_child(veh.vis)
+	veh.vis.add_child(model)
+	veh.length = float(d.length)
+	veh.front = veh.length * 0.5
+	veh.width = minf(float(d.width), 2.2) * 0.92
+	veh.height = float(d.height)
+	for key in ["Wheel_FL", "Wheel_FR", "Wheel_RL", "Wheel_RR"]:
+		var mi: Node3D = model.get_node_or_null("%s_%s" % [pid, key])
+		if mi == null or not d.wheels.has(key):
+			continue
+		veh.wheels.append([mi, float(d.wheels[key][3])])
+		if mi is GeometryInstance3D:
+			(mi as GeometryInstance3D).visibility_range_end = 140.0
+	for g in model.find_children("*", "GeometryInstance3D", true, false):
+		var gi := g as GeometryInstance3D
+		if gi.visibility_range_end == 0.0:
+			gi.visibility_range_end = 700.0
+			gi.visibility_range_end_margin = 40.0
+			gi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if q >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_lamps_from_data(veh, pid, model)
+	_shadow(veh)
+
+
+func make_cop(id: String, _hex := "") -> Veh:
 	if _bar_mat == null:
 		var sh := Shader.new()
 		sh.code = LIGHTBAR_SHADER
@@ -624,8 +688,11 @@ func make_cop(id: String, hex: String) -> Veh:
 	body.set_meta("cop", true)
 	veh.body = body
 	add_child(body)
-	_build_car(veh, id)
-	CarPaint.repaint(veh.vis.get_child(0), id, {"c": hex, "f": "gloss"})
+	if id.begins_with("P"):
+		_build_police(veh, id)
+	else:
+		_build_car(veh, id)
+		CarPaint.repaint(veh.vis.get_child(0), id, {"c": _hex if _hex != "" else "f2f2f0", "f": "gloss"})
 	veh.mass = maxf(veh.mass, 1700.0)
 	body.mass = veh.mass
 	var cs := CollisionShape3D.new()
@@ -637,13 +704,18 @@ func make_cop(id: String, hex: String) -> Veh:
 	body.add_child(cs)
 	body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	body.center_of_mass = Vector3(0, 0.45, 0)
-	# the lightbar across the roof, a little behind the middle
+	# the lightbar across the roof, a little behind the middle; on the pack's cars, over their own bar
 	var bar := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(minf(veh.width * 0.62, 1.3), 0.12, 0.3)
+	bar.position = Vector3(0, veh.height - 0.02, 0.25)
+	if police_data.has(id):
+		var bd: Array = police_data[id].bar
+		var hh := maxf(float(bd[4]), 0.09)
+		bm.size = Vector3(float(bd[3]) + 0.04, hh + 0.02, float(bd[5]) + 0.04)
+		bar.position = Vector3(float(bd[0]), float(bd[1]) + float(bd[4]) * 0.5 - hh * 0.5, float(bd[2]))
 	bar.mesh = bm
 	bar.material_override = _bar_mat
-	bar.position = Vector3(0, veh.height - 0.02, 0.25)
 	bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	bar.visibility_range_end = 1400.0
 	veh.vis.add_child(bar)

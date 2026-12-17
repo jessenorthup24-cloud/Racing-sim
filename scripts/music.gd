@@ -17,6 +17,9 @@ const TRACKS := [
 	["sunset_cruise", "Sunset Cruise"],
 	["pit_lane", "Pit Lane"],
 ]
+## Freeway Loop (build 152): its own playlist of hip hop instrumentals by other artists under free
+## licences (data/freeway_music.json: id, title, artist, licence, source), credited as each one starts.
+var freeway_tracks: Array = []
 const FADE := 1.2
 const MENU_DB := -3.0
 const DUCK_DB := -9.0
@@ -37,6 +40,10 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.randomize()
+	var fj := FileAccess.get_file_as_string("res://data/freeway_music.json")
+	var fd = JSON.parse_string(fj) if fj != "" else null
+	if fd is Array:
+		freeway_tracks = fd
 	_a = _player()
 	_b = _player()
 	_shuffle()
@@ -69,7 +76,7 @@ func enabled() -> Array:
 ## was just switched off.
 func songs_changed() -> void:
 	_shuffle()
-	if _mode != "" and _cur() != null and _cur().playing and not _id in enabled():
+	if _mode != "" and _mode != "freeway" and _cur() != null and _cur().playing and not _id in enabled():
 		_next()
 
 
@@ -80,6 +87,10 @@ func current_id() -> String:
 func _shuffle() -> void:
 	var last: String = _id
 	_order = enabled()
+	if _mode == "freeway" and not freeway_tracks.is_empty():
+		_order = []
+		for t in freeway_tracks:
+			_order.append(str(t.id))
 	for i in range(_order.size() - 1, 0, -1):
 		var j := _rng.randi_range(0, i)
 		var tmp = _order[i]
@@ -116,8 +127,11 @@ func play(mode: String) -> void:
 		return
 	if mode == _mode and _cur() != null and _cur().playing:
 		return
+	var relist := (mode == "freeway") != (_mode == "freeway")
 	_mode = mode
 	_duck = 0.0
+	if relist:
+		_shuffle()
 	_next()
 
 
@@ -186,6 +200,9 @@ func _next() -> void:
 	for t in TRACKS:
 		if t[0] == id:
 			_title = t[1]
+	for t in freeway_tracks:
+		if str(t.id) == id:
+			_title = "%s  ·  %s  (%s)" % [t.title, t.artist, t.licence]
 	print("Music: ", _title, " (", _mode, ")")
 	now_playing.emit(_title)
 
