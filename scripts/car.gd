@@ -405,6 +405,7 @@ func _nos_flames() -> void:
 		if not on:
 			return
 		nos_fx = preload("res://scripts/nos_fx.gd").new()
+		nos_fx.name = "NosFx"   # kept off the sticker and scuff layer (build 155)
 		nos_fx.build(spec.dims, spec.type in ["suv", "truck", "truck_classic", "trophy_truck", "ev_truck", "van"])
 		model.add_child(nos_fx)
 	nos_fx.set_colour(nos_hex)
@@ -1588,12 +1589,16 @@ func _deform(lp: Vector3, strength: float, dir: Vector3) -> void:
 	am.set_meta("deformable", true)
 	var radius := 0.6 + strength * 0.9
 	var depth := 0.05 + strength * 0.16
-	var push := -dir if dir.length() > 0.1 else (Vector3(0, 0, 0) - lp).normalized()
+	# `dir` is the hit's impulse on this car (it points into the body), so the panel goes in with
+	# it. Build 155: it was pushed the other way, so a knock raised a bulge instead of a dent.
+	var push := dir.normalized() if dir.length() > 0.1 else (Vector3(0, 0.3, 0) - lp).normalized()
 	var surfaces := []
 	for s in src.get_surface_count():
 		var arr := src.surface_get_arrays(s)
 		var mat := src.surface_get_material(s)
 		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] if arr[Mesh.ARRAY_NORMAL] != null else PackedVector3Array()
+		var has_n := norms.size() == verts.size()
 		var changed := false
 		for i in verts.size():
 			var d := verts[i].distance_to(lp)
@@ -1601,7 +1606,17 @@ func _deform(lp: Vector3, strength: float, dir: Vector3) -> void:
 				var f := 1.0 - d / radius
 				verts[i] += push * depth * f * f
 				changed = true
+				# the dent's sides catch the light: each normal leans toward the dent's middle
+				# as much as the panel slopes there (the slope of depth * f^2 across the panel)
+				if has_n and d > 0.001:
+					var n := norms[i]
+					var to_mid := (lp - verts[i])
+					to_mid = (to_mid - n * to_mid.dot(n)).normalized()
+					var slope := 2.0 * depth * f / radius * absf(push.dot(n))
+					norms[i] = (n + to_mid * slope * 1.6).normalized()
 		arr[Mesh.ARRAY_VERTEX] = verts
+		if has_n:
+			arr[Mesh.ARRAY_NORMAL] = norms
 		surfaces.append([arr, mat, changed])
 	for s in surfaces:
 		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, s[0])

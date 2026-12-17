@@ -415,11 +415,29 @@ static func _rel(model: Node3D, n: Node3D) -> Transform3D:
 	return t
 
 
+## Only the painted body takes stickers and scuffs. Build 155: the lamps (and their night flares,
+## quads that turn to face the camera), the cockpit (cabin, glass, driver) and the nitrous flames
+## had the layer too, so a scuff near the nose painted scratches into the air round the headlights
+## that swung about as the car turned. Those parts are taken off the layer if they ever had it.
+const NOT_PAINT := ["Lamps", "Cockpit", "NosFx", "Decals", "Scuffs"]
 static func _tag_layers(model: Node) -> void:
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		if String(mi.name).begins_with("Wheel"):
-			continue
-		(mi as MeshInstance3D).layers |= LAYER
+		var g := mi as MeshInstance3D
+		if _paint_mesh(model, g):
+			g.layers |= LAYER
+		else:
+			g.layers &= ~LAYER
+
+
+static func _paint_mesh(model: Node, mi: Node) -> bool:
+	if String(mi.name).begins_with("Wheel"):
+		return false
+	var p: Node = mi
+	while p != null and p != model:
+		if String(p.name) in NOT_PAINT:
+			return false
+		p = p.get_parent()
+	return true
 
 
 ## Ride height in the showroom: the body moves, the wheels stay on the floor.

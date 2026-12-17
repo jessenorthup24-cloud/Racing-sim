@@ -622,7 +622,7 @@ func _popup(title: String, sub: String, col: Color) -> void:
 	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pop.add_child(h)
 	_pop.move_child(h, 0)
-	while _pop.get_child_count() > 4:
+	while _pop.get_child_count() > 3:   # build 155: a fourth line reached down to the road
 		var old := _pop.get_child(_pop.get_child_count() - 1)
 		_pop.remove_child(old)
 		old.queue_free()

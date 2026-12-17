@@ -100,6 +100,7 @@ var _state_l: Label
 var _dist_l: Label
 var _mult_l: Label
 var _banner: PanelContainer
+var _banner_tw: Tween
 
 const EDGE_SHADER := """
 shader_type canvas_item;
@@ -860,10 +861,10 @@ func build_hud(root: Control) -> void:
 	_dist_l = UI.label("", 15, UI.TEXT, UI.body(600))
 	v.add_child(_dist_l)
 	_box.modulate.a = 0.0
-	_banner = UI.panel(Vector4(22, 12, 22, 14), Color(0.05, 0.055, 0.07, 0.8), 14)
-	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_banner.position.y = 232
+	# the chase's ending lands where the chase box was, on the left under the score, so the road
+	# ahead stays clear (build 155: in the middle it covered the road just after an escape)
+	_banner = UI.panel(Vector4(14, 8, 14, 10), Color(0.05, 0.055, 0.07, 0.72), 12)
+	_banner.position = Vector2(20, 168)
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.modulate.a = 0.0
 	root.add_child(_banner)
@@ -894,6 +895,11 @@ func _hud(delta: float) -> void:
 	_edge_mat.set_shader_parameter("alpha", _edge_a)
 	_edge_mat.set_shader_parameter("mode", 2.0 if state == COOLDOWN else 1.0)
 	_box.modulate.a = move_toward(_box.modulate.a, 0.0 if state == IDLE else 1.0, delta * 4.0)
+	# a new chase takes the place back from the last one's banner
+	if state != IDLE and _banner.modulate.a > 0.0:
+		if _banner_tw and _banner_tw.is_valid():
+			_banner_tw.kill()
+		_banner.modulate.a = move_toward(_banner.modulate.a, 0.0, delta * 4.0)
 	if state == PURSUIT:
 		_state_l.text = "HEAT %d" % heat
 		_state_l.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
@@ -915,12 +921,11 @@ func _show_banner(title: String, lines: Array, total: int, col: Color) -> void:
 	var v := UI.vbox(4)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_banner.add_child(v)
-	var h := UI.hbox(14)
-	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	var h := UI.hbox(10)
 	v.add_child(h)
-	h.add_child(UI.label(title, 30, col, UI.display(700)))
+	h.add_child(UI.label(title, 22, col, UI.display(700)))
 	if total > 0:
-		h.add_child(UI.label("+$" + GameS.fmt_money(total), 30, UI.GOLD, UI.display(700)))
+		h.add_child(UI.label("+$" + GameS.fmt_money(total), 22, UI.GOLD, UI.display(700)))
 	var parts := []
 	for ln in lines:
 		var amt := int(ln[1])
@@ -929,13 +934,15 @@ func _show_banner(title: String, lines: Array, total: int, col: Color) -> void:
 		parts.append("%s %s$%s" % [str(ln[0]), "+" if amt >= 0 else "-", GameS.fmt_money(absi(amt))])
 	if total == 0:
 		parts = ["Chase bonus lost"]
-	var l := UI.label("  ·  ".join(parts), 16, UI.TEXT, UI.body(600))
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var l := UI.label("  ·  ".join(parts), 14, UI.TEXT, UI.body(600))
 	v.add_child(l)
+	_banner.reset_size()
+	if _banner_tw and _banner_tw.is_valid():
+		_banner_tw.kill()
 	_banner.modulate.a = 0.0
-	var tw := _banner.create_tween()
-	tw.tween_property(_banner, "modulate:a", 1.0, 0.2)
-	tw.tween_interval(4.5)
-	tw.tween_property(_banner, "modulate:a", 0.0, 0.6)
+	_banner_tw = _banner.create_tween()
+	_banner_tw.tween_property(_banner, "modulate:a", 1.0, 0.2)
+	_banner_tw.tween_interval(3.5)
+	_banner_tw.tween_property(_banner, "modulate:a", 0.0, 0.5)
 	if _log:
 		print("COPS banner %s %s" % [title, "  ·  ".join(parts)])
