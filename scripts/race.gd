@@ -230,6 +230,13 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("/tmp/pause.png")
 		print("PAUSE player kmh %.0f skid %.2f smoke %s trails %s" % [player.speed_abs * 3.6, player.skid, player.get_meta("smoke").emitting, trails != null])
+		if OS.get_environment("APEX_PAUSESHOT") == "credits":
+			# test hook (build 153): the Credits page from the pause menu
+			_pause_credits()
+			await get_tree().create_timer(0.5, true, false, true).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/pause_credits.png")
+			print("CREDITS SHOT saved")
 		if OS.get_environment("APEX_PAUSESHOT") == "tile":
 			# test hook (Race screen pictures, build 113): a clean photo mode frame of car
 			# APEX_TILECAR (place in the car list, 0 = you) from APEX_TILECAM
@@ -3410,6 +3417,7 @@ func _pause_menu() -> void:
 	if cfg.mode != "champ":
 		v.add_child(UI.button("Restart", func(): game.go_scene("res://scenes/race.tscn")))
 	v.add_child(UI.button("Settings", _pause_settings))
+	v.add_child(UI.button("Credits", _pause_credits))
 	# the frozen moment as a photo: free camera round any car (update 69)
 	if phase != "loading" and not cars.is_empty():
 		v.add_child(UI.button("Photo mode", _pause_photo))
@@ -3511,6 +3519,65 @@ func _pause_settings() -> void:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.add_child(v)
 	SettingsPanel.add_rows(v, game, true)
+	UI.fade_in(p, 0.12)
+	_pad_focus_in.call_deferred(paused_ui)
+
+
+## Credits (build 153): the music by other artists, each with its licence, and the other things the
+## game uses that aren't its own. Opened from the pause menu; Back returns to it.
+func _pause_credits() -> void:
+	for c in paused_ui.get_children():
+		c.queue_free()
+	var vs := get_viewport().get_visible_rect().size
+	var w := minf(680.0, vs.x - 40.0)
+	var p := UI.panel(Vector4(28, 22, 28, 22), UI.PANEL, 22)
+	p.position = Vector2((vs.x - w) * 0.5, 20)
+	p.size = Vector2(w, vs.y - 40)
+	paused_ui.add_child(p)
+	var outer := UI.vbox(12)
+	p.add_child(outer)
+	var top := UI.hbox(10)
+	top.add_child(UI.heading("Credits", 40))
+	top.add_child(UI.spacer(0, 0, true))
+	top.add_child(UI.button("Back", _pause_menu, true, 120, 46))
+	outer.add_child(top)
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	outer.add_child(sc)
+	var v := UI.vbox(6)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(v)
+	var section := func(t: String) -> void:
+		v.add_child(UI.spacer(0, 8))
+		v.add_child(UI.label(t.to_upper(), 16, UI.ACCENT, UI.display(700)))
+	var item := func(title: String, sub: String) -> void:
+		var l := UI.label(title, 18, UI.TEXT, UI.body(600))
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(l)
+		var m := UI.label(sub, 14, UI.MUTED)
+		m.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(m)
+	section.call("Freeway Loop music")
+	var tracks: Array = game.music.freeway_tracks if game.music else []
+	for t in tracks:
+		var src := str(t.source)
+		var where := "incompetech.com" if src.begins_with("incompetech") else "Wikimedia Commons"
+		if src.contains("cut"):
+			where += "  ·  32-bar cut"
+		item.call("\"%s\"  ·  %s" % [t.title, t.artist], "%s  ·  %s" % [t.licence, where])
+	var note := UI.label("Kevin MacLeod tracks: \"Title\" Kevin MacLeod (incompetech.com), licensed under Creative Commons: By Attribution 4.0 License, creativecommons.org/licenses/by/4.0. CC BY 3.0: creativecommons.org/licenses/by/3.0. The Commons beats are 32-bar cuts with a fade; every track is level-matched to the soundtrack.", 13, UI.MUTED)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(note)
+	section.call("Soundtrack")
+	item.call("Original music", "Made for the game: the menu and race playlists.")
+	section.call("Sound")
+	item.call("Police siren", "Cut from \"Whelen.ogg\" on Wikimedia Commons, CC0 (public domain).")
+	item.call("Police radio", "Lines written for the game, voiced with Kokoro TTS (Apache 2.0) and put through a radio filter.")
+	section.call("Vehicles")
+	item.call("Police cars", "Lowpoly Vehicle Mega Pack (Emergency & Service).")
+	section.call("Fonts")
+	item.call("Inter and Barlow Condensed", "SIL Open Font License 1.1.")
 	UI.fade_in(p, 0.12)
 	_pad_focus_in.call_deferred(paused_ui)
 

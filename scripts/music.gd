@@ -202,7 +202,7 @@ func _next() -> void:
 			_title = t[1]
 	for t in freeway_tracks:
 		if str(t.id) == id:
-			_title = "%s  ·  %s  (%s)" % [t.title, t.artist, t.licence]
+			_title = "%s  ·  %s" % [t.title, t.artist]
 	print("Music: ", _title, " (", _mode, ")")
 	now_playing.emit(_title)
 
