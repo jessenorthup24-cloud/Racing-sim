@@ -678,6 +678,33 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			print("HUBUSE %s space=%s pos=%s" % [parts[1], hub.space, hub.player.global_position])
 			n += 1
 			continue
+		if parts[0] == "hubdoor":
+			# hubdoor: the shop's doors back to the hall (build 156): facing them, swinging open,
+			# into the hall, and back in through them
+			_go("home")
+			hub.spawn("customs", hub._cw(0, 3.6), Vector3(0, 0, 1))
+			hub_space_changed("customs")
+			for i in 40:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_door_0shop.png" % n)
+			hub._travel("hall")
+			await get_tree().create_timer(0.3).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_door_1open.png" % n)
+			await get_tree().create_timer(1.6).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_door_2hall.png" % n)
+			hub._travel("customs")
+			await get_tree().create_timer(1.0).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_door_3in.png" % n)
+			await get_tree().create_timer(1.2).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_door_4shut.png" % n)
+			print("HUBDOOR space=%s pos=%s" % [hub.space, hub.player.global_position])
+			n += 1
+			continue
 		if parts[0] == "hubmove":
 			# hubmove:<turn|strafe|run|jump>: a frame in the middle of the move, from the side
 			_go("home")
@@ -1457,6 +1484,10 @@ func _place_cam() -> void:
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
 		return
+	# build 156 (Jesse: "Show the board instead"): the Race page looks at the race board on the
+	# hall's back wall, not the car on the stand
+	if page == "race" and hub != null and menu_board_cam():
+		return
 	if _stage != Transform3D():
 		d = minf(d, 8.5)
 	cam.position = _stage * Vector3(-d * 0.62, d * CAM_RISE, d * 0.78)
@@ -1465,6 +1496,20 @@ func _place_cam() -> void:
 	# puts it in the middle, a little up from the car strip along the bottom
 	cam.h_offset = -(_cam_len * 0.62 + 1.6) * (1.0 - _cam_center)
 	cam.v_offset = -0.035 * d * _cam_center
+
+
+## The showroom camera on the race board, framed above the Race page's mode cards.
+func menu_board_cam() -> bool:
+	if not hub.has_method("board_view"):
+		return false
+	var v: Array = hub.board_view()
+	if v.is_empty():
+		return false
+	cam.global_position = v[0]
+	cam.look_at(v[1], Vector3.UP)
+	cam.h_offset = 0.0
+	cam.v_offset = 0.0
+	return true
 
 
 func show_car(id: String) -> void:
@@ -1686,7 +1731,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventScreenTouch:
 		var vs := get_viewport().get_visible_rect().size
-		if page == "dealer" or page == "race":
+		if page == "race" and hub:
+			_dragging = false   # the Race page looks at the board, no car to turn (build 156)
+		elif page == "dealer" or page == "race":
 			_dragging = event.pressed and event.position.y > 190 and event.position.y < vs.y - 300
 		elif page == "garage":
 			_dragging = event.pressed and event.position.x > vs.x * 0.47 and event.position.y > 130 and event.position.y < vs.y - 150
@@ -2436,6 +2483,10 @@ func _go(p: String) -> void:
 		keep = _page_sc.scroll_vertical
 	page = p
 	_hub_on(p == "home")
+	if p != "home" and cam:
+		if hub and hub.has_method("race_lit"):
+			hub.race_lit(p == "race")
+		_place_cam()   # the Race page's board view on and off (build 156)
 	for k in nav_buttons:
 		var b: Button = nav_buttons[k]
 		UI.paint(b, k == _nav_key(p), Color(0, 0, 0, 0), 10, Vector4(14, 8, 14, 8), UI.TEXT, Color(0, 0, 0, 0), Color(0, 0, 0, 0), UI.MUTED)

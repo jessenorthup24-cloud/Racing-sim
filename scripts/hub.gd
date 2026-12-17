@@ -33,6 +33,7 @@ signal use_station(action: String)
 ## board on the far wall, in the hall's own frame
 const DESK_Z := -29.0      # the dealer's desk and the trophy cabinet, either side of the aisle
 const LOUNGE_Z := -22.5    # the locker and the lounge, just in front of them
+const BOARD_CAM := Vector3(-22.0, 3.0, 3.0)   # Race page camera: hall z, height, aim height on the board (build 156)
 const DOOR_X := 10.0       # the doors to Lo-Fi Customs, in the far wall right of the race board, past the trophies
 const CUSTOMS_AT := Vector3(0, 0, 420)   # the shop stands far off in the same world, out of sight
 const CUSTOMS_FLOOR := 0.18
@@ -68,6 +69,7 @@ var _turn_then := Callable()
 var _jump_t := 0.0
 var _side_w := 0.0
 var turns_played := 0       # for the hub test
+var _race_lit: Array = []   # the race board's screen and RACE sign, kept on behind the Race page (build 156)
 var shots_taken := 0        # Race/Tune by a car sent the player to a station (build 155, for the hub test)
 # build 147 (Jesse: "switch to a normal virtual joystick and interact button for movement")
 const JOY_R := 95.0
@@ -164,6 +166,21 @@ func _hdir(x: float, z: float) -> Vector3:
 
 func _cw(x: float, z: float, y := 0.0) -> Vector3:
 	return CUSTOMS_AT + Vector3(x, CUSTOMS_FLOOR + y, z)
+
+
+## Where the showroom camera stands to look at the race board behind the Race page (build 156):
+## [camera position, look-at point], or [] before the hall is built.
+func board_view() -> Array:
+	if menu._hall_pivot == null:
+		return []
+	return [_hw(0, BOARD_CAM.x, BOARD_CAM.y), _hw(0, -38.15, BOARD_CAM.z)]
+
+
+## The race board's screen and sign on or off while a page is open (the walking view shows them all).
+func race_lit(on: bool) -> void:
+	for n in _race_lit:
+		if is_instance_valid(n):
+			(n as Node3D).visible = on
 
 
 func floor_y(sp: String) -> float:
@@ -457,8 +474,9 @@ func _hall_props() -> void:
 	hall.add_child(rb)
 	_box(rb, Vector3(8.4, 4.4, 0.16), Vector3(0, 3.4, 0), "dark")
 	_screen(rb, "race", Vector2(8.0, 4.0), Vector3(0, 3.4, 0.09), Vector2i(1024, 512))
+	_race_lit = [_signs[_signs.size() - 1]]
 	_box(rb, Vector3(8.4, 0.05, 0.1), Vector3(0, 1.17, 0.1), "glow")
-	_sign(rb, "RACE", Vector3(0, 6.1, 0.1), 120, Color(1.0, 0.35, 0.28))
+	_race_lit.append(_sign(rb, "RACE", Vector3(0, 6.1, 0.1), 120, Color(1.0, 0.35, 0.28)))
 	_station("race", "hall", _hw(0, -33.0), _hdir(0, -1), _hw(0, -38.15, 3.4), 4.2, "race", "Race")
 	var gb := Node3D.new()
 	gb.position = Vector3(-6.4, 0, -38.7)
@@ -510,12 +528,25 @@ func _hall_props() -> void:
 ## cyan strip each, a dark passage behind, and the shop's neon over it. _door_swing opens them.
 var _door_l: Node3D
 var _door_r: Node3D
+var _shop_door_l: Node3D   # the same doors on the shop's side, back to the hall (build 156)
+var _shop_door_r: Node3D
 
 func _customs_door(hall: Node3D) -> void:
+	var lr := _double_doors(hall, Vector3(DOOR_X, 0, -38.62), 0.0, "LO-FI CUSTOMS", "CustomsDoor")
+	_door_l = lr[0]
+	_door_r = lr[1]
+
+
+## A pair of swinging doors in a wall (build 154, both sides from 156): the frame, a dark lit
+## passage behind, two leaves hung on their outer edges, a floor line and a neon sign. Returns
+## the two hinges [left, right]; the doors face the node's +z.
+func _double_doors(parent: Node3D, at: Vector3, yaw: float, label: String, nm: String, glow := 0.35) -> Array:
 	var dr := Node3D.new()
-	dr.name = "CustomsDoor"
-	dr.position = Vector3(DOOR_X, 0, -38.62)
-	hall.add_child(dr)
+	dr.name = nm
+	dr.position = at
+	dr.rotation.y = yaw
+	parent.add_child(dr)
+	var out := [null, null]
 	const W := 2.6    # the opening
 	const H := 3.1
 	# the passage behind: dark, with a cool glow deep in it, so open doors show a way through
@@ -524,7 +555,7 @@ func _customs_door(hall: Node3D) -> void:
 	bm.albedo_color = Color(0.01, 0.015, 0.02)
 	bm.emission_enabled = true
 	bm.emission = Color(0.1, 0.45, 0.6)
-	bm.emission_energy_multiplier = 0.35
+	bm.emission_energy_multiplier = glow
 	back.material_override = bm
 	# the frame
 	_box(dr, Vector3(W + 0.44, 0.22, 0.34), Vector3(0, H + 0.11, 0), "dark")
@@ -548,24 +579,25 @@ func _customs_door(hall: Node3D) -> void:
 		_box(hinge, Vector3(lw - 0.36, H * 0.55, 0.075), Vector3(-side * lw * 0.5, H * 0.6, 0), "glass")
 		var bar := _box(hinge, Vector3(0.05, 1.1, 0.05), Vector3(-side * (lw - 0.14), 1.15, 0.07), "steel")
 		bar.material_override = cyan
-		if side < 0.0:
-			_door_l = hinge
-		else:
-			_door_r = hinge
+		out[0 if side < 0.0 else 1] = hinge
 	# a line of light on the floor in front, and the sign over it
 	var fl := _box(dr, Vector3(W, 0.01, 0.06), Vector3(0, 0.006, 0.45), "dark")
 	fl.material_override = cyan
-	_sign(dr, "LO-FI CUSTOMS", Vector3(0, H + 0.75, 0.2), 64, Color(0.4, 0.9, 1.0), true)
+	_sign(dr, label, Vector3(0, H + 0.75, 0.2), 64, Color(0.4, 0.9, 1.0), true)
+	return out
 
 
-## Swing the doors open (into the hall) or shut.
-func _door_swing(open: bool, secs := 0.45) -> void:
-	if _door_l == null:
+## Swing the doors open (toward the room they face) or shut: the hall's, or with shop the
+## shop's own pair back to the hall.
+func _door_swing(open: bool, secs := 0.45, shop := false) -> void:
+	var l: Node3D = _shop_door_l if shop else _door_l
+	var r: Node3D = _shop_door_r if shop else _door_r
+	if l == null or r == null:
 		return
 	var a := deg_to_rad(100.0) if open else 0.0
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT if open else Tween.EASE_OUT)
-	tw.tween_property(_door_l, "rotation:y", -a, secs)
-	tw.tween_property(_door_r, "rotation:y", a, secs)
+	tw.tween_property(l, "rotation:y", -a, secs)
+	tw.tween_property(r, "rotation:y", a, secs)
 
 
 ## Fill the live screens: the race board, the goals board and the dealer's monitor.
@@ -594,7 +626,7 @@ func refresh_boards() -> void:
 		var cur: String = game.current()
 		if cur != "":
 			v.add_child(UI.label("Driving: %s" % game.base(cur).name, 30, UI.MUTED, UI.body(600)))
-		var ev := UI.label("Tap the board to pick an event", 26, UI.GOLD, UI.body(600))
+		var ev := UI.label("Pick an event", 26, UI.GOLD, UI.body(600))
 		v.add_child(ev)
 		var stripe := ColorRect.new()
 		stripe.color = UI.ACCENT
@@ -752,7 +784,14 @@ func _build_customs() -> void:
 	prop("plant_leafy", _customs, Vector3(10.2, CUSTOMS_FLOOR, -4.5))
 	_station("toolbox", "customs", _cw(-4.2, -5.4), Vector3(0, 0, -1), _cw(-4.2, -7.0, 0.9), 2.6, "garage", "Tuning")
 	_station("office", "customs", _cw(4.3, -3.4), Vector3(0.4, 0, -1).normalized(), _cw(6.6, -6.4, 1.2), 1.8, "dealer", "Dealer")
-	_station("to_hall", "customs", _cw(0, 6.9), Vector3(0, 0, 1), _cw(0, 7.9, 2.0), 3.0, "hall", "Garage")
+	# build 156 (Jesse: "Lo fi customs needs the same double doors inside that it has to access
+	# them from the garage"): the hall's doors, in the wall between the roll-up doors
+	var lr := _double_doors(_customs, Vector3(0, CUSTOMS_FLOOR, 7.6), PI, "GARAGE", "HallDoor", 0.08)
+	_shop_door_l = lr[0]
+	_shop_door_r = lr[1]
+	for mi in (_customs.get_node("HallDoor") as Node3D).find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).layers = CUSTOMS_LAYER | 1
+	_station("to_hall", "customs", _cw(0, 6.4), Vector3(0, 0, 1), _cw(0, 7.6, 1.6), 3.0, "hall", "Garage")
 
 
 ## Jesse: "You will have to upgrade the graphics a bit." The shop's materials are flat colours:
@@ -1531,25 +1570,24 @@ func _shoot_to(sid: String) -> void:
 ## Through the doors: the roll-up doors lift, a fade, and the other place.
 func _travel(to: String) -> void:
 	_busy = true
-	if to == "hall" and _customs_anim and _customs_anim.has_animation("Door_Open"):
-		_customs_anim.play("Door_Open")
-	if to == "customs":
-		_door_swing(true)
+	# through a pair of swinging doors either way (build 156): the roll-up doors stay down
+	_door_swing(true, 0.45, to == "hall")
 	var tw := create_tween()
 	tw.tween_interval(0.35)
 	tw.tween_property(_fade, "color:a", 1.0, 0.35)
 	tw.tween_callback(func():
-		if to == "customs" and _customs_anim and _customs_anim.has_animation("Door_Close"):
-			_customs_anim.play("Door_Close")
-			_customs_anim.seek(_customs_anim.current_animation_length, true)
 		if to == "hall":
 			# out through the shop's doors in the far wall, which swing shut behind
+			_door_swing(false, 0.01, true)
 			spawn("hall", _hw(DOOR_X, -36.2), _hdir(0, 1))
 			_door_swing(true, 0.01)
 			get_tree().create_timer(0.55).timeout.connect(func(): _door_swing(false, 0.6))
 		else:
+			# in through the shop's own pair, which swing shut behind
 			_door_swing(false, 0.01)
-			spawn(to)
+			spawn(to, _cw(0, 5.2), Vector3(0, 0, -1))
+			_door_swing(true, 0.01, true)
+			get_tree().create_timer(0.55).timeout.connect(func(): _door_swing(false, 0.6, true))
 		menu.hub_space_changed(to))
 	tw.tween_interval(0.15)
 	tw.tween_property(_fade, "color:a", 0.0, 0.4)

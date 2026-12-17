@@ -37,24 +37,55 @@ static func colour_name(list: Array, hx: String) -> String:
 
 ## The pool of light on the road: bright under the middle of the car, fading softly out past
 ## its edges. The colour is baked in: the mobile renderer doesn't tint a decal's light by its modulate.
+## Build 156 (Jesse: "Issue with how neons display on the ground"): a rounded oval with a long soft falloff
+## that eases to zero at the decal's edge, so no part of the pool reads as a box.
 static func _pool_texture(hx: String) -> Texture2D:
 	if not _tex.has(hx):
 		var col := Color(hx)
-		var n := 64
+		var n := 128
 		var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 		for y in n:
 			for x in n:
-				var u := absf((x + 0.5) / n * 2.0 - 1.0)
-				var v := absf((y + 0.5) / n * 2.0 - 1.0)
-				# a rounded rectangle core with a long soft falloff, no hard rim
-				var d := Vector2(maxf(u - 0.35, 0.0) / 0.65, maxf(v - 0.5, 0.0) / 0.5).length()
-				var a := clampf(1.0 - d, 0.0, 1.0)
-				a = a * a * (3.0 - 2.0 * a)
-				a *= a
+				var u := (x + 0.5) / n * 2.0 - 1.0
+				var v := (y + 0.5) / n * 2.0 - 1.0
+				# a rounded oval, full under the body and easing out to nothing at the edge
+				var r := pow(pow(absf(u), 2.4) + pow(absf(v), 2.4), 1.0 / 2.4)
+				var a := 1.0 - smoothstep(0.3, 1.0, r)
+				a = a * (0.6 + 0.4 * a)
 				img.set_pixel(x, y, Color(col.r * a, col.g * a, col.b * a, 1.0))
 		img.generate_mipmaps()
 		_tex[hx] = ImageTexture.create_from_image(img)
 	return _tex[hx]
+
+
+## The car body's footprint in the model's own frame: [centre, size] from its meshes, so the pool
+## sits under the body even where a model's origin or spec dims are off (build 156).
+static func _footprint(model: Node3D, dims: Dictionary) -> Array:
+	var box := AABB()
+	var first := true
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var g := mi as MeshInstance3D
+		if g.mesh == null or not g.visible:
+			continue
+		var nm := str(g.name).to_lower()
+		if "wheel" in nm or "tyre" in nm or "tire" in nm or "rim" in nm:
+			continue
+		var xf := Transform3D.IDENTITY
+		var nd: Node = g
+		while nd != null and nd != model:
+			if nd is Node3D:
+				xf = (nd as Node3D).transform * xf
+			nd = nd.get_parent()
+		if nd != model:
+			continue
+		var b := xf * g.mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	var w: float = float(dims.get("width", 1.9))
+	var l: float = float(dims.get("length", 4.4))
+	if first or box.size.x < 0.8 or box.size.z < 1.5:
+		return [Vector3(0, 0, -(float(dims.get("front", 2.2)) + float(dims.get("rear", -2.2))) * 0.5), Vector3(w, 1.3, l)]
+	return [box.get_center(), Vector3(minf(box.size.x, w * 1.2), box.size.y, minf(box.size.z, l * 1.2))]
 
 
 ## Put the underglow under a car model (or take it off with hx ""). `dims` is the car's spec.dims.
@@ -77,14 +108,17 @@ static func apply(model: Node3D, dims: Dictionary, hx: String) -> void:
 	if dc == null:
 		dc = Decal.new()
 		dc.name = NODE
-		var w: float = float(dims.get("width", 1.9))
-		var l: float = float(dims.get("length", 4.4))
-		# reaches from a little above the road to well below it, so it lands on the road over
-		# crests and dips and when the body leans; fades out before it climbs onto the bodywork
-		dc.size = Vector3(w * 2.1, 1.1, l * 1.45)
-		dc.position = Vector3(0.0, 0.05, -(float(dims.get("front", 2.2)) + float(dims.get("rear", -2.2))) * 0.5)
-		dc.upper_fade = 0.9
-		dc.lower_fade = 0.5
+		var fp := _footprint(model, dims)
+		var w: float = fp[1].x
+		var l: float = fp[1].z
+		# centred under the body (build 156); a little wider and longer than it so the light
+		# spills out past the sills, and reaching from just above the road to below it, so it
+		# lands on the road over crests and dips and when the body leans
+		dc.size = Vector3(w + 1.9, 1.0, l + 1.6)
+		dc.position = Vector3(fp[0].x, 0.05, fp[0].z)
+		dc.upper_fade = 0.6
+		dc.lower_fade = 0.6
+		dc.normal_fade = 0.55   # only on ground facing up: not up the kerb faces, walls or barriers
 		dc.cull_mask = 1 | 2   # the road (and the showroom floor), not the cars' own paint layer
 		dc.distance_fade_enabled = true
 		dc.distance_fade_begin = 70.0
@@ -98,4 +132,4 @@ static func apply(model: Node3D, dims: Dictionary, hx: String) -> void:
 		var g := mi as MeshInstance3D
 		g.layers = (g.layers & ~1) | CAR_LAYER
 	dc.texture_emission = _pool_texture(hx)
-	dc.emission_energy = 0.75 if hx != "ffffff" else 0.45
+	dc.emission_energy = 1.0 if hx != "ffffff" else 0.6

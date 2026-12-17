@@ -745,7 +745,7 @@ func _make_car(id: String, is_player: bool, driver: String, skill: float, aggr: 
 	if is_player:
 		preload("res://scripts/car_paint.gd").repaint(c.model, id, game.paint(id))
 		preload("res://scripts/car_decals.gd").apply(c.model, game.decals(id))
-		CarGlow.apply(c.model, sp.dims, game.glow(id))
+		CarGlow.apply(c.model, sp.dims, OS.get_environment("APEX_GLOW") if OS.get_environment("APEX_GLOW") != "" else game.glow(id))
 		c.nos_hex = game.flame(id)
 	elif stl.is_empty():
 		c.nos_hex = CarGlow.FLAME[absi(hash(driver)) % CarGlow.FLAME.size()][0]
