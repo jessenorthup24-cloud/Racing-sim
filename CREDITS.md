@@ -2,7 +2,7 @@
 
 ## Freeway Loop music (assets/music/freeway, build 152)
 
-Hip hop instrumentals by other artists, used under the licences below. Each one is credited on screen as it starts.
+Hip hop instrumentals by other artists, used under the licences below. Each one is credited in the game under Pause ▸ Credits; its title and artist also show as it starts.
 Every track was level-matched (-15 LUFS) and re-encoded; the Commons beats are 32-bar cuts with a fade-out
 (cut by the mp2ifsm project from the Commons originals).
 
