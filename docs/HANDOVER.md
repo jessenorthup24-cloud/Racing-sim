@@ -6,10 +6,10 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 
 ## Where things live
 
-- Game source: github.com/jessenorthup24-cloud/Racing-sim, branch main (builds 133 to 141 were
-  made on claude/determined-fermi-o03ei4 and merged into main on 2026-12-15). Work on a session
-  branch, then merge it into main when Jesse says so, so main always carries the latest build.
-  Check that data/build.json on main matches the manifest's build before starting.
+- Game source: github.com/jessenorthup24-cloud/Racing-sim. Builds 142 to 160 live on branch
+  claude/graphics; main is still at build 141 (builds 133 to 141 were merged on 2026-12-15).
+  Work on claude/graphics (or a session branch off it) and merge into main only when Jesse says.
+  Check data/build.json on claude/graphics against the manifest's build before starting.
 - Update packs: github.com/jessenorthup24-cloud/racing-sim-updates. The phone reads
   `manifest.json` there and downloads `packs/build-N.pck`; a card in the menu offers Download and
   Restart now.
@@ -28,7 +28,17 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
   files at .signing/atr-release.p12 (password in .signing/atr-release.pass). Don't make another
   key, and don't change scripts/boot.gd (the OTA loader inside the APK) without a new APK that
   Jesse installs.
-- Check the pack loads on the base pack ("OTA pack loaded: build N") before pushing the manifest.
+- The 0.2.0 base pack is cached at /mnt/project-files/atr/base-0.2.0.pck (exported from 72828f0;
+  the clone is shallow, so `git fetch --depth 1 origin <sha>` before exporting it again).
+- Check the pack loads on the base pack ("OTA pack loaded: build N") before pushing the manifest:
+  copy it to user://ota/game.pck with game.json {"build": N} and run `godot --headless
+  --main-pack base.pck`. After pushing, check the manifest and the pack's sha256 from a fresh
+  git clone of racing-sim-updates (raw URLs are cached).
+- Size limit: GitHub refuses any file over 100 MiB, and every pack holds all files changed since
+  the 0.2.0 base, so packs only grow (build 160 is 96.8 MiB). The next big build will not fit:
+  host the pack as a GitHub release asset (2 GB limit) or ship a new APK whose base pack holds
+  today's files. Big data should be stored compressed (the off-road map bins are deflated by
+  tools/pack_offroad_bins.py; baked meshes are saved with ResourceSaver.FLAG_COMPRESS).
 - Add a README bullet and a GAME_MAP item for every build.
 
 ## Testing
@@ -47,6 +57,13 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
   controls=tilt,camera=4 sets settings for menu shots, APEX_CAMS=0,4 switches race camera per shot,
   APEX_CONTROLS=tilt with APEX_TILT_DEG=20 fakes the phone's tilt in a race (horizon tilt).
 - Run the test scripts one at a time: they share user://save.json.
+- Freeway: APEX_MODE=freeway APEX_TRACK=freeway with APEX_FWBOT, APEX_COPS=chase (GAME_MAP 107).
+- Off-Road Playground: APEX_MODE=test APEX_TRACK=offroad APEX_CAR=Off_Trailhound with
+  APEX_OFFROAD=<place> (start place), APEX_OFFROAD_DRIVE="x,z;x,z" (autopilot, logs "DRIVE t"),
+  APEX_OFFROAD_TOUR=4 (rendered: visits all 12 places, logs triangle counts, saves
+  /tmp/shots/or_<place>.png; about 8 minutes under xvfb). tools/test_crawl.gd drives a crawler up
+  a ramp or over rocks. Under xvfb the fps is meaningless (software Vulkan); compare draws/prims.
+- Race board shot: APEX_MENU_SHOTS=race.
 
 ## Data made by tools (rerun after changing cars or scripts/perf.gd)
 
@@ -55,6 +72,18 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 - data/drag_rivals.json (drag rivals matched by quarter mile time): tools/gen_drag_rivals.gd.
 - data/drift_targets.json: tools/calib_drift.gd.
 - Routes: tools/gen_routes.py. Circuits: tools/gen_tracks.py. Music: tools/music.
+- Freeway Loop: tools/gen_freeway.py -> data/tracks/freeway.json.
+- Off-road crawlers: tools/offroad_export.py (Blender, from Jesse's Trucks Buses.blend) and
+  tools/offroad_cars.py (cars.json entries).
+- Off-Road Playground: tools/gen_offroad.py -> data/offroad (runs pack_offroad_bins.py at the
+  end); plants and rocks: tools/bake_offroad_props.gd -> assets/props/offroad.
+
+## Asset licences
+
+- Quaternius Ultimate Nature Pack: CC0, free to use.
+- Stylized Nature Pack Free: its licence says not to resell or share the files themselves. Only
+  meshes baked from it (assets/props/offroad/*.res) go in the repo, never its own FBX or
+  textures. The packs Jesse sent are not in the repo; unpack them outside it to re-bake.
 
 ## Jesse's rules for the game
 

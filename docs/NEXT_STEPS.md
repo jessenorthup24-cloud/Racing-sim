@@ -9,13 +9,22 @@ export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch 
 
 Each OTA pack holds every file changed since the 0.2.0 base, so it only grows: build 159 was 89 MB and build 160 is 97 MB after packing the off-road data (106 MB unpacked, which GitHub refused; sizes as GitHub counts them, in MiB). The next big addition will not fit. Ways out: host the pack as a GitHub release asset (2 GB limit; ota.gd's HTTPRequest follows the redirect, untested on the phone), or ship a new APK whose base pack holds today's files so patches start small again.
 
+## Still open from earlier
+
+- A rare audio crash (seen in 2 of 25 test races around build 105), not yet found.
+- Ideas offered to Jesse and not picked yet: a daily streak bonus and a weekly event (also double daily pay and a shorter Settings page, offered with the menus in build 101).
+
+## Freeway fixes (builds 156-157): check on the phone
+
+The Escaped banner now sits on the left under the score, and police damage only marks the paint. All 16 exits are drivable and the barrier has no gaps. The car's collision box is 90% of the body width in every mode (left as is).
+
 ## Off-Road Playground (build 160): check on the phone
 
 Frame rate on the S24 in the forests (Pinewood Hills and Falls Shelf draw the most: about 1.1 to 1.3 million triangles on Medium on the test box, 0.25 to 0.8 million elsewhere), any hitch when the near plants refill (about 1 ms each on the test box, every 10 m driven), the loading time (rock and trunk colliders take about a second to build), and whether the far tree stand-ins read as trees at a distance. The Low and High quality bands in offroad_park.gd _props are the knobs if fps is short.
 
 ## Off-road crawlers (build 159): check on the phone
 
-Feel of the six crawlers on the S24 (soft springs, body roll, low gears; car.gd mud_tyres and the locked AWD split), the chase camera height behind the tall trucks, and frame time with a six-wheeler in a full grid. The off-road playground map for them is being built next (task "Build an off-road crawler playground").
+Feel of the six crawlers on the S24 (soft springs, body roll, low gears; car.gd mud_tyres and the locked AWD split), the chase camera height behind the tall trucks, and frame time with a six-wheeler in a full grid. Their map is the Off-Road Playground (build 160).
 
 ## Hub stations and dressed bays (build 155): check on the phone
 
