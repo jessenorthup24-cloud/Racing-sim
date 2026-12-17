@@ -108,6 +108,10 @@ func build(r) -> void:
 	var p: Vector3 = fb.at(k, w, 0.6)
 	var f: Vector3 = track.fwd[k]
 	start_xf = Transform3D(Basis.looking_at(f, Vector3.UP), p)
+	if OS.get_environment("APEX_FWSIDE") == "-1":
+		# test hook: start on carriageway B, heading its way
+		var pb: Vector3 = fb.at(k, -w, 0.6)
+		start_xf = Transform3D(Basis.looking_at(-f, Vector3.UP), pb)
 	if OS.get_environment("APEX_FWRAMP") != "":
 		# test hook: start on the first interchange's ramp lane at this distance along it
 		var lane: Array = ics[0].lane
@@ -161,6 +165,8 @@ func reset_pose(car) -> Transform3D:
 	var pos: Vector3 = fb.at(k, lane_w, 0.6)
 	var f: Vector3 = track.fwd[k] * side
 	_lose_chain("RESET")
+	if police:
+		police.abandon()
 	return Transform3D(Basis.looking_at(f, Vector3.UP), pos)
 
 
@@ -168,6 +174,19 @@ func reset_pose(car) -> Transform3D:
 func step(delta: float) -> void:
 	if player == null or _ended:
 		return
+	var _t0 := Time.get_ticks_usec()
+	_step(delta)
+	if _log:
+		prof_us += Time.get_ticks_usec() - _t0
+		prof_n += 1
+
+
+var prof_us := 0
+var prof_n := 0
+var _nm_flip := false
+
+
+func _step(delta: float) -> void:
 	if _bot:
 		_bot_drive(delta)
 	if _end_at > 0.0 and race.race_time > _end_at:
@@ -215,9 +234,11 @@ func step(delta: float) -> void:
 		cruise_pts += add
 		total += add
 	# skills against the traffic
-	if scoring:
-		_near_misses(delta)
-		_draft(delta)
+	_nm_flip = not _nm_flip
+	if scoring and _nm_flip:
+		# 60 times a second is plenty to see a car go past
+		_near_misses(delta * 2.0)
+		_draft(delta * 2.0)
 	# clean streak milestones
 	var mi: bool = race.game.setting("units") != "kmh"
 	var at_m: float = (STREAK_MI[streak_k] * 1609.344 if mi else STREAK[streak_k] * 1000.0) if streak_k < STREAK.size() else 1e12
@@ -243,11 +264,25 @@ func step(delta: float) -> void:
 			var act: Array = traffic.active()
 			var onr := 0
 			var wr := 0
+			var near_ahead := 0
+			var own_side := 0
+			for veh in act:
+				var dd: float = veh.pos.distance_to(player.global_position)
+				if veh.mode == 0 and traffic._player_main.has("side") and veh.side == int(traffic._player_main.side):
+					own_side += 1
+					if dd < 300.0:
+						near_ahead += 1
+			print("FWDENS own side %d, within 300 m %d, parked %d" % [own_side, near_ahead, traffic.vehicles.size() - act.size()])
 			for veh in act:
 				if veh.mode == 1:
 					onr += 1
 				elif veh.mode == 2:
 					wr += 1
+			print("FWPROF traffic %.0f us/step  mode+police %.0f us/step" % [float(traffic.prof_us) / maxi(traffic.prof_n, 1), float(prof_us) / maxi(prof_n, 1)])
+			traffic.prof_us = 0
+			traffic.prof_n = 0
+			prof_us = 0
+			prof_n = 0
 			print("FW t%.0f kmh %.0f lane %d score %d chain %d x%.2f near %d wrecks %d streak %.1f km dist %.1f km | traffic %d active, %d on ramps, %d wrecks %s" % [
 				race.race_time, kmh, _bot_lane, int(total), int(chain), mult, near_misses, wrecks, streak / 1000.0, distance / 1000.0,
 				act.size(), onr, wr, str(traffic.stats)])
@@ -415,7 +450,10 @@ func _on_crash(_veh, strength: float) -> void:
 func _on_touch(_veh, _strength: float) -> void:
 	touches += 1
 	police.on_player_touch()
-	if mult > 1.0:
+	if _strength >= 0.9:
+		# into a wreck at speed
+		_lose_chain("CRASH")
+	elif mult > 1.0:
 		mult = maxf(1.0, mult - 1.0)
 		_popup("CONTACT", "Multiplier down", UI.BAD)
 	var sfx: Node = race.get_node_or_null("/root/Sfx")
@@ -439,7 +477,7 @@ func _on_impact(_c, strength: float, _pos: Vector3, other) -> void:
 func _bot_drive(delta: float) -> void:
 	var p: Vector3 = player.global_position
 	# stuck (a wreck or a wall): reset, as a player would
-	_bot_stuck = _bot_stuck + delta if player.speed_abs < 2.0 and race.phase == "racing" else 0.0
+	_bot_stuck = _bot_stuck + delta if player.speed_abs < 2.0 and race.phase == "racing" and OS.get_environment("APEX_BOTV") != "0" else 0.0
 	if _bot_stuck > 4.0:
 		_bot_stuck = 0.0
 		print("FWBOT reset at ", p)
@@ -470,6 +508,7 @@ func _bot_drive(delta: float) -> void:
 	var i: int = track.nearest(p, 6)
 	var fw: Dictionary = track.fw
 	var w: float = (p - track.pts[i]).dot(track.right[i])
+	var bs := 1.0 if w >= 0.0 else -1.0   # the carriageway the bot is on
 	_bot_t -= delta
 	var target_v := float(OS.get_environment("APEX_BOTV")) if OS.get_environment("APEX_BOTV") != "" else 52.0
 	# traffic ahead in my lane: pick the lane with the most room
@@ -478,12 +517,12 @@ func _bot_drive(delta: float) -> void:
 		var best_lane := _bot_lane
 		var best_room := -1.0
 		for ln in range(maxi(0, _bot_lane - 1), mini(3, _bot_lane + 1) + 1):
-			var lw: float = float(fw.lane_c[ln])
+			var lw: float = float(fw.lane_c[ln]) * bs
 			var room := 300.0
 			for veh in traffic.active():
-				if veh.mode != 0 or veh.side != 1:
+				if veh.mode != 0 or veh.side != int(bs):
 					continue
-				var d: float = traffic.gap_main(1, float(i), veh.ci)
+				var d: float = traffic.gap_main(int(bs), float(i), veh.ci)
 				if d > -6.0 and absf(veh.w - lw) < 2.6:
 					room = minf(room, d)
 			if ln == _bot_lane:
@@ -492,12 +531,12 @@ func _bot_drive(delta: float) -> void:
 				best_room = room
 				best_lane = ln
 		_bot_lane = best_lane
-	var lw2: float = float(fw.lane_c[_bot_lane])
+	var lw2: float = float(fw.lane_c[_bot_lane]) * bs
 	var ahead_gap := 300.0
 	var ahead_v := 60.0
 	for veh in traffic.active():
-		if veh.mode == 0 and veh.side == 1 and absf(veh.w - w) < 2.4:
-			var d: float = traffic.gap_main(1, float(i), veh.ci) - veh.length * 0.5 - 2.3
+		if veh.mode == 0 and veh.side == int(bs) and absf(veh.w - w) < 2.4:
+			var d: float = traffic.gap_main(int(bs), float(i), veh.ci) - veh.length * 0.5 - 2.3
 			if d > 0.0 and d < ahead_gap:
 				ahead_gap = d
 				ahead_v = veh.v
@@ -505,7 +544,7 @@ func _bot_drive(delta: float) -> void:
 	var e: float = w - lw2
 	var f: Vector3 = -player.global_transform.basis.z
 	var h := f.dot(rt)
-	player.in_steer = clampf(-0.09 * e - 1.4 * h, -0.6, 0.6)
+	player.in_steer = clampf(bs * (-0.09 * e - 1.4 * h), -0.6, 0.6)
 	var v: float = player.speed_abs
 	var want := target_v if ahead_gap > 60.0 else minf(target_v, ahead_v + ahead_gap * 0.35)
 	player.in_throttle = 1.0 if v < want - 1.0 else (0.3 if v < want else 0.0)
@@ -615,6 +654,23 @@ func _update_hud(delta: float) -> void:
 	elif not on_main and player.speed_abs > 3.0:
 		warn = ""
 	_warn_l.text = warn
+
+
+## The pause screen's line: score, money, and any chase on.
+func pause_line() -> String:
+	var t := "%s points  ·  $%s  ·  clean %s" % [GameS.fmt_money(int(total)), GameS.fmt_money(cash()), race.game.dist_text(streak)]
+	if police and police.state != police.IDLE:
+		t += "\nPolice chase on (Heat %d): ending the drive now gives up the escape bonus" % police.heat
+	return t
+
+
+## Hitting a police car: as hitting traffic (freeway_police.gd).
+func hit_police(rel: float) -> void:
+	if rel > 6.0:
+		_lose_chain("HIT POLICE")
+	elif mult > 1.0:
+		mult = maxf(1.0, mult - 1.0)
+		_popup("CONTACT", "Multiplier down", UI.BAD)
 
 
 ## What the drive pays so far: the score, and any police escapes.

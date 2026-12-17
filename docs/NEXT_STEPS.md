@@ -7,12 +7,12 @@ export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch 
 
 ## Freeway Loop (build 151): check on the phone
 
-Frame time on the S24 with traffic (freeway_traffic.gd target_count by quality: 24/36/46) by day and
+Frame time on the S24 with traffic (freeway_traffic.gd target_count by quality: 28/42/54; FWPROF in test runs prints traffic and police step cost) by day and
 at night (traffic glints and headlight pools add a draw each), and the build time while it loads
 (the road and scenery are made at load, about 2 s on a desktop). Feel: traffic speeds (LANE_V,
 TRUCK_V), how often they change lanes and exit, near miss reach (NEAR_GAP 1.5 m), the chain
 (BANK_GAP 5 s, MULT_STEP 0.25) and the pay (PAY_RATE 0.06 dollars a point in class D). Police chase feel: freeway_police.gd's exports (unit speed by Heat, reaction delay, cooldown times, rewards). Ideas not
-done: civilians pulling over for sirens, units following onto the ramps, a freight train on the rail bridge, traffic on the street bridges, rain on the
+done: units following onto the ramps, a freight train on the rail bridge, traffic on the street bridges, rain on the
 freeway, a minimap with the exits.
 
 ## Builds 149-150: check on the phone

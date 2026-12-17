@@ -476,13 +476,10 @@ func _commit(acc: Acc, mat: Material, body: StaticBody3D = null, shadows := fals
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	b.add_child(mi)
 	if body:
-		var faces := PackedVector3Array()
-		faces.resize(acc.ix.size())
-		for k in acc.ix.size():
-			faces[k] = acc.v[acc.ix[k]]
+		# the collision shape from the mesh itself, built natively (a loop here over a million
+		# indices was most of the build time)
 		var cs := CollisionShape3D.new()
-		var sh := ConcavePolygonShape3D.new()
-		sh.set_faces(faces)
+		var sh := am.create_trimesh_shape()
 		sh.backface_collision = true
 		cs.shape = sh
 		body.add_child(cs)
@@ -512,24 +509,37 @@ func build(builder) -> void:
 	road_body.name = "FreewayRoad"
 	wall_body = b._static_body(0)
 	wall_body.name = "FreewayWalls"
-	var t0 := Time.get_ticks_msec()
+	var tm := [Time.get_ticks_msec()]
+	var parts := []
+	var lap := func(nm: String):
+		var now := Time.get_ticks_msec()
+		parts.append("%s %d" % [nm, now - int(tm[0])])
+		tm[0] = now
 	_index_keepoff()
+	lap.call("keep")
 	_carriageways()
+	lap.call("road")
 	_median()
 	_outer()
 	_flush_accs()
+	lap.call("barriers")
 	for ic in fw.ics:
 		_interchange(ic)
+	lap.call("ramps")
 	for br in fw.bridges:
 		_bridge(br)
+	lap.call("bridges")
 	_signs()
+	lap.call("signs")
 	_lamps()
-	var t1 := Time.get_ticks_msec()
 	_landscape()
+	lap.call("landscape")
 	_city()
 	_city_lights()
+	lap.call("city")
 	_far()
-	print("FREEWAY built road %d ms, scenery %d ms, %d signs" % [t1 - t0, Time.get_ticks_msec() - t1, sign_count])
+	lap.call("far")
+	print("FREEWAY built (ms) %s, %d signs" % [", ".join(parts), sign_count])
 
 
 func _shader(code: String, params: Dictionary = {}, cel := true) -> ShaderMaterial:
@@ -788,7 +798,11 @@ func _median() -> void:
 		var outd := PackedVector3Array()
 		var ups := PackedVector3Array()
 		var vs := PackedFloat32Array()
-		for k in range(c0, c1 + 1):
+		# every 4 m is plenty for a barrier on bends of 800 m and more
+		var ks := range(c0, c1 + 1, 2)
+		if ks[ks.size() - 1] != c1:
+			ks.append(c1)
+		for k in ks:
 			base.append(at(k, 0.0, -0.02))
 			outd.append(track.right[_i(k)])
 			ups.append(Vector3.UP)
@@ -840,7 +854,13 @@ func _outer() -> void:
 			var c := 0
 			while c < run.size() - 1:
 				var c1 := mini(c + CHUNK, run.size() - 1)
-				_barrier_chunk(side, run.slice(c, c1 + 1))
+				# every other sample (4 m), keeping the run's ends exact
+				var part: Array = []
+				for m in range(c, c1 + 1, 2):
+					part.append(run[m])
+				if part[part.size() - 1] != run[c1]:
+					part.append(run[c1])
+				_barrier_chunk(side, part)
 				c = c1
 			# a crash cushion where traffic meets the start of a run head on (an exit nose)
 			var k0: int = run[0]
@@ -1697,24 +1717,34 @@ func _city_lights() -> void:
 				var p := Vector3(cx, 0, cz) + o
 				if not free_at(p, 40.0):
 					continue
-				p.y = b.ground_h(p) + 7.0
+				p.y = b.ground_h(p) + 8.0
 				var warm := rng.randf() < 0.75
-				b._queue("fwglow", bm, Transform3D(Basis().scaled(Vector3(1.6, 0.7, 1.6)), p), Color(), false, mats.city_warm if warm else mats.city_cool)
+				# big enough to read as a point of light from across the valley
+				b._queue("fwglow", bm, Transform3D(Basis().scaled(Vector3(4.2, 1.4, 4.2)), p), Color(), false, mats.city_warm if warm else mats.city_cool)
 
 
 ## A flat plain out to the mountains, and two ranges: a near one of rocky buttes and a far blue one.
 func _far() -> void:
 	var cx := float(fw.centre[0])
 	var cz := float(fw.centre[1])
-	var plain := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(60000, 60000)
-	plain.mesh = pm
-	plain.material_override = b.mats.ground
-	plain.position = Vector3(cx, -0.9, cz)
-	plain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	plain.name = "Plain"
-	b.add_child(plain)
+	# the plain beyond the terrain: a frame round the heightmap (its edge is flat at -0.6), never
+	# under it, so it can't cover the road where the road dips below it
+	var g: Dictionary = b.track_json_ground()
+	var gx0 := float(g.x0) + 150.0
+	var gz0 := float(g.z0) + 150.0
+	var gx1 := float(g.x0) + (int(g.w) - 1) * float(g.res) - 150.0
+	var gz1 := float(g.z0) + (int(g.h) - 1) * float(g.res) - 150.0
+	var R := 30000.0
+	var y := -0.75
+	var o := [Vector3(cx - R, y, cz - R), Vector3(cx + R, y, cz - R), Vector3(cx + R, y, cz + R), Vector3(cx - R, y, cz + R)]
+	var ins := [Vector3(gx0, y, gz0), Vector3(gx1, y, gz0), Vector3(gx1, y, gz1), Vector3(gx0, y, gz1)]
+	var pacc := Acc.new()
+	for k in 4:
+		var k1 := (k + 1) % 4
+		pacc.quad(o[k], o[k1], ins[k1], ins[k], Vector3.UP, [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+		pacc.quad(ins[k], ins[k1], o[k1], o[k], Vector3.UP, [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)])
+	var plain := _commit(pacc, b.mats.ground, null, false, 0.0, "Plain")
+	plain.material_override = null
 	var hz: Color = b.theme.sky_hor
 	var hzc := hz.lerp(Color(b.theme.fog), 0.4)
 	if night:

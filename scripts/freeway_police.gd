@@ -114,6 +114,8 @@ void fragment() {
 
 
 func setup(r, m) -> void:
+	if OS.get_environment("APEX_HEATFAST") != "":
+		heat_after = [8.0, 16.0]   # test hook: Heat climbs fast
 	race = r
 	mode = m
 	traffic = m.traffic
@@ -149,8 +151,13 @@ func setup(r, m) -> void:
 		cops.append(c)
 	# the first patrol car a little way up the road, so a chase is never far away
 	var pc: Array = traffic._player_ci()
-	traffic._spawn(cops[0], int(pc[0]) + int((90.0 if _test == "chase" else 520.0) / track.step), false)
+	var at_m := 520.0
 	if _test == "chase":
+		at_m = 90.0
+	elif _test == "behind":
+		at_m = -70.0
+	traffic._spawn(cops[0], int(pc[0]) + int(at_m / track.step), false)
+	if _test in ["chase", "behind"]:
 		await get_tree().create_timer(1.0).timeout
 		var u = cops[0]
 		if u.mode == 0:
@@ -226,6 +233,11 @@ func step(delta: float) -> void:
 				_bust_t += delta
 				if _bust_t > busted_time:
 					_bust()
+			elif player.speed_abs < 2.0 and nearest < 150.0 and in_sight:
+				# stopped dead with a unit watching: pulled over, a little slower
+				_bust_t += delta * 0.6
+				if _bust_t > busted_time:
+					_bust()
 			else:
 				_bust_t = maxf(0.0, _bust_t - delta * 0.5)
 		COOLDOWN:
@@ -264,6 +276,18 @@ func _look() -> void:
 		if d < escape_distance and _sees(u):
 			in_sight = true
 	if state != IDLE:
+		# drivers ahead of a siren move over to the right if they can (the polite ones)
+		for u in units:
+			if u.mode != 0:
+				continue
+			for o in traffic.side_lists[u.side]:
+				if o.cop or o.heavy or o.lane >= 3 or o.polite < 0.45 or o.pending_lane >= 0 or absf(o.w - o.w_to) > 0.05:
+					continue
+				if absf(o.w - u.w) > 2.4:
+					continue
+				var d: float = traffic.gap_main(u.side, u.ci, o.ci)
+				if d > 6.0 and d < 75.0 and traffic._lane_safe(o, o.lane + 1):
+					traffic._start_change(o, o.lane + 1)
 		# patrol cars that see you join in, up to this Heat's limit
 		for c in cops:
 			if c.mode == 0 and not c.pursuit and units.size() < int(max_units[clampi(heat - 1, 0, 2)]):
@@ -418,6 +442,15 @@ func _bust() -> void:
 	_end()
 
 
+## Reset mid-chase: the chase is given up (no teleporting out of a pursuit).
+func abandon() -> void:
+	if state == IDLE:
+		return
+	busts += 1
+	_show_banner("CHASE ABANDONED", [["Chase bonus", -int(chase_pts * near_miss_cash_rate)]], 0, UI.BAD)
+	_end()
+
+
 func _end() -> void:
 	for u in units.duplicate():
 		_release(u)
@@ -447,8 +480,10 @@ func _drive(u, dt: float) -> void:
 			if gap < 30.0:
 				v_t = minf(top, float(pm.v) + gap * 0.55)
 		else:
-			# ahead (an interceptor): ease off so you come to it, and take your lane
-			v_t = maxf(float(pm.v) * 0.82, 14.0) if gap > -350.0 else 26.0
+			# ahead (an interceptor): hold just in front of you, in your lane; if you stop, it stops
+			var d := -gap
+			var floor_v := float(pm.v) * 0.6 if float(pm.v) > 12.0 else 0.0
+			v_t = clampf(float(pm.v) + (8.0 - d) * 0.4, floor_v, top) if d < 350.0 else 26.0
 	else:
 		v_t = 30.0
 	# traffic in the way: a gap that is clear far enough ahead, picked after a reaction delay
@@ -496,7 +531,7 @@ func _blocker(u, w: float, look: float) -> Array:
 	var bv := 0.0
 	var found := false
 	for o in traffic.vehicles:
-		if o == u or o.mode < 0 or o.pursuit:
+		if o == u or o.mode < 0:
 			continue
 		var ow: float
 		var oci: float
@@ -532,8 +567,8 @@ func _offset(p: Vector3) -> Array:
 
 
 func _band_clear(u, w: float, from: float, to: float) -> bool:
-	for o in traffic.vehicles:
-		if o == u or o.mode != 0 or o.side != u.side or o.pursuit:
+	for o in traffic.side_lists[u.side]:
+		if o == u:
 			continue
 		if absf(o.w - w) > 2.4 and absf(o.w_to - w) > 2.4:
 			continue
@@ -568,6 +603,8 @@ func _clear_lane(u, want: float, look: float) -> float:
 func _on_cop_contact(c, other, rel: float) -> void:
 	if other == player:
 		collided = true
+		if rel > 2.0:
+			mode.hit_police(rel)
 		if not c.pursuit:
 			# rammed a patrol car: that's a chase
 			if state == IDLE and _wait <= 0.0:

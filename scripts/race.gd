@@ -3470,6 +3470,8 @@ func _pause_line() -> String:
 		t += "  ·  " + Variants.conditions(cfg.variant)
 	if player == null or not state.has(player) or drift_mode or drag_mode:
 		return t
+	if cfg.mode == "freeway" and stunt and stunt.has_method("pause_line"):
+		return t + "\n" + stunt.pause_line()
 	var st: Dictionary = state[player]
 	var bits: Array = []
 	if cars.size() > 1 and not cfg.mode in ["tt", "practice", "test"]:

@@ -28,8 +28,8 @@ signal touched(veh, strength: float)
 
 const LANE_V := [33.0, 30.5, 28.0, 25.5]     # cruising speed by lane (m/s), lane 0 inside
 const TRUCK_V := 24.0
-const WINDOW_AHEAD := 1000.0
-const WINDOW_BEHIND := 520.0
+const WINDOW_AHEAD := 880.0
+const WINDOW_BEHIND := 420.0
 
 var race
 var track
@@ -55,6 +55,15 @@ var _player_main := {}   # the player's carriageway coordinates this tick
 var _player_ramp := {}
 var stats := {"lane_changes": 0, "exits": 0, "merges": 0, "brakes_hard": 0, "wrecks": 0, "recycled": 0}
 var _log := OS.get_environment("APEX_TEST") != ""
+var _step_n := 0
+## the carriageway vehicles on each side (+1 A, -1 B), rebuilt every step: the searches for the
+## car ahead and for a gap look at one side only
+var side_lists := {1: [], -1: []}
+var _pts := PackedVector3Array()
+var _right := PackedVector3Array()
+var _bank := PackedFloat32Array()
+var prof_us := 0      # test runs: time spent in _physics_process (microseconds) and steps
+var prof_n := 0
 
 const LAMP_SHADER := """
 shader_type spatial;
@@ -148,6 +157,8 @@ class Veh:
 	var react_t := 0.0
 	var pending_w := 0.0
 	var recover_t := 0.0
+	var lamp_key := -1
+	var skip := 0.0                # time saved up while a far car is updated every other step
 	var length := 4.6
 	var width := 1.9
 	var height := 1.5
@@ -201,12 +212,15 @@ func setup(r) -> void:
 	player = r.player
 	n = track.n
 	step = track.step
+	_pts = track.pts
+	_right = track.right
+	_bank = PackedFloat32Array(track.fw.bank)
 	lane_c = track.fw.lane_c
 	aux_c = float(track.fw.aux_c)
 	q = int(r._q)
 	night = r.builder.night or r.builder.dusk
 	rng.seed = int(OS.get_environment("APEX_SEED")) if OS.get_environment("APEX_SEED") != "" else Time.get_ticks_usec()
-	target_count = [24, 36, 46][clampi(q, 0, 2)]
+	target_count = [28, 42, 54][clampi(q, 0, 2)]
 	if OS.get_environment("APEX_TRAFFIC") != "":
 		target_count = int(OS.get_environment("APEX_TRAFFIC"))
 	_materials()
@@ -392,6 +406,7 @@ func _build_car(veh: Veh, id: String) -> void:
 		pv.position = Vector3(d[0], d[1], d[2])
 		model.add_child(pv)
 		var t: Transform3D = mi.transform
+		mi.owner = null
 		mi.get_parent().remove_child(mi)
 		pv.add_child(mi)
 		var ax_d: Array = base.get("axles", {}).get(key, [])
@@ -881,11 +896,14 @@ func main_pose(side: int, ci: float, w: float) -> Array:
 	var i0 := int(c)
 	var i1 := (i0 + 1) % n
 	var t := c - i0
-	var p0: Vector3 = fb.at(i0, w)
-	var p1: Vector3 = fb.at(i1, w)
+	# the road data held here (reading it through the builder each time was half the cost)
+	var r0: Vector3 = _right[i0]
+	var r1: Vector3 = _right[i1]
+	var p0: Vector3 = _pts[i0] + r0 * w + Vector3(0, -_bank[i0] * w, 0)
+	var p1: Vector3 = _pts[i1] + r1 * w + Vector3(0, -_bank[i1] * w, 0)
 	var p := p0.lerp(p1, t)
 	var f := (p1 - p0).normalized() * float(side)
-	var up: Vector3 = fb._up(i0)
+	var up: Vector3 = (Vector3.UP + r0 * _bank[i0]).normalized()
 	return [p, f, up]
 
 
@@ -941,13 +959,17 @@ func _player_ci() -> Array:
 
 
 func _seed_traffic() -> void:
+	_track_player()
 	var pc := _player_ci()
 	for veh: Veh in vehicles:
 		for tries in 30:
 			var ahead := rng.randf_range(-WINDOW_BEHIND * 0.8, WINDOW_AHEAD)
-			if absf(ahead) < 40.0:
+			# the player starts from rest: nothing just behind (it would be on top of them at once)
+			# and a clear stretch ahead
+			if ahead > -220.0 and ahead < 60.0:
 				continue
-			if _spawn(veh, int(pc[0]) + int(ahead / step), false):
+			var dir := 1 if float(pc[2]) >= 0.0 else -1
+			if _spawn(veh, int(pc[0]) + dir * int(ahead / step), false):
 				break
 
 
@@ -1095,15 +1117,26 @@ func _physics_process(delta: float) -> void:
 				veh.body.linear_velocity = Vector3.ZERO
 				veh.body.angular_velocity = Vector3.ZERO
 		return
+	var _t0 := Time.get_ticks_usec()
+	_step_n += 1
 	_tick += delta
 	_track_player()
+	side_lists[1] = []
+	side_lists[-1] = []
+	for v0: Veh in vehicles:
+		if v0.mode == 0:
+			(side_lists[v0.side] as Array).append(v0)
 	var think := false
 	if _tick >= 0.05:
 		_tick = 0.0
 		think = true
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var cpos: Vector3 = cam.global_position if cam else player.global_position
+	# each car thinks 20 times a second, a sixth of them on each step, so no step carries it all
+	var slot := _step_n % 6
+	var vi := -1
 	for veh: Veh in vehicles:
+		vi += 1
 		if veh.pursuit:
 			veh.dist_cam = veh.pos.distance_to(cpos)
 			continue
@@ -1113,13 +1146,23 @@ func _physics_process(delta: float) -> void:
 			2:
 				_wreck_step(veh, delta)
 			_:
-				if think:
-					_think(veh, 0.05)
-				_drive(veh, delta)
+				if vi % 6 == slot and (veh.dist_cam < 500.0 or (_step_n / 6) % 2 == 0):
+					_think(veh, 0.1 if veh.dist_cam >= 500.0 else 0.05)
+				# 60 times a second up close (the body carries its velocity between), every 4th
+				# physics step past 180 m and every 8th past 450 m, the time carried over
+				var every := 2 if veh.dist_cam < 180.0 else (4 if veh.dist_cam < 450.0 else 8)
+				if every > 1 and (_step_n + vi) % every != 0:
+					veh.skip += delta
+				else:
+					_drive(veh, delta + veh.skip)
+					veh.skip = 0.0
 		veh.dist_cam = veh.pos.distance_to(cpos)
 	if think:
 		_recycle()
 		_update_audio()
+	if _log:
+		prof_us += Time.get_ticks_usec() - _t0
+		prof_n += 1
 
 
 func _track_player() -> void:
@@ -1189,8 +1232,8 @@ func _leader(veh: Veh) -> Array:
 	var best_v := 60.0
 	var is_p := false
 	if veh.mode == 0:
-		for o: Veh in vehicles:
-			if o == veh or o.mode != 0 or o.side != veh.side:
+		for o: Veh in side_lists[veh.side]:
+			if o == veh:
 				continue
 			if absf(o.w - veh.w) > 2.5 and absf(o.w - veh.w_to) > 2.5 and absf(o.w_to - veh.w) > 2.0:
 				continue
@@ -1234,8 +1277,8 @@ func _leader(veh: Veh) -> Array:
 		if int(r.ci[k]) >= 0:
 			var side := int(r.side[k])
 			var ci := float(r.ci[k])
-			for o: Veh in vehicles:
-				if o.mode == 0 and o.side == side and absf(o.w - side * aux_c) < 2.4:
+			for o: Veh in side_lists[side]:
+				if absf(o.w - side * aux_c) < 2.4:
 					var d := gap_main(side, ci, o.ci) - (o.length + veh.length) * 0.5
 					if d > -1.0 and d < best:
 						best = maxf(d, 0.1)
@@ -1315,8 +1358,8 @@ func _lane_gap(veh: Veh, lane: int) -> Array:
 	var va := 60.0
 	var gb := 500.0
 	var vb := 0.0
-	for o: Veh in vehicles:
-		if o == veh or o.mode != 0 or o.side != veh.side:
+	for o: Veh in side_lists[veh.side]:
+		if o == veh:
 			continue
 		if absf(o.w - w) > 2.4 and absf(o.w_to - w) > 2.4:
 			continue
@@ -1430,8 +1473,8 @@ func _ramp_logic(veh: Veh) -> void:
 
 func _lane_safe_probe(probe: Veh, me: Veh) -> bool:
 	var w := lane_w(probe.side, 3)
-	for o: Veh in vehicles:
-		if o == me or o.mode != 0 or o.side != probe.side or absf(o.w - w) > 2.4:
+	for o: Veh in side_lists[probe.side]:
+		if o == me or absf(o.w - w) > 2.4:
 			continue
 		var d := gap_main(probe.side, probe.ci, o.ci)
 		var room := absf(d) - (o.length + probe.length) * 0.5
@@ -1524,12 +1567,13 @@ func steer_body(veh: Veh, pose: Array, dt: float) -> void:
 		ang -= TAU
 	var axis := qe.get_axis() if ang > 1e-4 else Vector3.UP
 	body.angular_velocity = axis * ang * 9.0
-	# looks: wheels turn, the body leans into a lane change and dips under braking
-	for wh in veh.wheels:
-		(wh[0] as Node3D).rotate_x(-veh.v * dt / maxf(float(wh[1]), 0.2))
-	veh.roll = lerpf(veh.roll, clampf(veh.lat_v * float(veh.side) * 0.018, -0.03, 0.03), dt * 3.0)
-	veh.pitch = lerpf(veh.pitch, clampf(-veh.acc * 0.006, -0.02, 0.035), dt * 4.0)
-	veh.vis.rotation = Vector3(veh.pitch, 0, veh.roll)
+	# looks: wheels turn, the body leans into a lane change and dips under braking (only where it shows)
+	if veh.dist_cam < 140.0:
+		for wh in veh.wheels:
+			(wh[0] as Node3D).rotate_x(-veh.v * dt / maxf(float(wh[1]), 0.2))
+		veh.roll = lerpf(veh.roll, clampf(veh.lat_v * float(veh.side) * 0.018, -0.03, 0.03), dt * 3.0)
+		veh.pitch = lerpf(veh.pitch, clampf(-veh.acc * 0.006, -0.02, 0.035), dt * 4.0)
+		veh.vis.rotation = Vector3(veh.pitch, 0, veh.roll)
 	_lamp_state(veh)
 
 
@@ -1539,11 +1583,15 @@ func _lamp_state(veh: Veh) -> void:
 	var bl := veh.blink
 	var l := 1.0 if bl < 0 or veh.hazard else 0.0
 	var r := 1.0 if bl > 0 or veh.hazard else 0.0
-	veh.lamps.set_instance_shader_parameter("brake", veh.brake)
-	veh.lamps.set_instance_shader_parameter("blink_l", l)
-	veh.lamps.set_instance_shader_parameter("blink_r", r)
-	if veh.flares:
-		veh.flares.set_instance_shader_parameter("brake", veh.brake)
+	# only when something changed: each call is a trip to the renderer
+	var key := int(veh.brake * 20.0) * 4 + int(l) * 2 + int(r)
+	if key != veh.lamp_key:
+		veh.lamp_key = key
+		veh.lamps.set_instance_shader_parameter("brake", veh.brake)
+		veh.lamps.set_instance_shader_parameter("blink_l", l)
+		veh.lamps.set_instance_shader_parameter("blink_r", r)
+		if veh.flares:
+			veh.flares.set_instance_shader_parameter("brake", veh.brake)
 	# the ink outline only up close (it doubles the draw)
 	var want := veh.dist_cam < 55.0
 	if want != veh.outlined:
@@ -1568,6 +1616,13 @@ func _on_contact(other: Node, veh: Veh) -> void:
 		var rv2: float = ((other as RigidBody3D).linear_velocity - veh.body.linear_velocity).length()
 		if rv2 > 4.0:
 			_wreck(veh, clampf(rv2 / 20.0, 0.2, 1.0), false)
+		return
+	if other == player and veh.mode == 2:
+		# into a wreck: that's a crash too (no new wreck, but the chain goes)
+		var rw: float = (player.linear_velocity - veh.body.linear_velocity).length()
+		if rw > 6.0 and veh.horn_cool <= 0.0:
+			veh.horn_cool = 1.0
+			touched.emit(veh, 1.0)
 		return
 	if other == player:
 		var rel: float = (player.linear_velocity - veh.body.linear_velocity).length()
