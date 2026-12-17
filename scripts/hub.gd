@@ -68,6 +68,7 @@ var _turn_then := Callable()
 var _jump_t := 0.0
 var _side_w := 0.0
 var turns_played := 0       # for the hub test
+var shots_taken := 0        # Race/Tune by a car sent the player to a station (build 155, for the hub test)
 # build 147 (Jesse: "switch to a normal virtual joystick and interact button for movement")
 const JOY_R := 95.0
 var _joy_idx := -1           # the finger on the stick
@@ -1227,6 +1228,12 @@ func interact(action := "") -> void:
 	_speed = 0.0
 	_target = action if action != "" else str(_near.action)
 	_face_dir = _near.face
+	if _target.begins_with("race:") or _target.begins_with("tune:"):
+		# build 155: off to the race board or the shop straight away, no turn to the car first
+		var a := _target
+		_target = ""
+		_use(a)
+		return
 	if _near.has("car_tf"):
 		# face the car itself, from wherever round it you stand
 		var to: Vector3 = (_near.car_tf as Transform3D).origin - player.global_position
@@ -1453,6 +1460,11 @@ func _use(action: String) -> void:
 		"hall":
 			_travel("hall")
 		_:
+			if action.begins_with("race:") or action.begins_with("tune:"):
+				menu.hub_pick(action.get_slice(":", 1))
+				_use_key = ""
+				_shoot_to("race" if action.begins_with("race:") else "toolbox")
+				return
 			if action.begins_with("car:") or action.begins_with("drive:"):
 				use_station.emit(action)
 				_use_key = ""
@@ -1471,6 +1483,49 @@ func _use(action: String) -> void:
 				if not active:
 					_dist = _user_dist
 				create_tween().tween_property(_fade, "color:a", 0.0, 0.3))
+
+
+## Build 155 (Jesse: Race or Tune by a car "needs to shoot over to the race board or to lofi
+## customs for tuning rather than pulling them up right here at the round table"): a quick dip to
+## black, the player stands at that station (through the doors for the shop, where the car waits in
+## the service bay), the camera glides in from a step back over their shoulder, then the station
+## opens as if they'd walked up to it. Back leaves them standing there.
+func _shoot_to(sid: String) -> void:
+	var st := {}
+	for s in stations:
+		if str(s.id) == sid:
+			st = s
+	if st.is_empty():
+		use_station.emit("race" if sid == "race" else "garage")
+		return
+	_busy = true
+	_path = PackedVector3Array()
+	_strafe_to = Vector3.INF
+	_speed = 0.0
+	_target = ""
+	_bubble_text("")
+	_marker.visible = false
+	var keep := _dist
+	var to_sp := str(st.space)
+	shots_taken += 1
+	var tw := create_tween()
+	tw.tween_property(_fade, "color:a", 1.0, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func():
+		var other := to_sp != space
+		spawn(to_sp, st.stand, st.face)
+		if other:
+			_door_swing(false, 0.01)
+			menu.hub_space_changed(to_sp)
+		_pitch = 0.5
+		_dist = keep * 1.8
+		_place_cam(1.0))
+	tw.tween_property(_fade, "color:a", 0.0, 0.26)
+	tw.parallel().tween_property(self, "_dist", keep, 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(self, "_pitch", 0.3, 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(0.12)
+	tw.tween_callback(func():
+		_busy = false
+		_use(str(st.action)))
 
 
 ## Through the doors: the roll-up doors lift, a fade, and the other place.

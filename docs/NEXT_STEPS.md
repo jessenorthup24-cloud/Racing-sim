@@ -2,8 +2,12 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 154 is 155. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 155 is 156. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+
+## Hub stations and dressed bays (build 155): check on the phone
+
+Frame time in the hall with every bay full of cars that have stickers and underglow (each parked car adds its decals and a glow decal). Whether the fade to the race board or the customs bench reads well and is quick enough (hub.gd _shoot_to: 0.22 s out, 0.26 s in, 0.6 s camera ease). The Race page still shows the car on the stand behind it, as it does when you walk up to the board.
 
 ## Freeway Loop (build 151): check on the phone
 

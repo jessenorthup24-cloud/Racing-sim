@@ -208,12 +208,14 @@ func _hub_test() -> void:
 	Engine.time_scale = 4.0
 	var ok := 0
 	var bad := 0
-	var order := ["dealer", "cards", "race", "daily", "locker", "car", "to_customs", "toolbox", "office", "to_hall"]
+	var order := ["dealer", "cards", "race", "daily", "locker", "car", "car_tune", "to_customs", "toolbox", "office", "to_hall"]
 	for sid in order:
 		var st: Dictionary = {}
 		for s in hub._all_stations():
-			if s.id == sid or (sid == "car" and str(s.id) == "plinth"):
-				st = s
+			if s.id == sid or ((sid == "car" or sid == "car_tune") and str(s.id) == "plinth"):
+				st = s.duplicate()
+		if sid == "car_tune" and not st.is_empty():
+			st.action = "tune:" + str(st.action).get_slice(":", 1)
 		if st.is_empty():
 			print("HUB TEST: %s MISSING" % sid)
 			bad += 1
@@ -227,7 +229,11 @@ func _hub_test() -> void:
 			if act.begins_with("car:") or act == "locker":
 				done = modal != null
 			elif act.begins_with("race:"):
-				done = page == "race"
+				# build 155: over at the race board, not at the stand
+				done = page == "race" and hub.space == "hall" and hub.player.global_position.distance_to(hub._hw(0, -33.0)) < 1.0
+			elif act.begins_with("tune:"):
+				# build 155: through the doors to Lo-Fi Customs' tuning bench
+				done = page == "garage" and hub.space == "customs" and hub.player.global_position.distance_to(hub._cw(-4.2, -5.4, hub.floor_y("customs"))) < 1.0
 			elif act.begins_with("drive:"):
 				done = game.current() == act.substr(6)
 			elif act == "customs" or act == "hall":
@@ -248,6 +254,9 @@ func _hub_test() -> void:
 			hub.preview(false)
 		if page != "home":
 			_go("home")
+		if hub.space != "hall":
+			hub.spawn("hall")
+			hub_space_changed("hall")
 		for f in 10:
 			await get_tree().process_frame
 	# the stick (here the up arrow) walks straight ahead, and stays on the floor
@@ -505,6 +514,9 @@ func _menu_shots(pages: PackedStringArray) -> void:
 		var dj = JSON.parse_string(OS.get_environment("APEX_DECALS"))
 		game.set_decals(game.current(), dj if dj is Array else [])
 		show_id = ""
+	if OS.get_environment("APEX_GLOW") != "":
+		game.set_glow(game.current(), OS.get_environment("APEX_GLOW"))
+		show_id = ""
 	if OS.get_environment("APEX_RIM") != "":
 		game.fit_rim(game.current(), OS.get_environment("APEX_RIM"))
 		show_id = ""
@@ -528,6 +540,26 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			game.give_car(OS.get_environment("APEX_CAR"))
 		game.set_current(OS.get_environment("APEX_CAR"))
 		show_id = ""
+	if OS.get_environment("APEX_LOOK_ID") != "":
+		# shots (build 155): dress one owned car, parked or not: APEX_LOOK=paint hex,glow hex,rim id,ride,
+		# camber; stickers from APEX_DECALS
+		var lid := OS.get_environment("APEX_LOOK_ID")
+		var lk := OS.get_environment("APEX_LOOK").split(",")
+		if game.owned(lid) and lk.size() >= 5:
+			game.set_paint(lid, lk[0], "gloss")
+			game.set_glow(lid, lk[1])
+			game.fit_rim(lid, lk[2])
+			game.set_tune(lid, "ride", float(lk[3]))
+			game.set_tune(lid, "camber_f", float(lk[4]))
+			game.set_tune(lid, "camber_r", float(lk[4]))
+			var dj = JSON.parse_string(OS.get_environment("APEX_DECALS"))
+			game.set_decals(lid, dj if dj is Array else [])
+			if _parked.has(lid) and _parked[lid] != null:
+				_parked[lid].queue_free()
+				_parked.erase(lid)
+			_park_cars()
+			show_id = ""
+			show_car(game.current())
 	if OS.get_environment("APEX_SPPTS") != "":
 		# menu shots of the special event part way (with APEX_SPNOW for the clock)
 		var sev: Dictionary = game.special_shown()
@@ -575,6 +607,76 @@ func _menu_shots(pages: PackedStringArray) -> void:
 			n += 1
 			_close_modal()
 			hub.preview(false)
+			continue
+		if parts[0] == "hubpark":
+			# hubpark: walk up to the parked car that has stickers (build 155) and look at it
+			_go("home")
+			for i in 240:
+				await get_tree().process_frame
+				var ready := true
+				for pid in _parked:
+					if _parked[pid] == null:
+						ready = false
+				if ready:
+					break
+			var target: Node3D = null
+			var want_id := OS.get_environment("APEX_LOOK_ID")
+			for pid in _parked:
+				if (pid == want_id or (want_id == "" and not game.decals(pid).is_empty())) and _parked[pid] != null:
+					target = _parked[pid]
+			if target:
+				var c := target.global_position
+				var to_mid := Vector3(-c.x, 0, -c.z * 0.0)
+				to_mid = to_mid.normalized() if to_mid.length() > 0.1 else Vector3.RIGHT
+				var at := c + to_mid * (float(parts[2]) if parts.size() > 2 else 4.2) + Vector3(0, 0, float(parts[3]) if parts.size() > 3 else 2.2)
+				at.y = hub.floor_y("hall")
+				var face := (c - at)
+				face.y = 0.0
+				hub.spawn("hall", at, face.normalized())
+				hub._yaw = hub._heading + PI + deg_to_rad(float(parts[1]) if parts.size() > 1 else 25.0)
+				hub._pitch = 0.32
+				hub._place_cam(1.0)
+			for i in 30:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_hubpark.png" % n)
+			print("HUBSHOT hubpark draws %d fps %d" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), Engine.get_frames_per_second()])
+			n += 1
+			continue
+		if parts[0] == "hubuse":
+			# hubuse:<race|tune>: by the car on the stand, press its card's button; frames as it
+			# goes, the page it opens, and the hall after Back (build 155)
+			_go("home")
+			if hub.space != "hall":
+				hub.spawn("hall")
+				hub_space_changed("hall")
+			hub.spawn("hall", hub._hw(0, 6.4), hub._hdir(0, -1))
+			for i in 30:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_%s_0card.png" % [n, parts[1]])
+			hub.interact(parts[1] + ":" + game.current())
+			var k := 1
+			for t in [0.4, 0.75, 1.05]:
+				await get_tree().create_timer(t - ([0.0, 0.4, 0.75][k - 1])).timeout
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_%s_%d.png" % [n, parts[1], k])
+				k += 1
+			for i in 600:
+				await get_tree().process_frame
+				if page != "home":
+					break
+			for i in 40:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_%s_8page.png" % [n, parts[1]])
+			_go("home")
+			for i in 40:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("/tmp/menu/%02d_%s_9back.png" % [n, parts[1]])
+			print("HUBUSE %s space=%s pos=%s" % [parts[1], hub.space, hub.player.global_position])
+			n += 1
 			continue
 		if parts[0] == "hubmove":
 			# hubmove:<turn|strafe|run|jump>: a frame in the middle of the move, from the side
@@ -966,6 +1068,7 @@ ALBEDO = c + vec3(0.012, 0.012, 0.014); ROUGHNESS = 0.32; METALLIC = 0.0; SPECUL
 const PLINTH_R := 5.4     # the display plinth the car and its six fixtures stand on (build 132)
 const PLINTH_H := 0.12
 const GARAGE_LAYER := 8   # the garage hall: only its own lamps and the key light reach it
+const PARKED_LAYER := 1 << 11   # the cars in the bays (build 155): the hall's lamps reach them too
 ## how high the showroom camera sits, per metre back from the car. 0.25 until build 132; lower
 ## now so the view runs level down the garage hall and its far end shows above the car
 const CAM_RISE := 0.15
@@ -1081,7 +1184,7 @@ func _garage_room() -> void:
 		o.light_energy = 3.8 if count == 2 else 2.9
 		o.light_specular = 0.5
 		o.light_color = Color(1.0, 0.86, 0.68)
-		o.light_cull_mask = GARAGE_LAYER
+		o.light_cull_mask = GARAGE_LAYER | PARKED_LAYER
 		o.shadow_enabled = false
 		pivot.add_child(o)
 	# a warm strip of light round the foot of the plinth
@@ -1229,14 +1332,33 @@ func _load_parked(id: String) -> void:
 		CarRims.apply_static(inst, game.base(id), game.base(game.rim(id)))
 	CarPaint.repaint(inst, id, game.paint(id))
 	CarDecals.ride_visual(inst, game.ride(id))
-	_camber_vis(inst, id)
 	for mi in inst.find_children("*", "GeometryInstance3D", true, false):
-		# lit by the hall's lamps, not the plinth's fixtures; no shadows
-		(mi as GeometryInstance3D).layers = GARAGE_LAYER
+		# lit by the hall's lamps, not the plinth's fixtures; no shadows. Its own layer (build 155),
+		# so its underglow lands on the bay floor and not on the paint.
+		(mi as GeometryInstance3D).layers = PARKED_LAYER
 		(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# build 155 (Jesse: "these cars need to be displayed how they are customized... decals, rims,
+	# stance, camber"): the stickers and the neon too, as on the stand and in a race
+	CarDecals.apply(inst, game.decals(id))
+	_parked_glow(inst, id)
+	_camber_vis(inst, id)
 	_hall_pivot.add_child(inst)
 	_parked[id] = inst
 	_place_parked(id, _park_order.find(id))
+
+
+## A parked car's underglow, cast on the bay floor (the hall's own layer) rather than the
+## showroom's, and kept off the car itself (its meshes are on PARKED_LAYER).
+func _parked_glow(inst: Node3D, id: String) -> void:
+	var hx: String = game.glow(id)
+	if hx == "":
+		return
+	CarGlow.apply(inst, game.base(id).dims, hx)
+	var dc := inst.get_node_or_null(CarGlow.NODE) as Decal
+	if dc:
+		dc.cull_mask = GARAGE_LAYER
+	for mi in inst.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).layers = ((mi as MeshInstance3D).layers & ~(1 | CarGlow.CAR_LAYER)) | PARKED_LAYER
 
 
 func _fixtures() -> void:
@@ -1828,6 +1950,17 @@ func _hub_use(action: String) -> void:
 			_character_modal(false)
 		_:
 			_go(action)
+
+
+## Race or Tune by a car (build 155): that car goes on the stand, then the hub takes the player
+## to the race board or the shop.
+func hub_pick(id: String) -> void:
+	if game.owned(id) and id != game.current():
+		UI._click()
+		game.set_current(id)
+		show_car(id)
+	else:
+		UI._click()
 
 
 ## Through the doors to Lo-Fi Customs and back: the showroom stage (the car, and where the page
