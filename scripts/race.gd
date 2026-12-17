@@ -636,6 +636,8 @@ func _build() -> void:
 		cam.snap()
 	if stunt:
 		stunt.build_hud(hud.root)
+		if stunt.get("police") != null:
+			stunt.police.build_hud(hud.root)
 		hud.top_left.visible = false
 		hud.timing.visible = false
 		if hud.map:

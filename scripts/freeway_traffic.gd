@@ -137,7 +137,17 @@ class Veh:
 	var outlined := true
 	var id := ""
 	var name := ""
-	var kind := "car"             # car, truck (box truck), semi
+	var kind := "car"             # car, truck (box truck), semi, police
+	var heavy := false            # a truck: slower, keeps right
+	var cop := false              # a police car (freeway_police.gd)
+	var pursuit := false          # chasing the player: driven by freeway_police.gd, not here
+	var reserve := false          # a police car held back for the chase (never spawned by the traffic)
+	var lightbar: GeometryInstance3D
+	var flash: GeometryInstance3D
+	var siren: AudioStreamPlayer3D
+	var react_t := 0.0
+	var pending_w := 0.0
+	var recover_t := 0.0
 	var length := 4.6
 	var width := 1.9
 	var height := 1.5
@@ -297,6 +307,7 @@ func _make_vehicle(k: int) -> Veh:
 		veh.kind = "semi"
 	elif roll_k < 0.14:
 		veh.kind = "truck"
+	veh.heavy = veh.kind != "car"
 	veh.name = "Traffic_%d" % k
 	var body := RigidBody3D.new()
 	body.name = veh.name
@@ -333,7 +344,7 @@ func _make_vehicle(k: int) -> Veh:
 	cs.position = Vector3(0, (top + bottom) * 0.5, 0)
 	# the weight low down, as in a car
 	body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
-	body.center_of_mass = Vector3(0, 0.45 if veh.kind == "car" else 0.9, 0)
+	body.center_of_mass = Vector3(0, 0.9 if veh.heavy else 0.45, 0)
 	body.add_child(cs)
 	body.body_entered.connect(_on_contact.bind(veh))
 	_park(veh)
@@ -521,6 +532,150 @@ func _shadow(veh: Veh) -> void:
 		bm.position = Vector3(0, 0.05, -veh.front - 8.0)
 		bm.visibility_range_end = 170.0
 		veh.body.add_child(bm)
+
+
+# ---------------------------------------------------------------- police cars
+## The lightbar: dark when off; on, red on the left and blue on the right flash in turn.
+const LIGHTBAR_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, shadows_disabled;
+instance uniform float on = 0.0;
+instance uniform float phase = 0.0;
+varying vec3 lp;
+void vertex() { lp = VERTEX; }
+void fragment() {
+	float t = TIME * 3.2 + phase;
+	float a = step(0.5, fract(t));
+	float strobe = step(0.5, fract(t * 4.0));
+	float left = step(lp.x, 0.0);
+	vec3 col = mix(vec3(0.15, 0.35, 1.0), vec3(1.0, 0.06, 0.05), left);
+	float lit = on * mix(a, 1.0 - a, left) * mix(0.55, 1.0, strobe);
+	ALBEDO = mix(vec3(0.08, 0.08, 0.09), col * 0.6, on * 0.6);
+	EMISSION = col * lit * 7.0;
+	ROUGHNESS = 0.25;
+}
+"""
+## The lights on the road round the car: one quad added onto what's under it, no light at all.
+const FLASH_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+instance uniform float on = 0.0;
+instance uniform float phase = 0.0;
+uniform float strength = 0.3;
+void fragment() {
+	vec2 p = (UV - 0.5) * 2.0;
+	float t = TIME * 3.2 + phase;
+	float a = step(0.5, fract(t));
+	vec3 col = mix(vec3(1.0, 0.05, 0.04), vec3(0.1, 0.3, 1.0), a);
+	float fall = 1.0 - smoothstep(0.0, 1.0, length(p * vec2(1.0, 0.8)));
+	ALBEDO = col * fall * fall * strength * on;
+}
+"""
+var _bar_mat: ShaderMaterial
+var _flash_mat: ShaderMaterial
+
+## A police car for the chase (freeway_police.gd): a road car in white (patrol) or black
+## (interceptor), a lightbar on the roof, the flash on the road and a siren, all off for now.
+func make_cop(id: String, hex: String) -> Veh:
+	if _bar_mat == null:
+		var sh := Shader.new()
+		sh.code = LIGHTBAR_SHADER
+		_bar_mat = ShaderMaterial.new()
+		_bar_mat.shader = sh
+		var fs := Shader.new()
+		fs.code = FLASH_SHADER
+		_flash_mat = ShaderMaterial.new()
+		_flash_mat.shader = fs
+		_flash_mat.set_shader_parameter("strength", 0.9 if night else 0.28)
+	var veh := Veh.new()
+	veh.kind = "police"
+	veh.cop = true
+	veh.name = "Police_%d" % vehicles.size()
+	var body := RigidBody3D.new()
+	body.name = veh.name
+	body.collision_layer = 2
+	body.collision_mask = 2
+	body.gravity_scale = 0.0
+	body.can_sleep = false
+	body.contact_monitor = true
+	body.max_contacts_reported = 3
+	body.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	body.angular_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.5
+	pm.bounce = 0.05
+	body.physics_material_override = pm
+	body.set_meta("traffic", true)
+	body.set_meta("cop", true)
+	veh.body = body
+	add_child(body)
+	_build_car(veh, id)
+	CarPaint.repaint(veh.vis.get_child(0), id, {"c": hex, "f": "gloss"})
+	veh.mass = maxf(veh.mass, 1700.0)
+	body.mass = veh.mass
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	var top := veh.height * 0.88
+	box.size = Vector3(veh.width * 0.92, top - 0.1, veh.length * 0.96)
+	cs.shape = box
+	cs.position = Vector3(0, (top + 0.1) * 0.5, 0)
+	body.add_child(cs)
+	body.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	body.center_of_mass = Vector3(0, 0.45, 0)
+	# the lightbar across the roof, a little behind the middle
+	var bar := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(minf(veh.width * 0.62, 1.3), 0.12, 0.3)
+	bar.mesh = bm
+	bar.material_override = _bar_mat
+	bar.position = Vector3(0, veh.height - 0.02, 0.25)
+	bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bar.visibility_range_end = 1400.0
+	veh.vis.add_child(bar)
+	bar.set_instance_shader_parameter("phase", rng.randf())
+	veh.lightbar = bar
+	var fl := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(8.0, 11.0)
+	fl.mesh = plane
+	fl.material_override = _flash_mat
+	fl.position = Vector3(0, 0.07, 0)
+	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fl.visibility_range_end = 260.0
+	fl.visible = false
+	body.add_child(fl)
+	veh.flash = fl
+	var sp := AudioStreamPlayer3D.new()
+	var st: AudioStream = load("res://assets/sfx/traffic/siren_wail.ogg")
+	if st is AudioStreamOggVorbis:
+		(st as AudioStreamOggVorbis).loop = true
+	sp.stream = st
+	sp.unit_size = 26.0
+	sp.max_distance = 900.0
+	sp.volume_db = -8.0
+	sp.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_PHYSICS_STEP
+	sp.bus = "SFX" if AudioServer.get_bus_index("SFX") >= 0 else "Master"
+	body.add_child(sp)
+	veh.siren = sp
+	veh.horn = "horn_car_3"
+	body.body_entered.connect(_on_contact.bind(veh))
+	_park(veh)
+	vehicles.append(veh)
+	return veh
+
+
+## Lights and siren on or off.
+func cop_lights(veh: Veh, on: bool, siren := true) -> void:
+	if veh.lightbar:
+		veh.lightbar.set_instance_shader_parameter("on", 1.0 if on else 0.0)
+	if veh.flash:
+		veh.flash.visible = on
+		veh.flash.set_instance_shader_parameter("on", 1.0 if on else 0.0)
+	if veh.siren:
+		if on and siren and not veh.siren.playing:
+			veh.siren.play(rng.randf() * 3.0)
+		elif (not on or not siren) and veh.siren.playing:
+			veh.siren.stop()
 
 
 # ---------------------------------------------------------------- trucks (made here)
@@ -857,10 +1012,10 @@ func _driver(veh: Veh) -> void:
 	veh.aggr = clampf(rng.randfn(0.45, 0.22), 0.0, 1.0)
 	veh.polite = clampf(rng.randfn(0.5, 0.25), 0.0, 1.0)
 	veh.t_gap = lerpf(1.6, 0.85, veh.aggr)
-	var base: float = TRUCK_V if veh.kind != "car" else float(LANE_V[clampi(veh.lane, 0, 3)])
+	var base: float = TRUCK_V if veh.heavy else float(LANE_V[clampi(veh.lane, 0, 3)]) * (0.93 if veh.cop else 1.0)
 	veh.v_des = base * lerpf(0.92, 1.1, veh.aggr) * rng.randf_range(0.97, 1.03)
 	veh.exit_ic = -1
-	if veh.kind != "semi" and rng.randf() < 0.22:
+	if veh.kind != "semi" and not veh.cop and rng.randf() < 0.22:
 		veh.exit_ic = 0   # leaves at the next interchange on its way
 	veh.blink = 0
 	veh.signal_for = 0.0
@@ -873,8 +1028,10 @@ func _driver(veh: Veh) -> void:
 
 
 func _lane_for(veh: Veh, want: int) -> int:
-	if veh.kind != "car":
+	if veh.heavy:
 		return 2 + rng.randi() % 2
+	if veh.cop:
+		return 1 + rng.randi() % 2
 	return want
 
 
@@ -947,6 +1104,9 @@ func _physics_process(delta: float) -> void:
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	var cpos: Vector3 = cam.global_position if cam else player.global_position
 	for veh: Veh in vehicles:
+		if veh.pursuit:
+			veh.dist_cam = veh.pos.distance_to(cpos)
+			continue
 		match veh.mode:
 			-1:
 				continue
@@ -1084,8 +1244,8 @@ func _leader(veh: Veh) -> Array:
 
 
 func _idm(veh: Veh, vd: float, gap: float, lv: float) -> float:
-	var amax := 1.7 if veh.kind == "car" else 0.75
-	var bc := 2.2 if veh.kind == "car" else 1.5
+	var amax := 0.75 if veh.heavy else 1.7
+	var bc := 1.5 if veh.heavy else 2.2
 	var s0 := 3.0
 	var dv := veh.v - lv
 	var ss := s0 + maxf(0.0, veh.v * veh.t_gap + veh.v * dv / (2.0 * sqrt(amax * bc)))
@@ -1120,7 +1280,7 @@ func _lane_logic(veh: Veh, gap: float, lv: float) -> void:
 	if veh.lc_cool > 0.0:
 		return
 	var max_lane := 3
-	var min_lane := 0 if veh.kind == "car" else 2
+	var min_lane := 2 if veh.heavy else 0
 	# held up: overtake on the left, or the right if that lane is moving better
 	if gap < 70.0 and lv < veh.v_des - 2.5:
 		if veh.lane > min_lane and _lane_better(veh, veh.lane - 1, gap, lv) and _lane_safe(veh, veh.lane - 1):
@@ -1264,7 +1424,7 @@ func _ramp_logic(veh: Veh) -> void:
 		veh.blink = -1
 		veh.exit_ic = -1 if rng.randf() < 0.8 else 0
 		veh.lc_cool = rng.randf_range(6.0, 12.0)
-		veh.v_des = (TRUCK_V if veh.kind != "car" else float(LANE_V[3])) * lerpf(0.92, 1.1, veh.aggr)
+		veh.v_des = (TRUCK_V if veh.heavy else float(LANE_V[3])) * lerpf(0.92, 1.1, veh.aggr)
 		stats.merges += 1
 
 
@@ -1295,7 +1455,7 @@ func _drive(veh: Veh, dt: float) -> void:
 		veh.ci = _ci(veh.ci + float(veh.side) * veh.v * dt / step)
 		# lateral: ease toward the lane, a lane change takes about 3.5 s
 		var dw := veh.w_to - veh.w
-		var lat_max := lerpf(0.9, 1.5, veh.aggr) * (0.6 if veh.kind != "car" else 1.0)
+		var lat_max := lerpf(0.9, 1.5, veh.aggr) * (0.6 if veh.heavy else 1.0)
 		var want := clampf(dw * 1.2, -lat_max, lat_max)
 		veh.lat_v = move_toward(veh.lat_v, want, dt * 1.6)
 		veh.w += veh.lat_v * dt
@@ -1327,6 +1487,11 @@ func _drive(veh: Veh, dt: float) -> void:
 	else:
 		veh.rs = fposmod(veh.rs + veh.v * dt, float(ramps[veh.ramp].len))
 		pose = ramp_pose(veh.ramp, veh.rs)
+	steer_body(veh, pose, dt)
+
+
+## Put the body on the reference pose by velocity, with the looks (wheels, lean, lamps).
+func steer_body(veh: Veh, pose: Array, dt: float) -> void:
 	var p: Vector3 = pose[0]
 	var f: Vector3 = pose[1]
 	var up: Vector3 = pose[2]
@@ -1341,7 +1506,7 @@ func _drive(veh: Veh, dt: float) -> void:
 	var xf := body.global_transform
 	var err := p - xf.origin
 	if err.length() > 3.0 or (body.linear_velocity - f * veh.v).length() > 9.0:
-		if player.global_position.distance_to(xf.origin) < veh.length + 6.0:
+		if player.global_position.distance_to(xf.origin) < veh.length + 6.0 and not veh.pursuit:
 			# shoved well off its line by the player: it has lost it
 			_wreck(veh, 0.4)
 			return
@@ -1388,8 +1553,21 @@ func _lamp_state(veh: Veh) -> void:
 
 
 # ---------------------------------------------------------------- contact and wrecks
+signal cop_contact(cop, other, rel: float)
+
 func _on_contact(other: Node, veh: Veh) -> void:
 	if veh.mode == -1:
+		return
+	if veh.cop:
+		var rv: float = 0.0
+		if other is RigidBody3D:
+			rv = ((other as RigidBody3D).linear_velocity - veh.body.linear_velocity).length()
+		cop_contact.emit(veh, other, rv)
+		return
+	if other is RigidBody3D and other.has_meta("cop") and veh.mode != 2:
+		var rv2: float = ((other as RigidBody3D).linear_velocity - veh.body.linear_velocity).length()
+		if rv2 > 4.0:
+			_wreck(veh, clampf(rv2 / 20.0, 0.2, 1.0), false)
 		return
 	if other == player:
 		var rel: float = (player.linear_velocity - veh.body.linear_velocity).length()
@@ -1408,10 +1586,10 @@ func _on_contact(other: Node, veh: Veh) -> void:
 			if o.body == other:
 				ov = o
 		if ov and ov.mode == 2:
-			_wreck(veh, 0.4)
+			_wreck(veh, 0.4, false)
 
 
-func _wreck(veh: Veh, strength: float) -> void:
+func _wreck(veh: Veh, strength: float, by_player := true) -> void:
 	if veh.mode == 2:
 		return
 	veh.mode = 2
@@ -1429,7 +1607,8 @@ func _wreck(veh: Veh, strength: float) -> void:
 		veh.body.linear_velocity = Vector3(lv.x, 1.5, lv.z)
 	veh.body.angular_velocity = veh.body.angular_velocity.limit_length(2.2)
 	stats.wrecks += 1
-	crashed.emit(veh, strength)
+	if by_player:
+		crashed.emit(veh, strength)
 	_lamp_state(veh)
 
 
@@ -1471,7 +1650,11 @@ func _recycle() -> void:
 	var pci: int = pc[0]
 	var dir := 1 if float(pc[2]) >= 0.0 else -1
 	for veh: Veh in vehicles:
+		if veh.pursuit or (veh.cop and veh.recover_t > 0.0):
+			continue
 		if veh.mode == -1:
+			if veh.reserve:
+				continue
 			var at := pci + dir * int(rng.randf_range(650.0, WINDOW_AHEAD) / step)
 			if rng.randf() < 0.25:
 				at = pci - dir * int(rng.randf_range(300.0, WINDOW_BEHIND) / step)
@@ -1528,8 +1711,8 @@ func _update_audio() -> void:
 				veh.body.add_child(p)
 				p.position = Vector3.ZERO
 				p.play(rng.randf() * 2.0)
-			p.pitch_scale = clampf(0.55 + veh.v / 34.0, 0.5, 1.6) * (0.8 if veh.kind != "car" else 1.0)
-			p.volume_db = -9.0 + (5.0 if veh.kind != "car" else 0.0)
+			p.pitch_scale = clampf(0.55 + veh.v / 34.0, 0.5, 1.6) * (0.8 if veh.heavy else 1.0)
+			p.volume_db = -9.0 + (5.0 if veh.heavy else 0.0)
 			slot[1] = veh
 		elif p.playing:
 			p.stop()

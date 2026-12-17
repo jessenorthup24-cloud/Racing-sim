@@ -18,6 +18,7 @@ extends Node
 const UI = preload("res://scripts/ui.gd")
 const GameS = preload("res://scripts/game.gd")
 const Traffic = preload("res://scripts/freeway_traffic.gd")
+const Police = preload("res://scripts/freeway_police.gd")
 
 const CRUISE_MIN := 25.0          # m/s (90 km/h)
 const NEAR_GAP := 1.5             # metres side to side that count as a near miss
@@ -33,6 +34,8 @@ var race
 var track
 var player
 var traffic
+var police               # freeway_police.gd: patrol cars and chases (build 151)
+var chase_cash := 0      # escape money this drive
 var start_xf := Transform3D()
 var autodrive := true             # test runs: the player's car is driven (lane keeping)
 var intro_title := "Freeway Loop"
@@ -126,6 +129,10 @@ func start(p) -> void:
 	traffic.crashed.connect(_on_crash)
 	traffic.touched.connect(_on_touch)
 	player.impact.connect(_on_impact)
+	police = Police.new()
+	police.name = "Police"
+	add_child(police)
+	police.setup(race, self)
 	if race.game.music == null:
 		pass
 
@@ -204,7 +211,7 @@ func step(delta: float) -> void:
 	var scoring := _cool <= 0.0 and not wrong and not _shoulder
 	if scoring and player.speed_abs > CRUISE_MIN:
 		var rate := 2.0 + (kmh - 90.0) * 0.12
-		var add := rate * delta
+		var add: float = police.chase_scale(rate * delta)
 		cruise_pts += add
 		total += add
 	# skills against the traffic
@@ -227,6 +234,7 @@ func step(delta: float) -> void:
 		chain_t += delta
 		if chain_t > BANK_GAP:
 			_bank()
+	police.step(delta)
 	_update_hud(delta)
 	if _log:
 		_log_t += delta
@@ -292,7 +300,7 @@ func _near(veh, gap: float, relv: float) -> void:
 	var closeness := 1.0 - gap / NEAR_GAP
 	var spd := clampf(relv * 3.6 / 40.0, 0.6, 2.2)
 	var pts := (110.0 + 320.0 * closeness * closeness) * spd
-	if veh.kind != "car":
+	if veh.heavy:
 		pts *= 1.35
 	var label := "NEAR MISS"
 	if gap < 0.45:
@@ -313,10 +321,11 @@ func _near(veh, gap: float, relv: float) -> void:
 	for e in _near_log:
 		if now - float(e[0]) < 5.0:
 			recent += 1
-	_skill(label + (" · TRUCK" if veh.kind != "car" else ""), pts)
+	_skill(label + (" · TRUCK" if veh.heavy else (" · POLICE" if veh.cop else "")), pts)
 	if recent >= 3 and recent % 3 == 0:
 		weaves += 1
 		_skill("WEAVE", 380.0)
+	police.on_near_miss(relv)
 	var sfx: Node = race.get_node_or_null("/root/Sfx")
 	if sfx:
 		sfx.ui("racing", "near_miss", -6.0 + closeness * 3.0, clampf(0.9 + closeness * 0.2, 0.9, 1.15))
@@ -333,7 +342,7 @@ func _draft(delta: float) -> void:
 	var p: Vector3 = player.global_position
 	var found := false
 	for veh in traffic.active():
-		if veh.kind == "car" or veh.mode == 2:
+		if not veh.heavy or veh.mode == 2:
 			continue
 		var rel: Vector3 = p - veh.pos
 		var ahead: float = -rel.dot(veh.fwd) - veh.length * 0.5
@@ -354,6 +363,7 @@ func _draft(delta: float) -> void:
 
 
 func _skill(label: String, pts: float) -> void:
+	pts = police.chase_scale(pts)
 	chain += pts
 	chain_t = 0.0
 	chain_n += 1
@@ -390,6 +400,7 @@ func _lose_chain(why: String) -> void:
 
 func _on_crash(_veh, strength: float) -> void:
 	wrecks += 1
+	police.on_player_crash()
 	_lose_chain("WRECKED")
 	if streak > 500.0:
 		_popup("CLEAN STREAK ENDED", race.game.dist_text(streak), UI.BAD)
@@ -403,6 +414,7 @@ func _on_crash(_veh, strength: float) -> void:
 
 func _on_touch(_veh, _strength: float) -> void:
 	touches += 1
+	police.on_player_touch()
 	if mult > 1.0:
 		mult = maxf(1.0, mult - 1.0)
 		_popup("CONTACT", "Multiplier down", UI.BAD)
@@ -414,6 +426,7 @@ func _on_touch(_veh, _strength: float) -> void:
 func _on_impact(_c, strength: float, _pos: Vector3, other) -> void:
 	if other is StaticBody3D and strength > 0.1:
 		barrier_hits += 1
+		police.on_player_touch()
 		_lose_chain("BARRIER")
 		if strength > 0.3:
 			streak = 0.0
@@ -458,7 +471,7 @@ func _bot_drive(delta: float) -> void:
 	var fw: Dictionary = track.fw
 	var w: float = (p - track.pts[i]).dot(track.right[i])
 	_bot_t -= delta
-	var target_v := 52.0
+	var target_v := float(OS.get_environment("APEX_BOTV")) if OS.get_environment("APEX_BOTV") != "" else 52.0
 	# traffic ahead in my lane: pick the lane with the most room
 	if _bot_t <= 0.0:
 		_bot_t = 0.4
@@ -604,11 +617,20 @@ func _update_hud(delta: float) -> void:
 	_warn_l.text = warn
 
 
-## What the drive pays so far.
+## What the drive pays so far: the score, and any police escapes.
 func cash() -> int:
+	return score_cash() + chase_cash
+
+
+func score_cash() -> int:
 	var cls := str(race.cfg.get("cls", "D"))
 	var k: float = float(GameS.CLASS_PAY.get(cls, 4000)) / 4000.0
 	return int(total * PAY_RATE * k)
+
+
+## An escape's payout (freeway_police.gd).
+func add_chase_cash(amount: int) -> void:
+	chase_cash += amount
 
 
 # ---------------------------------------------------------------- end of the drive
@@ -626,12 +648,15 @@ func result() -> Dictionary:
 	var lines := []
 	var cruise_cash := int(cruise_pts * PAY_RATE * float(GameS.CLASS_PAY.get(str(race.cfg.get("cls", "D")), 4000)) / 4000.0)
 	var all_cash := cash()
+	var sc := score_cash()
 	lines.append(["Clean cruising", cruise_cash])
-	if all_cash - cruise_cash > 0:
-		lines.append(["Near misses and chains", all_cash - cruise_cash])
+	if sc - cruise_cash > 0:
+		lines.append(["Near misses and chains", sc - cruise_cash])
+	if chase_cash > 0:
+		lines.append(["Police escapes (%d)" % police.escapes, chase_cash])
 	return {"fw_score": int(total), "fw_cash": all_cash, "fw_lines": lines, "fw_near": near_misses, "fw_threads": threads,
 		"fw_weaves": weaves, "fw_best_chain": best_chain, "fw_streak": best_streak, "fw_wrecks": wrecks, "fw_top": int(top_kmh),
-		"distance": distance}
+		"distance": distance, "fw_escapes": police.escapes, "fw_busts": police.busts}
 
 
 ## The results card: the run in numbers, what it paid, and the way back.
@@ -672,6 +697,7 @@ func results_panel(out: Dictionary) -> Control:
 		["Threaded", str(threads)], ["Weaves", str(weaves)],
 		["Longest clean run", race.game.dist_text(best_streak)], ["Top speed", race.game.speed_text(top_kmh)],
 		["Crashes", str(wrecks)], ["Slipstream", "%.0f s" % drafts_t],
+		["Police escapes", str(police.escapes)], ["Busted", str(police.busts)],
 	]
 	for r in rows:
 		grid.add_child(UI.label(str(r[0]), 16, UI.MUTED))

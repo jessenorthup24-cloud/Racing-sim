@@ -65,3 +65,30 @@ def whoosh(dur=1.1, seed=6):
 save("passby_1.wav", whoosh(1.0, 6))
 save("passby_2.wav", whoosh(1.3, 7))
 print(sorted(os.listdir(OUT)))
+
+# ---- police (build 151 chase): a wail that loops cleanly, and the short chirp as the lights go on
+def siren_wail(cycle=3.6, cycles=2, lo=640.0, hi=1360.0):
+    n = int(cycle * cycles * SR)
+    t = np.arange(n) / SR
+    ph_c = (t % cycle) / cycle
+    # rise for 45% of the cycle, fall for the rest, eased
+    k = np.where(ph_c < 0.45, np.sin(ph_c / 0.45 * np.pi / 2), np.cos((ph_c - 0.45) / 0.55 * np.pi / 2))
+    f = lo + (hi - lo) * k
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = np.sin(ph) + 0.35 * np.sin(2 * ph) + 0.12 * np.sin(3 * ph)
+    x = np.tanh(1.6 * x)
+    return lowpass(x, 0.5)
+
+def siren_chirp():
+    parts = []
+    for f0, f1, d in ((700, 1500, 0.09), (1500, 900, 0.07), (800, 1600, 0.12)):
+        t = np.arange(int(d * SR)) / SR
+        f = np.linspace(f0, f1, len(t))
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        parts.append(np.tanh(1.5 * np.sin(ph)) * np.minimum(1, t / 0.005) * np.minimum(1, (d - t) / 0.01))
+        parts.append(np.zeros(int(0.03 * SR)))
+    return lowpass(np.concatenate(parts), 0.5)
+
+save("siren_wail.wav", siren_wail())
+save("siren_chirp.wav", siren_chirp())
+print("police sounds done")
