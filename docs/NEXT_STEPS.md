@@ -2,12 +2,11 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 161 is 162. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
-export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
+Next free build after 161 is 162. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from tag apk-0.4.0 (commit 941380e) with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
 
-## OTA packs are close to GitHub's 100 MB file limit
+## OTA packs start small again (APK 0.4.0)
 
-Each OTA pack holds every file changed since the 0.2.0 base, so it only grows: build 159 was 89 MB and build 160 is 97 MB after packing the off-road data (106 MB unpacked, which GitHub refused; sizes as GitHub counts them, in MiB). The next big addition will not fit. Ways out: host the pack as a GitHub release asset (2 GB limit; ota.gd's HTTPRequest follows the redirect, untested on the phone), or ship a new APK whose base pack holds today's files so patches start small again.
+Packs up to build 160 were patches against the 0.2.0 base and reached 97 MB, at GitHub's 100 MB file limit. APK 0.4.0 holds everything through build 161, so patches against it start small. Phones still on the old APK need the new one (uninstall first, the signing key changed; the in-game save code carries progress).
 
 ## Still open from earlier
 
