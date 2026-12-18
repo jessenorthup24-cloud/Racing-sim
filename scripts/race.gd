@@ -1529,7 +1529,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if player and not player.auto_gears:
 					player_shift(false)
 			JOY_BUTTON_LEFT_STICK, JOY_BUTTON_RIGHT_STICK, JOY_BUTTON_DPAD_UP:
-				player_nos()
+				# (build 162) in the off-road playground the right stick click is the diff lock
+				if not (cfg.track == "offroad" and event.button_index == JOY_BUTTON_RIGHT_STICK):
+					player_nos()
 			JOY_BUTTON_DPAD_DOWN:
 				_back_key = true
 				look_back(true)

@@ -128,12 +128,60 @@ for k, (cid, S, lift, widen) in PICKS.items():
         w.data.name = key
     body.name = "Body"
     body.data.name = "Body"
+    # (build 162) the solid axles: the body's triangles low between each pair of wheels (axle tube,
+    # diff, the lower ends of the links) become their own Axle_F / Axle_R object with its origin at
+    # the axle's middle, so the game can move and twist them with the wheels as the axles articulate
+    # only the two trucks whose axle tubes hang in the open; the others hide theirs behind panels
+    AXLE_UP = {"Off_Sunburst": 0.62, "Off_Yellowjacket": 0.45}
+    if PREFIX == "Car_" and cid in AXLE_UP:
+        for pos in ("F", "R"):
+            wl, wr = bpy.data.objects["Wheel_" + pos + "L"], bpy.data.objects["Wheel_" + pos + "R"]
+            hy = (wl.location.y + wr.location.y) * 0.5
+            hz = (wl.location.z + wr.location.z) * 0.5
+            r = wd["Wheel_" + pos + "L"][3]
+            inner = min(abs(wl.location.x), abs(wr.location.x)) + 0.05
+            mw = body.matrix_world
+            bpy.ops.object.select_all(action='DESELECT')
+            bpy.context.view_layer.objects.active = body
+            body.select_set(True)
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.ops.mesh.select_all(action='DESELECT')
+            bpy.ops.object.mode_set(mode='OBJECT')
+            n = 0
+            for poly in body.data.polygons:
+                ps = [mw @ body.data.vertices[i].co for i in poly.vertices]
+                if all(abs(q.y - hy) < r * 0.75 and q.z < hz + r * AXLE_UP[cid] and abs(q.x) < inner for q in ps):
+                    poly.select = True
+                    n += 1
+            if n == 0:
+                continue
+            bpy.ops.object.mode_set(mode='EDIT')
+            bpy.ops.mesh.separate(type='SELECTED')
+            bpy.ops.object.mode_set(mode='OBJECT')
+            ax = [o for o in bpy.context.selected_objects if o != body][0]
+            ax.name = ax.data.name = "Axle_" + pos
+            c = mathutils.Vector((0.0, hy, hz))
+            off = ax.matrix_world.inverted() @ c
+            for v in ax.data.vertices:
+                v.co -= off
+            ax.location = c
+            bpy.context.view_layer.update()
+            print("AXLE", cid, pos, n, "tris")
     meta[cid] = {
         "src": name, "tyre_scale": S, "lift": round(rise, 3),
         "dims": {"front": round(bmx.y, 3), "rear": round(bmn.y, 3), "length": round(bmx.y - bmn.y, 3),
                  "width": round(bmx.x - bmn.x, 3), "height": round(bmx.z, 3)},
         "wheels": wd, "tris": sum(len(p.vertices) - 2 for o in [body] + wheels for p in o.data.polygons),
     }
+    # (build 162) the Cars.blend paints are set fully metallic, which on the phone reads as black
+    # wherever no sky reflects (the underside, the tyres): export them as plain painted surfaces
+    for mat in bpy.data.materials:
+        if mat.use_nodes:
+            for nd in mat.node_tree.nodes:
+                if nd.type == 'BSDF_PRINCIPLED' and not nd.inputs['Metallic'].is_linked and nd.inputs['Metallic'].default_value > 0.5:
+                    nd.inputs['Metallic'].default_value = 0.0
+                    if not nd.inputs['Roughness'].is_linked:
+                        nd.inputs['Roughness'].default_value = min(nd.inputs['Roughness'].default_value, 0.75)
     bpy.ops.object.select_all(action='SELECT')
     out = os.path.join(out_dir, cid + ".gltf")
     bpy.ops.export_scene.gltf(filepath=out, export_format='GLTF_SEPARATE', use_selection=True, export_yup=True,
@@ -146,6 +194,13 @@ os.makedirs(os.path.join(out_dir, "tex"), exist_ok=True)
 for cid in [v[0] for v in PICKS.values()]:
     p = os.path.join(out_dir, cid + ".gltf")
     gl = json.load(open(p))
+    # (build 162) a paint whose metal and roughness come from a texture exports as fully metallic
+    # (no factor means 1): keep it a plain painted surface, as the build 162 game files have it
+    for mt in gl.get("materials", []):
+        pbr = mt.setdefault("pbrMetallicRoughness", {})
+        if "metallicRoughnessTexture" in pbr:
+            pbr["metallicFactor"] = 0.0
+            pbr["roughnessFactor"] = 0.75
     for im in gl.get("images", []):
         f = os.path.join(out_dir, im["uri"])
         h = hashlib.sha1(open(f, "rb").read()).hexdigest()[:12] + ".png"

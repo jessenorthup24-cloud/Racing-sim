@@ -172,6 +172,8 @@ func _apply(s: Dictionary) -> void:
 			wh.omega = w[j * 5]
 			wh.comp = w[j * 5 + 1]
 			wh.comp_prev = w[j * 5 + 2]
+			wh.raw = wh.comp
+			wh.raw_prev = wh.comp_prev
 			wh.steer = w[j * 5 + 3]
 			wh.spin = w[j * 5 + 4]
 		for j in CAR_PROPS.size():

@@ -133,6 +133,7 @@ var gravel_grip := 0.66
 var stage_gravel := false   # set by the race before the car's sounds are made
 const GRAVEL_SLIDE := 0.95   # grip kept past the peak on gravel (tarmac: 0.90, race tyres 0.86)
 const GRAVEL_ROLL := 0.016   # extra rolling drag on loose stones, a share of the wheel load
+const MUD_ROLL := 0.045      # extra drag in deep mud, a share of the wheel load (build 162)
 # dirt feel (Jesse, Dec 13: "the dirt needs to feel like dirt, more slidey and bumpy than asphalt"):
 # on gravel the tyre reaches its peak at a bigger slip angle, so the car drifts wider and a slide
 # comes on gently and lasts. The bumps are in the stage's road itself (stage_road.gd, Dec 14:
@@ -158,6 +159,7 @@ var _deform_arrays := []
 
 var wheels: Array = []
 var model: Node3D
+var _axle_vis := []   # (build 162) [axle node, rest transform, left wheel, right wheel]
 var body_box: CollisionShape3D
 var _ray_q := PhysicsRayQueryParameters3D.new()
 var _prev_vel := Vector3.ZERO
@@ -215,6 +217,8 @@ class Wheel:
 	var travel := 0.12
 	var comp := 0.0
 	var comp_prev := 0.0
+	var raw := 0.0          # compression before the travel limit (build 162: dampers keep working when bottomed)
+	var raw_prev := 0.0
 	var k := 30000.0
 	var c := 3000.0
 	var fz := 0.0
@@ -240,6 +244,7 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	spec = car_spec
 	car_id = spec.id
 	mud_tyres = str(spec.get("tyres", "")) == "mt"
+	_rebound = 2.2 if mud_tyres else 1.0
 	display_name = spec.name
 	mass = spec.mass
 	mass_static = spec.mass
@@ -336,6 +341,8 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 		w.travel = maxf(spec.travel, sag * 1.7)
 		w.comp = sag
 		w.comp_prev = sag
+		w.raw = sag
+		w.raw_prev = sag
 		w.mount = w.pos + Vector3.UP * (w.travel - sag - float(spec.get("ride", 0.0)))
 		w.inertia = 0.9 + 1.6 * w.radius * w.radius * (2.0 if spec.race else 1.6)
 		fz_sum += w.fz_static
@@ -383,6 +390,21 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 				w.mesh_basis = fix * t.basis
 			mi.transform = Transform3D(w.mesh_basis, -(w.mesh_basis * w.hub))
 			w.mesh = mi
+	# (build 162) solid axles cut out of the body (tools/offroad_export.py): unsprung, so they hang
+	# from the car itself, not the leaning body, and follow their two wheels up, down and across
+	for ax_d in [["Axle_F", 0, 1], ["Axle_R", 2, 3]]:
+		var an: Node3D = model.find_child(ax_d[0], true, false)
+		if an and wheels.size() > 3:
+			var at: Transform3D = an.transform
+			var par: Node = an.get_parent()
+			while par != null and par != model:
+				if par is Node3D:
+					at = (par as Node3D).transform * at
+				par = par.get_parent()
+			an.get_parent().remove_child(an)
+			add_child(an)
+			an.transform = model.transform * at
+			_axle_vis.append([an, an.transform, ax_d[1], ax_d[2]])
 	_body_mesh = model.find_child("Body*", true, false) as MeshInstance3D
 	# contact shadow (build 143): a soft dark patch where the car meets the ground
 	contact_shadow = CarShadow.make(W, L)
@@ -501,9 +523,11 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		_ray_q.to = origin - up * (w.travel + w.radius)
 		var hit := space.intersect_ray(_ray_q)
 		w.comp_prev = w.comp
+		w.raw_prev = w.raw
 		if hit.is_empty():
 			w.contact = false
 			w.comp = 0.0
+			w.raw = 0.0
 			w.fz = 0.0
 			continue
 		var dist: float = (hit.position - origin).length()
@@ -511,7 +535,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		grounded += 1
 		w.hit = hit.position
 		w.normal = hit.normal
-		w.comp = clampf(w.travel + w.radius - dist, 0.0, w.travel + 0.05)
+		w.raw = maxf(w.travel + w.radius - dist, 0.0)
+		w.comp = minf(w.raw, w.travel + 0.05)
 		var col: Object = hit.collider
 		# one body with mixed ground (the off-road playground, build 160) says what is under the wheel
 		w.surface = (col.surface_at(hit.position) if col.has_method("surface_at") else col.get_meta("surface", 0)) if col else 0
@@ -529,6 +554,11 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			4:
 				w.grip = gravel_grip if not mud_tyres else maxf(gravel_grip, 0.95)
 				on_gravel += share
+			5:
+				# deep mud on the off-road trails and river banks (build 162): little bite on road
+				# tyres, mud tyres dig in; the drag below makes the truck work to keep moving
+				w.grip = 0.44 if not mud_tyres else 0.80
+				off_road += share
 			_:
 				w.grip = 1.0
 	if on_gravel > 0.0:
@@ -555,12 +585,20 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			var w: Wheel = wl if side == 0 else wr
 			if not w.contact:
 				continue
-			var cv: float = (w.comp - w.comp_prev) / dt
-			var f: float = w.k * w.comp + w.c * cv
-			if w.comp > w.travel * 0.92:
-				f += (w.comp - w.travel * 0.92) * w.k * 8.0
+			# (build 162) on a landing the wheel goes from hanging to squashed in one step, which read
+			# as a shock absorber moving at 10+ m/s and threw the car back into the air or into a spin.
+			# A real damper's speed is limited, the bump stop rubber gives, and no single corner
+			# pushes more than a few times its share of the weight in one step
+			# (build 162, landing pass 2) the damper reads the true squash, past the travel limit too:
+			# when it was read off the clamped travel a bottomed-out wheel had no damping at all, and
+			# its spring and bump stop threw the truck a metre back up. It also works harder on the
+			# way back out (rebound), as real off-road shocks do, so a hard landing settles at once
+			var cv: float = clampf((w.raw - w.raw_prev) / dt, -4.0, 2.5)
+			var f: float = w.k * w.comp + w.c * (cv if cv > 0.0 else cv * _rebound)
+			if w.raw > w.travel * 0.92:
+				f += minf((w.raw - w.travel * 0.92) * w.k * 8.0, w.fz_static * 3.0)
 			f += roll if w.left else -roll
-			w.fz = maxf(0.0, f)
+			w.fz = clampf(f, 0.0, w.fz_static * 5.0)
 			st.apply_force(up * w.fz, w.hit - xf.origin)
 
 	# --- drivetrain torque
@@ -640,10 +678,13 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		var sy := tan_a / tan(a_peak)
 		var fx_acc := 0.0
 		var fy_acc := 0.0
-		var slide_w := slide if w.surface != 4 else GRAVEL_SLIDE
-		var peak_g := GRAVEL_PEAK if w.surface == 4 else 1.0
+		var loose_w: bool = w.surface == 4 or w.surface == 5
+		var slide_w := slide if not loose_w else GRAVEL_SLIDE
+		var peak_g := GRAVEL_PEAK if loose_w else 1.0
 		sy /= peak_g
 		var roll_k := 0.011 if w.surface != 4 else 0.011 + GRAVEL_ROLL
+		if w.surface == 5:
+			roll_k = 0.011 + MUD_ROLL
 		for s in sub:
 			var kap = (w.omega * w.radius - vx) / denom
 			var sx = kap / (k_peak * peak_g)
@@ -687,6 +728,16 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		slip_max = maxf(slip_max, sl)
 		if sl > 1.15 and speed_abs > 3.0:
 			skid = maxf(skid, clampf((sl - 1.15) / 1.5, 0.0, 1.0))
+
+	if diff_lock:
+		# both wheels of a locked axle turn as one: share their spin by inertia each step, so in a
+		# turn the inside tyre drags against the outside one, as a real locker does
+		for lk_ax in wheels.size() / 2:
+			var lk_l: Wheel = wheels[lk_ax * 2]
+			var lk_r: Wheel = wheels[lk_ax * 2 + 1]
+			var lk_om := (lk_l.omega * lk_l.inertia + lk_r.omega * lk_r.inertia) / (lk_l.inertia + lk_r.inertia)
+			lk_l.omega = lk_om
+			lk_r.omega = lk_om
 
 	_drift_update(st, dt, lv, av, up, fwd, right)
 	var drifting := drift > 0.05
@@ -897,6 +948,7 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 
 var _driven_cache: Array = []
 var _rear_axles := 1          # 2 on a six-wheeler (build 159)
+var _rebound := 1.0           # rebound damping against bump: 2.2 on the crawlers' off-road shocks (162)
 var mud_tyres := false        # crawlers' tyres keep their bite on grass, sand and gravel
 ## Low range (build 161, the Off-Road Playground's 4LO button): every ratio 2.7 times shorter,
 ## held in first, the throttle sets a walking crawl speed, and the brakes hold the truck still on a
@@ -904,10 +956,19 @@ var mud_tyres := false        # crawlers' tyres keep their bite on grass, sand a
 const LOW_RANGE := 4.0
 const CRAWL_SPEED := 3.2   # m/s with the throttle flat in low range
 var low_range := false
+## Drive modes for the crawlers (build 162, Jesse: "Diff lock and 4Hi"). two_wd sends the power to
+## the rear axle only (lighter steering, the tail steps out on mud); with it off the transfer case
+## is in four-wheel drive, high range (4HI) or low (low_range, 4LO). diff_lock locks each axle so
+## both its wheels turn together: a wheel in the air can't spin the power away, at the cost of the
+## truck pushing wide and the tyres scrubbing in a tight turn.
+var two_wd := false
+var diff_lock := false
 
 
 ## The wheels the engine drives (made once; the drive layout doesn't change in a race).
 func _driven_wheels() -> Array:
+	if two_wd and wheels.size() > 2:
+		return wheels.slice(2)
 	if _driven_cache.size() == 0:
 		match spec.drive:
 			"FWD":
@@ -1060,6 +1121,10 @@ func _split_torque(t_axle: float) -> void:
 			for ax in _rear_axles:
 				_axle_torque(1 + ax, t_axle / _rear_axles, lsd)
 		_:
+			if two_wd:
+				for ax in _rear_axles:
+					_axle_torque(1 + ax, t_axle / _rear_axles, lsd)
+				return
 			if mud_tyres or low_range:
 				# crawler: locked centre and transfer case, so each axle pulls with the weight it carries
 				var loads := []
@@ -1091,9 +1156,9 @@ func _axle_torque(axle: int, t: float, lsd: float) -> void:
 	var wr: Wheel = wheels[axle * 2 + 1]
 	var diffw := wl.omega - wr.omega
 	# open diff splits evenly; the LSD moves torque toward the slower wheel
-	if low_range:
-		# low range locks the axle: the torque goes with the weight, so a wheel in the air can't
-		# spin away with it (build 161)
+	if diff_lock:
+		# a locked axle: the torque goes with the weight, so a wheel in the air can't spin away
+		# with it (build 161 did this in low range; 162 gives it its own switch)
 		var fl := maxf(wl.fz, 0.0)
 		var fr := maxf(wr.fz, 0.0)
 		var sh := fl / (fl + fr) if fl + fr > 100.0 else 0.5
@@ -1220,7 +1285,9 @@ func _update_controls(dt: float) -> void:
 	# traction control: trims engine torque when the driven tyres' combined slip passes the peak
 	tc_active = false
 	var tc_target := 1.0
-	if tc_on and thr > 0.0 and gear > 0:
+	# (build 162) not in low range: the crawl governor already holds the speed, and a cut each time
+	# a tyre slips on a ledge left the truck sat dead on the rock; a crawler claws up with some spin
+	if tc_on and thr > 0.0 and gear > 0 and not low_range:
 		var worst := 0.0
 		var kp = (0.11 if not spec.race else 0.085) / spec.tire_stiff * slip_scale
 		var ap := tan(deg_to_rad(9.0 if not spec.race else 6.5) / spec.tire_stiff * slip_scale)
@@ -1387,6 +1454,16 @@ func _process(delta: float) -> void:
 			# spin about the axle, keeping the wheel's own orientation (left wheels are mirrored)
 			var bb: Basis = Basis(Vector3.RIGHT, -fposmod(w.spin, TAU)) * w.mesh_basis
 			w.mesh.transform = Transform3D(bb, -(bb * w.hub))
+	for a in _axle_vis:
+		var wl: Wheel = wheels[a[2]]
+		var wr: Wheel = wheels[a[3]]
+		if wl.pivot == null or wr.pivot == null:
+			continue
+		var yl: float = wl.pivot.position.y - wl.pos.y
+		var yr: float = wr.pivot.position.y - wr.pos.y
+		var base: Transform3D = a[1]
+		var tilt := atan2(yr - yl, maxf(wr.pos.x - wl.pos.x, 0.5))
+		a[0].transform = Transform3D(Basis(Vector3(0, 0, 1), tilt) * base.basis, base.origin + Vector3(0, (yl + yr) * 0.5, 0))
 	# the body leans on its springs: soft road cars roll and dive, race cars barely move
 	if model:
 		var soft := 1.0 if not spec.race else 0.35

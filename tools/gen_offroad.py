@@ -443,9 +443,16 @@ near_shore = (np.abs(H - np.maximum(WATER, -1000)) < 0.6)
 MAT[near_shore & (WATER > -999) & (MAT != SNOW)] = GRAVEL
 MAT[trail_mask & (MAT != SNOW) & (MAT != MUD)] = DIRT
 MAT[trail_mask & (south > 0.5)] = SAND
+# (build 162) mud where water lies: soft stretches of the trails through the grass and the forest,
+# and the damp hollows by the water, the kind of ground a crawler sinks into and churns up
+wetn = fbm(X, Z, 38.0, 3, 9)
+mud_trail = trail_mask & (MAT == DIRT) & ((north > 0.25) | (west > 0.25) | ((east < 0.3) & (south < 0.3))) & (wetn > 0.18)
+MAT[mud_trail] = MUD
+damp_lo = ss(3.0, 0.6, np.abs(H - np.maximum(WATER, -1000))) * (WATER > -999)
+MAT[(damp_lo > 0.5) & np.isin(MAT, [GRASS, FOREST, MEADOW]) & (wetn > 0.05)] = MUD
 
-# what the car's tyres feel (car.gd surfaces): 0 hard, 2 grass, 3 loose (sand, mud, snow), 4 gravel/dirt
-SURF_OF = {GRASS: 2, FOREST: 2, MEADOW: 2, DIRT: 4, SAND: 3, DESERT: 4, REDROCK: 0, ROCK: 0, SNOW: 3, MUD: 3, GRAVEL: 4, DUNE: 3}
+# what the car's tyres feel (car.gd surfaces): 0 hard, 2 grass, 3 loose (sand, snow), 4 gravel/dirt, 5 mud
+SURF_OF = {GRASS: 2, FOREST: 2, MEADOW: 2, DIRT: 4, SAND: 3, DESERT: 4, REDROCK: 0, ROCK: 0, SNOW: 3, MUD: 5, GRAVEL: 4, DUNE: 3}
 SURF = np.zeros((N, N), dtype=np.uint8)
 for k, v in SURF_OF.items():
     SURF[MAT == k] = v
@@ -600,6 +607,17 @@ cnt["shore_rocks"] = scatter(["Rock_Moss_4", "Rock_Flat_A"], 40000,
 # the rocks of the mountains round the edge (looks only, mostly out of reach)
 cnt["edge_rocks"] = scatter(["Rock_4", "Rock_5", "Rock_Desert_7"], 20000,
     lambda i, j: (ring[j, i] > 0.25) & (ring[j, i] < 0.8) & (slope[j, i] < 45), (2.0, 5.0), "rock", sink=0.8)
+# (build 162) stones on the bed of the shallows and the fords, seen through the water: the wheels
+# climb over them; brush and reeds along the trails and the wet ground
+bed = (WATER > -999) & (H < WATER - 0.05) & (H > WATER - 0.9)
+cnt["bed_rocks"] = scatter(["Rock_1", "Rock_2", "Rock_3", "Rock_Moss_1"], 260000,
+    lambda i, j: bed[j, i] & (trail_dist[j, i] > 2.2) & (west[j, i] < 0.5), (0.35, 0.9), "rock", sink=0.25)
+cnt["trail_brush"] = scatter(["Bush_1", "clump_fern", "Grass_Tuft_A", "Grass_Patch_A", "Plant_Leafy_A"], 240000,
+    lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.8) & (trail_dist[j, i] < 9.0) & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, MUD]) & (slope[j, i] < 30), (0.8, 1.4), "")
+cnt["wet_reeds"] = scatter(["Grass_Tuft_A", "Grass", "Plant_Leafy_A"], 60000,
+    lambda i, j: (damp_lo[j, i] > 0.3) & (trail_dist[j, i] > 3.0) & (MAT[j, i] != SNOW) & (east[j, i] < 0.4), (0.9, 1.5), "")
+cnt["snow_brush"] = scatter(["Bush_Dry"], 60000,
+    lambda i, j: clear[j, i] & (MAT[j, i] == SNOW) & (slope[j, i] < 28) & (H[j, i] < 190), (0.6, 1.1), "")
 for k, v in cnt.items():
     print("  %-14s %6d" % (k, v))
 
@@ -783,7 +801,11 @@ Image.fromarray(C4.round().astype(np.uint8), "RGBA").save(os.path.join(ROOT, "as
 gz, gx = np.gradient(H, RES)
 nx = -gx / np.sqrt(gx * gx + gz * gz + 1.0)
 nz = -gz / np.sqrt(gx * gx + gz * gz + 1.0)
-NM = np.dstack([nx * 0.5 + 0.5, np.zeros_like(nx) + 0.5, nz * 0.5 + 0.5]) * 255.0
+# (build 162) green holds how wet the ground is (mud 1, damp banks less) for the terrain shader
+WET = np.clip(np.maximum((MAT == MUD) * 1.0, damp_lo * 0.55), 0.0, 1.0)
+for _ in range(2):
+    WET = (WET + np.roll(WET, 1, 0) + np.roll(WET, -1, 0) + np.roll(WET, 1, 1) + np.roll(WET, -1, 1)) / 5.0
+NM = np.dstack([nx * 0.5 + 0.5, WET, nz * 0.5 + 0.5]) * 255.0
 NM = (NM[:-1, :-1] + NM[1:, :-1] + NM[:-1, 1:] + NM[1:, 1:]) / 4.0
 Image.fromarray(NM.round().astype(np.uint8), "RGB").save(os.path.join(ROOT, "assets/offroad/normal.png"), optimize=True)
 

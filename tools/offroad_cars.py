@@ -40,8 +40,10 @@ for cid, (name, make, mass, kw, red, wf, cog, sf, sr, trav, lock, q) in CARS.ite
         'race': False, 'electric': False, 'turbo': True, 'drive': 'AWD', 'awd_front': 0.48, 'diff': 'lsd', 'lsd': 0.92,
         'mass': float(mass), 'power_kw': float(kw), 'redline': float(red), 'idle': 750.0, 'peak_frac': 0.7, 'torque_flat': 0.95,
         # a crawl first gear: idle in first walks it over rocks at about 1.5 m/s
+        # (build 162) 40% more wheel travel and firmer damping: the axles drop into holes and
+        # wrap over rocks, and a hard landing no longer bounces the truck back up
         'gears': [5.6, 3.4, 2.15, 1.45, 1.05, 0.82], 'final_drive': 5.9, 'shift_time': 0.32,
-        'tire_mu': 0.97, 'tire_stiff': 0.86, 'spring_f': sf, 'spring_r': sr, 'damping': 0.36, 'travel': trav,
+        'tire_mu': 0.97, 'tire_stiff': 0.86, 'spring_f': sf, 'spring_r': sr, 'damping': 0.42, 'travel': round(trav * 1.4, 3),
         'arb_f': 0.16, 'arb_r': 0.12, 'cog_height': cog, 'weight_front': wf, 'brake': 1.05, 'brake_bias': 0.56,
         'steer_lock': lock, 'cd_a': round(0.62 * m['dims']['width'] * m['dims']['height'], 3), 'cl_a': 0.0, 'aero_bal': 0.5,
         'wheelbase': round(abs(zr - zf), 3), 'sound': 'truck', 'quality': q, 'tier': 1.0, 'tris': float(m['tris']),

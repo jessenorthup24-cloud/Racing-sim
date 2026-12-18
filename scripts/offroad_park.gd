@@ -22,6 +22,7 @@ extends Node3D
 const UI = preload("res://scripts/ui.gd")
 const Toon := preload("res://scripts/toon.gd")
 const Shaders := preload("res://scripts/shaders.gd")
+const RaceFx := preload("res://scripts/race_fx.gd")
 
 const TERRAIN := """
 shader_type spatial;
@@ -89,11 +90,24 @@ void fragment() {
 	vec3 snowcol = vec3(0.3, 0.34, 0.41) * (0.86 + 0.2 * n2) * (0.92 + 0.12 * n3);
 	snowcol = mix(snowcol, vec3(0.22, 0.27, 0.36), smoothstep(0.5, 0.75, n1) * 0.6);
 	col = mix(col, snowcol, lie);
+	// (build 162) wet ground: the mud and the damp banks by the water (the map's green channel)
+	// read darker and glossier, churned into clods, with standing puddles in the low spots
+	float wet = n0.y * 0.5 + 0.5;
+	wet *= (1.0 - snow) * (1.0 - steep);
+	col *= mix(1.0, 0.78 + 0.36 * n2 * (0.7 + 0.6 * n1), wet);
+	col *= 1.0 - 0.3 * wet;
+	float pn = noise(wpos.xz * 0.31) * 0.65 + noise(wpos.xz * 1.3) * 0.35;
+	float pud = smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn);
+	// standing water: dark muddy brown, a dull grey sky in it at a low angle, never a white mirror
+	float pf = pow(1.0 - clamp(dot(normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), VIEW), 0.0, 1.0), 4.0);
+	col = mix(col, mix(vec3(0.09, 0.08, 0.06), vec3(0.3, 0.33, 0.36), pf * 0.6), pud * 0.9);
 	// a little relief in the light close up, more on the faces
 	wn = normalize(wn + vec3(n2 - 0.5, 0.0, n1 - 0.5) * (0.18 + 0.22 * steep));
+	wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), pud));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	ALBEDO = col;
-	ROUGHNESS = mix(0.95, 0.7, lie);
+	ROUGHNESS = mix(mix(mix(0.95, 0.7, lie), 0.45, wet), 0.22, pud);
+	SPECULAR = 0.5 - 0.2 * pud;
 }
 """
 
@@ -125,9 +139,9 @@ void fragment() {
 
 const WATER := """
 shader_type spatial;
-render_mode cull_disabled;
-uniform vec3 deep : source_color = vec3(0.04, 0.2, 0.26);
-uniform vec3 shallow : source_color = vec3(0.22, 0.42, 0.38);
+render_mode cull_disabled, depth_draw_never;
+uniform vec3 deep : source_color = vec3(0.07, 0.13, 0.1);
+uniform vec3 shallow : source_color = vec3(0.36, 0.33, 0.22);
 uniform vec3 sky_tint : source_color = vec3(0.7, 0.82, 0.95);
 uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
 varying vec3 wpos;
@@ -151,12 +165,18 @@ void fragment() {
 	vec3 body = mix(shallow, deep, smoothstep(0.1, 2.6, depth));
 	body *= 0.85 + 0.3 * n1;
 	// foam where it laps the shore, and white water where the river runs fast
-	float foam = (1.0 - smoothstep(0.0, 0.28, depth)) * smoothstep(0.45, 0.65, n2 + n3 * 0.3);
-	foam = max(foam, flow * smoothstep(0.62, 0.8, n3 + n1 * 0.2) * 0.7);
-	vec3 c = mix(body, sky_tint, clamp(fres * 0.7, 0.0, 0.7));
-	ALBEDO = mix(c, vec3(0.92, 0.95, 0.96), foam);
-	ROUGHNESS = mix(0.05, 0.6, foam);
-	SPECULAR = 0.7 + fres * 0.3;
+	// (build 162) a thin line of scum at the shore, not a white sheet over every shallow pool
+	float foam = (1.0 - smoothstep(0.0, 0.12, depth)) * smoothstep(0.55, 0.7, n2 + n3 * 0.3) * 0.3;
+	foam = max(foam, flow * smoothstep(0.74, 0.92, n3 + n1 * 0.2) * 0.4);   // (162) streaks of froth, not a white sheet
+	// (build 162) only a hint of the sky: a strong mirror on a see-through surface read as milky
+	// white from the driver's height
+	vec3 c = mix(body, sky_tint * 0.55, clamp(fres * 0.4, 0.0, 0.35));
+	ALBEDO = mix(c, mix(vec3(0.5, 0.46, 0.38), vec3(0.66, 0.64, 0.56), flow), foam);
+	ROUGHNESS = mix(0.14, 0.6, foam);
+	SPECULAR = 0.2 + fres * 0.1;
+	// (build 162) see-through at the edges and in the shallows, so the stones on the bed show and
+	// a ford reads as a low muddy river; the deep pools still read dark
+	ALPHA = clamp(mix(0.38, 0.93, smoothstep(0.04, 1.5, depth)) + fres * 0.25 + foam, 0.0, 1.0);
 }
 """
 
@@ -205,7 +225,13 @@ var _dry_t := 0.0
 var _deep_t := 0.0
 var _area := -1
 var _area_t := 0.0
-var _splash: CPUParticles3D
+var _splash: GPUParticles3D
+var _bow: GPUParticles3D
+var _mist: GPUParticles3D
+var _mud: GPUParticles3D
+var _tracks: MultiMesh       # (build 162) tyre tracks pressed into soft ground, a ring of strips
+var _track_k := 0
+var _track_last := {}        # wheel index -> where its last strip ended
 var _in_water := false
 
 var _tour := OS.get_environment("APEX_OFFROAD_TOUR") != ""   # test hook: a stop at each place
@@ -236,14 +262,63 @@ static func _bin(name: String) -> PackedByteArray:
 
 
 ## Test hook: drive through the waypoints with a plain steer-at-it autopilot and log the run.
+var _drop := {}
+
+
+## Test hook (build 162): APEX_OFFROAD_DROP="t:h:v,..." lifts the truck h metres at time t with v m/s
+## forward and a little nose-down pitch, then logs how hard it lands: the fastest spin after the
+## wheels touch, how high it bounces back off the ground and whether it ends upright.
+func _drop_test(delta: float) -> void:
+	var env := OS.get_environment("APEX_OFFROAD_DROP")
+	if env == "":
+		return
+	for e in env.split(",", false):
+		var f := e.split(":")
+		var t := float(f[0])
+		if _drive_t - delta < t and _drive_t >= t:
+			var b: Basis = player.global_transform.basis
+			player.global_position += Vector3.UP * float(f[1])
+			player.linear_velocity = -b.z * (float(f[2]) if f.size() > 2 else 0.0)
+			player.angular_velocity = b.x * -0.35
+			_drop = {"t": _drive_t, "h": float(f[1]), "touch": -1.0, "w": 0.0, "low": 1e9, "bounce": 0.0, "v": player.linear_velocity.length()}
+	if _drop.is_empty():
+		return
+	var dt: float = _drive_t - float(_drop.t)
+	var y: float = player.global_position.y - height_at(player.global_position.x, player.global_position.z)
+	if float(_drop.touch) < 0.0 and dt > 0.15 and player.grounded >= 1:
+		_drop.touch = dt
+		_drop.low = y
+	if float(_drop.touch) >= 0.0:
+		_drop.w = maxf(float(_drop.w), player.angular_velocity.length())
+		_drop.low = minf(float(_drop.low), y)
+		_drop.bounce = maxf(float(_drop.bounce), y - float(_drop.low))
+	if OS.get_environment("APEX_DROP_TRACE") != "" and dt < 2.5 and Engine.get_physics_frames() % 3 == 0:
+		var cs := ""
+		for w in player.wheels:
+			cs += " %.2f/%d" % [w.comp, int(w.fz)]
+		print("DTR %.2f y %.2f vy %.2f%s" % [dt, y, player.linear_velocity.y, cs])
+	if dt > 4.0:
+		print("DROP h %.1f v %.1f touch %.2fs max spin %.2f rad/s bounce %.2f m upright %.2f grounded %d" % [_drop.h, _drop.v, _drop.touch, _drop.w, _drop.bounce, player.global_transform.basis.y.y, player.grounded])
+		_drop = {}
+
+
 func _drive_step(delta: float) -> void:
 	_drive_t += delta
 	if _drive_t <= delta and OS.get_environment("APEX_OFFROAD_LOW") != "":
 		player.low_range = true   # test hook: start in low range
+	if _drive_t <= delta and OS.get_environment("APEX_OFFROAD_LOCK") != "":
+		player.diff_lock = true   # test hook: start with the diffs locked
+	if _drive_t <= delta:
+		_winch_style()
 	var wt := float(OS.get_environment("APEX_OFFROAD_WINCH")) if OS.get_environment("APEX_OFFROAD_WINCH") != "" else -1.0
 	if wt > 0.0 and _drive_t - delta < wt and _drive_t >= wt:
 		winch_toggle()   # test hook: hook the winch at this time
 		print("DRIVE winch at t %.1f: %s" % [_drive_t, "hooked" if _winch_on else "nothing"])
+	_drop_test(delta)
+	for st in OS.get_environment("APEX_OFFROAD_SHOTS").split(",", false):
+		if _drive_t - delta < float(st) and _drive_t >= float(st):
+			DirAccess.make_dir_recursive_absolute("/tmp/shots")
+			get_viewport().get_texture().get_image().save_png("/tmp/shots/drive_%03d.png" % int(float(st)))
 	var p: Vector3 = player.global_position
 	if _drive_k >= _drive.size():
 		player.in_throttle = 0.0
@@ -319,6 +394,7 @@ func build(r) -> void:
 	var t5 := Time.get_ticks_msec()
 	_signs()
 	_splash_fx()
+	_tracks_make()
 	for k in meta.places:
 		var pl: Dictionary = meta.places[k]
 		var p := Vector3(pl.p[0], pl.p[1], pl.p[2])
@@ -1003,30 +1079,184 @@ func _post(at: Vector3, text: String) -> void:
 
 
 func _splash_fx() -> void:
-	_splash = CPUParticles3D.new()
-	_splash.emitting = false
-	_splash.amount = 40 if _q >= 1 else 16
-	_splash.lifetime = 0.9
-	_splash.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	_splash.emission_box_extents = Vector3(1.4, 0.1, 2.2)
-	_splash.direction = Vector3.UP
-	_splash.spread = 35.0
-	_splash.initial_velocity_min = 2.0
-	_splash.initial_velocity_max = 5.5
-	_splash.gravity = Vector3(0, -9.8, 0)
-	_splash.scale_amount_min = 0.5
-	_splash.scale_amount_max = 1.2
+	# (build 162) soft spray in place of the old flat squares: round fading puffs that grow as they
+	# fly, thrown back and up off the tyres, a low bow wave out the sides at the front, a slow mist
+	# over it all, and clods of mud off the tyres on the muddy trails
+	var lo := _q < 1
+	_splash = _fx_emitter(64 if not lo else 28, 0.85, [Color(0.82, 0.84, 0.8, 0.0), Color(0.82, 0.84, 0.8, 0.75), Color(0.76, 0.76, 0.7, 0.0)], 0.35, 0.95, 0.35, 18.0, 9.0)
+	_bow = _fx_emitter(44 if not lo else 18, 0.6, [Color(0.85, 0.86, 0.82, 0.0), Color(0.85, 0.86, 0.82, 0.7), Color(0.8, 0.8, 0.76, 0.0)], 0.3, 0.75, 0.25, 30.0, 9.0)
+	_mist = _fx_emitter(14 if not lo else 6, 1.6, [Color(0.85, 0.88, 0.9, 0.0), Color(0.85, 0.88, 0.9, 0.16), Color(0.85, 0.88, 0.9, 0.0)], 1.0, 2.6, 0.15, 40.0, 1.2)
+	_mud = _fx_emitter(36 if not lo else 16, 0.7, [Color(0.2, 0.15, 0.1, 0.0), Color(0.22, 0.16, 0.1, 0.95), Color(0.2, 0.15, 0.1, 0.0)], 0.12, 0.3, 0.6, 22.0, 9.8)
+
+
+func _fx_emitter(amount: int, life: float, cols: Array, s0: float, s1: float, grow0: float, spread: float, grav: float) -> GPUParticles3D:
+	var e := GPUParticles3D.new()
+	e.amount = amount
+	e.lifetime = life
+	e.emitting = false
+	e.local_coords = false
+	e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	e.visibility_aabb = AABB(Vector3(-8, -3, -8), Vector3(16, 10, 16))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(0.8, 0.05, 0.25)
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = spread
+	pm.initial_velocity_min = 1.0
+	pm.initial_velocity_max = 3.0
+	pm.gravity = Vector3(0, -grav, 0)
+	pm.damping_min = 0.6
+	pm.damping_max = 1.4
+	pm.scale_min = s0
+	pm.scale_max = s1
+	pm.angle_min = 0.0
+	pm.angle_max = 360.0
+	var sc := CurveTexture.new()
+	var cv := Curve.new()
+	cv.add_point(Vector2(0, grow0))
+	cv.add_point(Vector2(1, 1.0))
+	sc.curve = cv
+	pm.scale_curve = sc
+	pm.color_ramp = RaceFx._ramp(cols)
+	e.process_material = pm
 	var q := QuadMesh.new()
-	q.size = Vector2(0.6, 0.6)
-	var pm := StandardMaterial3D.new()
-	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	pm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	pm.albedo_color = Color(0.9, 0.95, 1.0, 0.55)
-	q.material = pm
-	_splash.mesh = q
-	_splash.local_coords = false
-	add_child(_splash)
+	q.size = Vector2(1, 1)
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = RaceFx.dot_texture()
+	q.material = m
+	e.draw_pass_1 = q
+	add_child(e)
+	return e
+
+
+## Point one spray emitter: where (world), which way the drops fly (world), how hard, how much.
+func _aim(e: GPUParticles3D, at: Vector3, dir: Vector3, half_w: float, v0: float, v1: float, ratio: float) -> void:
+	e.global_transform = Transform3D(Basis(), at)
+	var pm: ParticleProcessMaterial = e.process_material
+	pm.direction = dir.normalized()
+	pm.emission_box_extents.x = half_w
+	pm.initial_velocity_min = v0
+	pm.initial_velocity_max = v1
+	e.amount_ratio = clampf(ratio, 0.05, 1.0)
+	if not e.emitting:
+		e.emitting = true
+
+
+func _spray_step(wet: bool, lv: float, depth: float) -> void:
+	var c = player
+	var b: Basis = c.global_transform.basis
+	var fwd: Vector3 = -b.z
+	fwd.y = 0.0
+	fwd = fwd.normalized() if fwd.length() > 0.1 else Vector3(0, 0, -1)
+	var side := Vector3(-fwd.z, 0.0, fwd.x)
+	var v: Vector3 = c.linear_velocity
+	var hv := Vector3(v.x, 0.0, v.z)
+	var spd := hv.length()
+	var half_w: float = float(c.spec.dims.width) * 0.42
+	var rear_z: float = c.wheels[2].pos.z
+	var front_z: float = c.wheels[0].pos.z
+	var cp: Vector3 = c.global_position
+	if wet and spd > 1.2:
+		var dep := clampf(depth / 0.9, 0.2, 1.0)
+		var rear := cp + b * Vector3(0, 0, rear_z + 0.2)
+		rear.y = lv + 0.05
+		var back := -hv / maxf(spd, 0.1)
+		_aim(_splash, rear, back * 0.8 + Vector3.UP, half_w, spd * 0.25, clampf(spd * 0.55, 2.5, 9.0), dep * clampf(spd / 9.0, 0.15, 1.0))
+		var front := cp + b * Vector3(0, 0, front_z - 0.3)
+		front.y = lv + 0.02
+		# the bow wave goes out both sides, so it gets a wide spread and a sideways-up push
+		_aim(_bow, front, hv.normalized() * 0.5 + Vector3.UP * 0.7, half_w * 1.1, spd * 0.18, clampf(spd * 0.4, 1.5, 6.0), clampf((depth - 0.18) / 0.5, 0.0, 1.0) * clampf(spd / 7.0, 0.1, 1.0))
+		(_bow.process_material as ParticleProcessMaterial).spread = 70.0
+		_aim(_mist, cp + Vector3(0, lv - cp.y + 0.6, 0), Vector3.UP, half_w * 1.3, 0.3, 1.2, clampf((spd - 4.0) / 10.0, 0.0, 1.0) * dep)
+	else:
+		for e in [_splash, _bow, _mist]:
+			if e.emitting:
+				e.emitting = false
+	# mud thrown off the tyres: from the rear wheels on mud, more the faster they turn
+	var on_mud := false
+	var spin := 0.0
+	for k in range(2, c.wheels.size()):
+		var w = c.wheels[k]
+		if w.contact and w.surface == 5:
+			on_mud = true
+			spin = maxf(spin, absf(w.omega * w.radius))
+	if on_mud and not wet and spin > 1.5:
+		var rp := cp + b * Vector3(0, -0.15, rear_z + 0.35)
+		var dirv: Vector3 = b.z * (1.0 if c.wheels[2].omega >= 0.0 else -1.0)
+		_aim(_mud, rp, dirv * 0.9 + Vector3.UP * 0.8, half_w, spin * 0.25, clampf(spin * 0.6, 2.0, 9.0), clampf(spin / 10.0, 0.15, 1.0))
+	elif _mud.emitting:
+		_mud.emitting = false
+
+
+func _tracks_make() -> void:
+	# one draw for every track on the map: flat strips laid on the ground behind each tyre on
+	# grass, sand, gravel and mud; the oldest is reused when the ring is full
+	_tracks = MultiMesh.new()
+	_tracks.transform_format = MultiMesh.TRANSFORM_3D
+	_tracks.use_colors = true
+	_tracks.instance_count = 1800 if _q >= 1 else 800
+	_tracks.visible_instance_count = 0
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1, 1)
+	_tracks.mesh = pm
+	var img := Image.create(16, 32, false, Image.FORMAT_RGBA8)
+	for y in 32:
+		for x in 16:
+			# soft edges across the tyre, and tread blocks along it
+			var e := 1.0 - pow(absf(x - 7.5) / 8.0, 3.0)
+			var blk := 0.62 + 0.38 * float(((y / 3) + (1 if x < 8 else 0)) % 2)
+			img.set_pixel(x, y, Color(1, 1, 1, clampf(e * blk, 0.0, 1.0)))
+	img.generate_mipmaps()
+	var m := StandardMaterial3D.new()
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.vertex_color_use_as_albedo = true
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.roughness = 1.0
+	m.metallic_specular = 0.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = _tracks
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-1100, -200, -1100), Vector3(2200, 800, 2200))
+	add_child(mi)
+
+
+func _tracks_step() -> void:
+	var c = player
+	if c.speed_abs < 0.6:
+		return
+	for k in c.wheels.size():
+		var w = c.wheels[k]
+		var soft: bool = w.contact and w.surface >= 2 and w.surface != 1
+		if not soft or _in_water:
+			_track_last.erase(k)
+			continue
+		var at: Vector3 = w.hit + w.normal * 0.035
+		if not _track_last.has(k):
+			_track_last[k] = at
+			continue
+		var from: Vector3 = _track_last[k]
+		var d := at.distance_to(from)
+		if d < 0.55:
+			continue
+		_track_last[k] = at
+		if d > 2.5:
+			continue
+		var dirv := (at - from) / d
+		var up: Vector3 = w.normal
+		var sx := up.cross(dirv).normalized()
+		var zz := sx.cross(up).normalized()
+		var b := Basis(sx * w.width * 1.05, up, zz * (d + 0.04))
+		var col := Color(0.07, 0.055, 0.04, 0.72) if w.surface == 5 else (Color(0.1, 0.09, 0.06, 0.42) if w.surface == 2 else Color(0.14, 0.11, 0.08, 0.38))
+		_tracks.set_instance_transform(_track_k, Transform3D(b, (at + from) * 0.5))
+		_tracks.set_instance_color(_track_k, col)
+		_track_k = (_track_k + 1) % _tracks.instance_count
+		_tracks.visible_instance_count = maxi(_tracks.visible_instance_count, _track_k if _track_k > 0 else _tracks.instance_count)
 
 
 func _area_at(x: float, z: float) -> int:
@@ -1085,14 +1315,9 @@ func step(delta: float) -> void:
 		var hv := Vector3(v.x, 0.0, v.z)
 		var k := clampf(depth / 1.2, 0.1, 1.0) * (0.55 + hv.length() * 0.05)
 		player.apply_central_force(-hv * player.mass * k)
-		if not _in_water and hv.length() > 3.0:
-			_splash.amount = 40 if _q >= 1 else 16
-		_splash.global_position = Vector3(p.x, lv + 0.05, p.z)
-		_splash.emitting = hv.length() > 2.5
-		_splash.initial_velocity_max = clampf(hv.length() * 0.5, 2.0, 7.0)
-	else:
-		_splash.emitting = false
+	_spray_step(wet, lv, depth)
 	_in_water = wet
+	_tracks_step()
 	# too deep: the engine would drown, so back to the last dry spot
 	if wet and depth > 1.7:
 		_deep_t += delta
@@ -1180,8 +1405,9 @@ func build_hud(root: Control) -> void:
 	col.position = Vector2(-146, 268)
 	root.add_child(col)
 	_winch_b = _btn("WINCH", winch_toggle)
-	_low_b = _btn("4LO", low_toggle)
-	for b in [_winch_b, _low_b]:
+	_low_b = _btn("4HI", low_toggle)
+	_lock_b = _btn("DIFF LOCK", lock_toggle)
+	for b in [_winch_b, _low_b, _lock_b]:
 		b.custom_minimum_size = Vector2(118, 46)
 		col.add_child(b)
 	_winch_style()
@@ -1448,6 +1674,7 @@ var _cable: MeshInstance3D
 var _hook: MeshInstance3D
 var _winch_b: Button
 var _low_b: Button
+var _lock_b: Button
 
 
 func _anchor_add(p: Vector3) -> void:
@@ -1578,17 +1805,46 @@ func _winch_step(delta: float) -> void:
 	_hook.global_transform = Transform3D(Basis(Vector3.UP, 0.0), _winch_at)
 
 
+## The transfer case (build 162): 2WD, 4HI and 4LO in turn. 2WD drives the rear wheels only;
+## 4HI drives all four with the ordinary gears; 4LO adds the crawl ratios, the hill hold and
+## freed sway bars.
 func low_toggle() -> void:
 	if player == null:
 		return
-	player.low_range = not player.low_range
+	if player.two_wd:
+		player.two_wd = false
+		player.low_range = false
+	elif not player.low_range:
+		player.low_range = true
+	else:
+		player.low_range = false
+		player.two_wd = true
 	if race.hud:
-		race.hud.show_message("Low range" if player.low_range else "High range", "Crawl speed, first gear, hill hold" if player.low_range else "", 1.4)
+		var m := _mode_name()
+		var sub: String = {"2WD": "Rear wheels only", "4HI": "Four-wheel drive", "4LO": "Crawl speed, first gear, hill hold"}[m]
+		race.hud.show_message(m, sub, 1.4)
 	_winch_style()
 
 
+func lock_toggle() -> void:
+	if player == null:
+		return
+	player.diff_lock = not player.diff_lock
+	if race.hud:
+		race.hud.show_message("Diffs locked" if player.diff_lock else "Diffs open", "Both wheels on each axle turn together" if player.diff_lock else "", 1.4)
+	_winch_style()
+
+
+func _mode_name() -> String:
+	if player == null:
+		return "4HI"
+	return "2WD" if player.two_wd else ("4LO" if player.low_range else "4HI")
+
+
 func _winch_style() -> void:
-	for e in [[_winch_b, _winch_on], [_low_b, player != null and player.low_range]]:
+	if _low_b:
+		_low_b.text = _mode_name()
+	for e in [[_winch_b, _winch_on], [_low_b, player != null and player.low_range], [_lock_b, player != null and player.diff_lock]]:
 		var b: Button = e[0]
 		if b == null:
 			continue
@@ -1601,11 +1857,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			winch_toggle()
 		elif event.button_index == JOY_BUTTON_DPAD_RIGHT:
 			low_toggle()
+		elif event.button_index == JOY_BUTTON_RIGHT_STICK:
+			lock_toggle()
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.physical_keycode == KEY_H:
 			winch_toggle()
 		elif event.physical_keycode == KEY_L:
 			low_toggle()
+		elif event.physical_keycode == KEY_K:
+			lock_toggle()
 
 
 # ------------------------------------------------------------------------------ the flags (161)

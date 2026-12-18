@@ -61,7 +61,10 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 - Off-Road Playground: APEX_MODE=test APEX_TRACK=offroad APEX_CAR=Off_Trailhound with
   APEX_OFFROAD=<place> (start place), APEX_OFFROAD_DRIVE="x,z;x,z" (autopilot, logs "DRIVE t"),
   APEX_OFFROAD_TOUR=4 (rendered: visits all 12 places, logs triangle counts, saves
-  /tmp/shots/or_<place>.png; about 8 minutes under xvfb). tools/test_crawl.gd drives a crawler up
+  /tmp/shots/or_<place>.png; about 8 minutes under xvfb). APEX_OFFROAD_LOW=1 / APEX_OFFROAD_LOCK=1
+  start in 4LO / with the diffs locked, APEX_OFFROAD_DROP="t:h:v" drops the car from h metres at v m/s
+  (APEX_DROP_TRACE=1 logs it), APEX_OFFROAD_SHOTS="t1,t2" saves /tmp/shots/drive_NNN.png during a drive.
+  tools/test_crawl.gd drives a crawler up
   a ramp or over rocks. Under xvfb the fps is meaningless (software Vulkan); compare draws/prims.
 - Race board shot: APEX_MENU_SHOTS=race.
 
