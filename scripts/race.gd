@@ -2444,7 +2444,7 @@ func _process(delta: float) -> void:
 		var sm: GPUParticles3D = c.get_meta("smoke")
 		var near_cam: bool = cam == null or c.global_position.distance_squared_to(cam.global_position) < 70.0 * 70.0
 		var live: bool = phase != "rewind" and (phase != "replay" or replay.playing)   # the replay records skids (update 76)
-		sm.emitting = (near_cam and c.skid > 0.35 and c.grounded >= 2 and live and not track.gravel) or (_force_smoke and c == player)
+		sm.emitting = (near_cam and c.skid > 0.35 and c.grounded >= 2 and live and not track.gravel and cfg.track != "offroad") or (_force_smoke and c == player)
 		if sm.emitting:
 			sm.amount_ratio = clampf((c.skid - 0.3) / 0.4, 0.3, 1.0)
 		if not phase in ["rewind", "replay"]:

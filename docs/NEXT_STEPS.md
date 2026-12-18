@@ -2,7 +2,7 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 164 is 165. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 164 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
+Next free build after 165 is 166. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 165 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
 
 ## OTA packs start small again (APK 0.4.0)
 
@@ -146,3 +146,9 @@ deleted if he wants it gone from the code too; it was left in to keep the circui
 ## Performance pass (build 164): check on the phone
 - If the frame rate drops again, a screenshot of the overlay now shows "(physics N, drawing N)" and "screen reset xN". Small parts with a big CPU figure mean waiting on the screen; if resets happen and it stays slow, the next suspect is Android's frame pacer (Swappy, project setting display/window/frame_pacing/android/enable_frame_pacing, only changeable in a new APK).
 - Not done: pooling or stopping far 3D audio players (79 in a street race with 7 AI), capping wrecks near the player.
+
+## Off-Road Playground QA and polish (build 165): still open
+- Only Mesa Sunburst and Yellowjacket have moving axles; the other crawlers need their axles split out in Blender (not available here).
+- Blocky patches on the dunes come from colour.png's kind channel at its texel size.
+- Shallow creeks now read as muddy water, but still as a flat sheet from the driver's height; more depth cues (darker bed, ripples that hold up at a grazing angle) would help.
+- Check the frame rate on the phone at High in the logging road and lake (the busiest views, about 1.9M triangles).

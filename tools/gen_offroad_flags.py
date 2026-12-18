@@ -34,14 +34,58 @@ wi = np.clip(np.round(ii * RES / m["water_res"]).astype(int), 0, WN - 1)
 wj = np.clip(np.round(jj * RES / m["water_res"]).astype(int), 0, WN - 1)
 lv = L[wj, wi]
 deep = (lv > -999) & (lv - H > 0.9)
+wet = (lv > -999) & (lv > H - 0.3)   # no flag in or at the edge of the water
 
-# edges: right and down neighbours, weight = slope angle in degrees (deep water impassable)
-def ang(dh, run):
-    return np.degrees(np.arctan(np.abs(dh) / run))
-wr = ang(H[:, 1:] - H[:, :-1], RES)
-wd = ang(H[1:, :] - H[:-1, :], RES)
-wr[deep[:, 1:] | deep[:, :-1]] = 90.0
-wd[deep[1:, :] | deep[:-1, :]] = 90.0
+# (QA pass) how well a crawler's mud tyres hold on each surface (car.gd grips x tire_mu 0.97 x
+# ARCADE_GRIP 1.08): the same slope is far harder on snow than on bare rock, and a first set of
+# flags sat at the top of 34 to 36 degree snow faces, at or past what the tyres can hold at all
+S = load("surf.bin", np.uint8).reshape(N, N)
+GRIP = np.array([1.0, 1.0, 0.94, 0.82, 0.95, 0.80, 0.76, 0.74]) * 0.97 * 1.08
+mu = GRIP[np.clip(S, 0, 7)]
+# trunks and rocks the truck can't climb block the cells round them (the first pass ignored them
+# and could count a way up through a wall of boulders or between pines too close to pass)
+PM = json.load(open(os.path.join(ROOT, "assets/props/offroad/meta.json")))
+props = load("props.bin").reshape(-1, 6)
+blocked = np.zeros((N, N), dtype=bool)
+crowd = np.zeros((N, N), dtype=bool)   # no flag pole in a tree or a boulder
+for t, x, y, z, yaw, sc in props:
+    name, kind, _ = m["types"][int(t)]
+    pm = PM.get(name, {"h": 1.0, "trunk": 0.5})
+    if kind == "trunk":
+        r = 0.4 * sc
+        rc = r + 2.6
+    else:
+        gi = min(N - 1, max(0, int(round((x - X0) / RES)))); gj = min(N - 1, max(0, int(round((z - X0) / RES))))
+        top = y + pm["h"] * sc - float(H[gj, gi])
+        r = pm["trunk"] * sc
+    if kind != "trunk":
+        rc = pm["trunk"] * sc + 2.2
+    ci0 = int((x - rc - X0) / RES); cj0 = int((z - rc - X0) / RES)
+    for j in range(max(0, cj0), min(N, cj0 + int(2 * rc / RES) + 3)):
+        for i in range(max(0, ci0), min(N, ci0 + int(2 * rc / RES) + 3)):
+            if math.hypot(X0 + i * RES - x, X0 + j * RES - z) < rc:
+                crowd[j, i] = True
+    if kind != "trunk" and top < 0.6:
+        continue   # low enough to drive over
+    r += 0.9   # about half the truck's width
+    i0 = int((x - r - X0) / RES); i1 = int((x + r - X0) / RES) + 1
+    j0 = int((z - r - X0) / RES); j1 = int((z + r - X0) / RES) + 1
+    for j in range(max(0, j0), min(N, j1 + 1)):
+        for i in range(max(0, i0), min(N, i1 + 1)):
+            if math.hypot(X0 + i * RES - x, X0 + j * RES - z) < r:
+                blocked[j, i] = True
+
+
+# edges: right and down neighbours, weight = the slope as the angle it would be on tyres that hold
+# like grippy rock (tan(slope) / mu), so 37 means 37 degrees of bare rock or about 30 of snow;
+# deep water and props impassable
+def ang(dh, run, g):
+    return np.degrees(np.arctan(np.abs(dh) / run / g))
+wr = ang(H[:, 1:] - H[:, :-1], RES, np.minimum(mu[:, 1:], mu[:, :-1]) / GRIP[0])
+wd = ang(H[1:, :] - H[:-1, :], RES, np.minimum(mu[1:, :], mu[:-1, :]) / GRIP[0])
+bad = deep | blocked
+wr[bad[:, 1:] | bad[:, :-1]] = 90.0
+wd[bad[1:, :] | bad[:-1, :]] = 90.0
 idx = np.arange(N * N).reshape(N, N)
 ea = np.concatenate([idx[:, :-1].ravel(), idx[:-1, :].ravel()])
 eb = np.concatenate([idx[:, 1:].ravel(), idx[1:, :].ravel()])
@@ -75,7 +119,7 @@ def area_at(x, z):
     i = max(0, min(gn - 1, i)); j = max(0, min(gn - 1, j))
     return area_names[int(ids[j * gn + i])]
 
-cand = np.argwhere(peak & (own < 20.0) & (prom > 5.0) & (reach > 21.0) & (reach < 37.5) & ~deep)
+cand = np.argwhere(peak & (own < 20.0) & (prom > 5.0) & (reach > 21.0) & (reach < 37.5) & ~wet & ~crowd)
 pts = []
 for j, i in cand:
     x = X0 + i * RES; z = X0 + j * RES
@@ -97,7 +141,7 @@ for score, x, y, z, r in pts:
     if len(flags) >= 18:
         break
 # a second pass for the areas still without one: their hardest high point, even if gentler
-cand2 = np.argwhere(peak & (own < 22.0) & (prom > 3.0) & (reach > 12.0) & (reach < 38.0) & ~deep)
+cand2 = np.argwhere(peak & (own < 22.0) & (prom > 3.0) & (reach > 12.0) & (reach < 35.0) & ~wet & ~crowd)
 best = {}
 for j, i in cand2:
     x = X0 + i * RES; z = X0 + j * RES

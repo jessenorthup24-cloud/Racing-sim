@@ -60,7 +60,9 @@ void fragment() {
 	float steep = smoothstep(0.18, 0.5, 1.0 - wn.y);
 	vec4 c = texture(cmap, UV, steep * 3.5);
 	float kind = c.a;
-	vec2 side = mix(wpos.xy, wpos.zy, step(abs(wn.z), abs(wn.x)));
+	// (QA pass) the face's plane eased from one to the other (a hard switch cut the grain into
+	// blocks wherever the slope turned, very plain on the dune faces)
+	vec2 side = mix(wpos.xy, wpos.zy, smoothstep(-0.12, 0.12, abs(wn.x) - abs(wn.z)));
 	vec2 q = mix(wpos.xz, side * vec2(1.0, 1.6), steep);
 	float n1 = noise(q * 0.9);
 	float n2 = noise(q * 3.7);
@@ -77,9 +79,11 @@ void fragment() {
 	col *= mix(1.0, 0.93 + 0.12 * rip * (0.6 + 0.4 * n2), sand * (1.0 - steep));
 	float rock = smoothstep(0.68, 0.74, kind) * (1.0 - smoothstep(0.93, 0.98, kind));
 	float band = sin(wpos.y * 2.3 + n1 * 4.0) * 0.5 + 0.5;
-	col *= mix(1.0, (0.8 + 0.34 * n2) * (0.88 + 0.14 * band), max(rock, steep));
+	// (QA pass) sand slopes stay soft: no rock strata or cracks down a dune's face
+	float steep_r = steep * (1.0 - 0.85 * sand);
+	col *= mix(1.0, (0.8 + 0.34 * n2) * (0.88 + 0.14 * band), max(rock, steep_r));
 	// cracks: dark seams down the faces
-	float crack = smoothstep(0.62, 0.7, n1) * steep;
+	float crack = smoothstep(0.62, 0.7, n1) * steep_r;
 	col *= 1.0 - 0.35 * crack;
 	// snow lies on the flats and drifts, not on the faces: rock shows through where it's steep
 	float snow = smoothstep(0.95, 1.0, kind);
@@ -101,14 +105,22 @@ void fragment() {
 	float pud = smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn);
 	// standing water: dark muddy brown, a dull grey sky in it at a low angle, never a white mirror
 	float pf = pow(1.0 - clamp(dot(normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz), VIEW), 0.0, 1.0), 4.0);
-	col = mix(col, mix(vec3(0.09, 0.08, 0.06), vec3(0.3, 0.33, 0.36), pf * 0.6), pud * 0.9);
+	// (QA pass) far off a puddle's sky sheen and glint turned into pale white flecks round the swamp
+	float pfar = smoothstep(40.0, 200.0, length(VERTEX));
+	pf *= 1.0 - 0.8 * pfar;
+	// (QA pass) much darker: this is lit like any ground, so the old colour (and the grey "sky" mixed
+	// into it) came out as pale cream patches in full sun, and showed through the fords' water
+	col = mix(col, mix(vec3(0.04, 0.035, 0.026), vec3(0.11, 0.12, 0.13), pf * 0.5), pud * 0.92);
 	// a little relief in the light close up, more on the faces
 	wn = normalize(wn + vec3(n2 - 0.5, 0.0, n1 - 0.5) * (0.18 + 0.22 * steep));
 	wn = normalize(mix(wn, vec3(0.0, 1.0, 0.0), pud));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	ALBEDO = col;
-	ROUGHNESS = mix(mix(mix(0.95, 0.7, lie), 0.45, wet), 0.22, pud);
-	SPECULAR = 0.5 - 0.2 * pud;
+	ROUGHNESS = mix(mix(mix(0.95, 0.7, lie), 0.45, wet), mix(0.34, 0.6, pfar), pud);
+	// (QA pass) driving toward the sun, the flat puddles and rut water lit up as cream-white
+	// patches (the sun's glint off a mirror-flat sheet, blown out): standing water and wet mud
+	// keep only a sheen (a little rougher, much weaker)
+	SPECULAR = mix(mix(0.5, 0.3, wet), mix(0.16, 0.05, pfar), pud);
 }
 """
 
@@ -131,8 +143,8 @@ void vertex() {
 	src = src.replace("float pud = smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn);", "float pud = max(smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn), smoothstep(0.55, 0.9, rutw) * smoothstep(0.25, 0.45, pn));")
 	src = src.replace("float wet = n0.y * 0.5 + 0.5;", "float wet = max(n0.y * 0.5 + 0.5, 0.72);")
 	# the water in the ruts is shallow and churned: a dull brown sheen, no bright sky or sun glint in it
-	src = src.replace("vec3(0.3, 0.33, 0.36), pf * 0.6), pud * 0.9);", "vec3(0.15, 0.14, 0.12), pf * 0.5), pud * 0.8);")
-	src = src.replace(", 0.22, pud);", ", 0.42, pud);")
+	src = src.replace("vec3(0.11, 0.12, 0.13), pf * 0.5), pud * 0.92);", "vec3(0.07, 0.065, 0.055), pf * 0.5), pud * 0.85);")
+	src = src.replace("mix(0.34, 0.6, pfar), pud);", "mix(0.45, 0.6, pfar), pud);")
 	return src
 
 
@@ -164,9 +176,9 @@ void fragment() {
 
 const WATER := """
 shader_type spatial;
-render_mode cull_disabled, depth_draw_never;
+render_mode cull_disabled, depth_draw_never, specular_disabled;
 uniform vec3 deep : source_color = vec3(0.07, 0.13, 0.1);
-uniform vec3 shallow : source_color = vec3(0.36, 0.33, 0.22);
+uniform vec3 shallow : source_color = vec3(0.25, 0.24, 0.16);   // (QA pass) was 0.36, 0.33, 0.22: the fords read cream
 uniform vec3 sky_tint : source_color = vec3(0.7, 0.82, 0.95);
 uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
 varying vec3 wpos;
@@ -191,17 +203,38 @@ void fragment() {
 	body *= 0.85 + 0.3 * n1;
 	// foam where it laps the shore, and white water where the river runs fast
 	// (build 162) a thin line of scum at the shore, not a white sheet over every shallow pool
-	float foam = (1.0 - smoothstep(0.0, 0.12, depth)) * smoothstep(0.55, 0.7, n2 + n3 * 0.3) * 0.3;
-	foam = max(foam, flow * smoothstep(0.74, 0.92, n3 + n1 * 0.2) * 0.4);   // (162) streaks of froth, not a white sheet
+	// (QA pass 165) the water's 4 m grid stretches that line into a wide stepped cream band along every
+	// creek bank (it read as a road's edge lines), so it is only a faint hint now
+	float foam = step(0.0, depth) * (1.0 - smoothstep(0.0, 0.06, depth)) * smoothstep(0.6, 0.75, n2 + n3 * 0.3) * 0.08;
+	// (QA pass) froth on the moving water: fewer, smaller and fainter patches (they covered the
+	// ford in pale blobs)
+	foam = max(foam, flow * smoothstep(0.86, 0.98, n3 + n1 * 0.2) * 0.18);   // (QA pass 165) the canyon creek read as a road with lane marks
 	// (build 162) only a hint of the sky: a strong mirror on a see-through surface read as milky
 	// white from the driver's height
-	vec3 c = mix(body, sky_tint * 0.55, clamp(fres * 0.4, 0.0, 0.35));
+	// (QA pass) far off, the ripples fade into the noise's small mips and the surface turns into a
+	// flat mirror at a grazing angle: the shallow swamp pools read as pale grey-white sheets. Out
+	// there it goes darker and duller (body toward the deep colour, almost no sky, no sun glint)
+	float far = smoothstep(35.0, 220.0, length(VERTEX));
+	body = mix(body, deep * 1.15, 0.8 * far);
+	// (QA pass 165) the sky tint sits in the albedo, so the sun lights it too: in a shallow creek seen
+	// at a low angle it outweighed the dark body and the creek read as a pale grey road. Shallow water
+	// takes only a little of it
+	vec3 c = mix(body, sky_tint * 0.55, clamp(fres * 0.3, 0.0, 0.22) * (1.0 - 0.8 * far) * mix(0.2, 1.0, smoothstep(0.3, 1.6, depth)));
+	foam *= 1.0 - 0.6 * far;
 	ALBEDO = mix(c, mix(vec3(0.5, 0.46, 0.38), vec3(0.66, 0.64, 0.56), flow), foam);
-	ROUGHNESS = mix(0.14, 0.6, foam);
-	SPECULAR = 0.2 + fres * 0.1;
+	// (QA pass) a softer, weaker sun glint: looking toward the sun the sharp one washed the whole
+	// ford out into a pale cream sheet
+	ROUGHNESS = mix(mix(0.34, 0.6, foam), 0.55, far);
+	// (QA pass 165) shallow running water (creeks, fords) mirrors the bright sky at a low angle
+	// through the engine's own fresnel and read as a pale grey road: rougher where it is shallow
+	ROUGHNESS = max(ROUGHNESS, mix(0.82, 0.34, smoothstep(0.25, 1.4, depth)));
+	// (QA pass 165) the engine's own sky reflection at a grazing angle scales with SPECULAR, and on a
+	// shallow creek it painted the surface the pale grey of the sky: shallow water reflects almost none
+	SPECULAR = mix(0.06 + fres * 0.05, 0.03, far) * mix(0.05, 1.0, smoothstep(0.4, 1.6, depth));
 	// (build 162) see-through at the edges and in the shallows, so the stones on the bed show and
 	// a ford reads as a low muddy river; the deep pools still read dark
-	ALPHA = clamp(mix(0.38, 0.93, smoothstep(0.04, 1.5, depth)) + fres * 0.25 + foam, 0.0, 1.0);
+	// (QA pass) a touch more body in the shallows (0.38 was mostly the pale bed showing through)
+	ALPHA = clamp(mix(0.66, 0.93, smoothstep(0.04, 1.5, depth)) + fres * 0.2 + foam + far * 0.3, 0.0, 1.0);
 }
 """
 
@@ -255,6 +288,10 @@ var _bow: GPUParticles3D
 var _mist: GPUParticles3D
 var _mud: GPUParticles3D
 var _snow: GPUParticles3D
+var _dust: GPUParticles3D
+var _colour_img: Image       # the ground's colour map, for the dust's tint
+var _dust_t := 0.0
+var _fall_mist: CPUParticles3D
 var _tracks: MultiMesh       # (build 162) tyre tracks pressed into soft ground, a ring of strips
 var _track_k := 0
 var _track_last := {}        # wheel index -> where its last strip ended
@@ -737,6 +774,11 @@ func _waterfall() -> void:
 	pm.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	pm.albedo_color = Color(0.94, 0.97, 1.0, 0.22)
 	pm.vertex_color_use_as_albedo = true
+	# (QA pass) soft round puffs: with no texture each one was a flat pale square at the foot of the falls
+	pm.albedo_texture = RaceFx.dot_texture()
+	pm.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	pm.distance_fade_min_distance = 1.0
+	pm.distance_fade_max_distance = 4.0
 	q.material = pm
 	mist.mesh = q
 	var grad := Gradient.new()
@@ -746,6 +788,17 @@ func _waterfall() -> void:
 	mist.color_ramp = grad
 	mist.position = land + Vector3.UP * 0.6
 	add_child(mist)
+	_fall_mist = mist
+
+
+## (QA pass) the falls' mist runs on the CPU: it only runs while the camera is near enough to see it
+func _fall_mist_step(cam_p: Vector3) -> void:
+	if _fall_mist == null:
+		return
+	var near := cam_p.distance_squared_to(_fall_mist.global_position) < 420.0 * 420.0
+	if near != _fall_mist.emitting:
+		_fall_mist.emitting = near
+		_fall_mist.visible = near
 
 
 # ------------------------------------------------------------------------------ plants and rocks
@@ -842,7 +895,10 @@ func _far_mesh(src: ArrayMesh, name: String) -> ArrayMesh:
 func _props() -> void:
 	var raw := _bin("mm").to_float32_array()
 	# distance bands (m) per quality: full detail, simplified, far shapes; low plants
-	var hi_d := 95.0 if _q >= 2 else (75.0 if _q == 1 else 55.0)
+	# (QA pass) full-detail trees to 85 m on High (was 95): past 85 m the simplified tree is a
+	# few dozen pixels tall and reads the same, and the busiest views (falls, shelf) drew ~15%
+	# fewer tree triangles
+	var hi_d := 85.0 if _q >= 2 else (75.0 if _q == 1 else 55.0)
 	var lo_d := 170.0 if _q >= 2 else (135.0 if _q == 1 else 100.0)
 	var far_d := 1150.0 if _q >= 2 else (900.0 if _q == 1 else 650.0)
 	var cover_d := 70.0 if _q >= 2 else (52.0 if _q == 1 else 36.0)
@@ -851,7 +907,7 @@ func _props() -> void:
 	var mats := {
 		"hi_tree": _prop_mat(0.0, hi_d, 1.0), "lo_tree": _prop_mat(hi_d, lo_d, 0.0), "far": _prop_mat(lo_d, far_d, 0.0),
 		"hi_rock": _prop_mat(0.0, rock_hi, 0.0), "lo_rock": _prop_mat(rock_hi, rock_lo, 0.0), "far_rock": _prop_mat(rock_lo, far_d, 0.0),
-		"cover": _prop_mat(0.0, cover_d * 0.45, 0.5), "cover_lo": _prop_mat(cover_d * 0.45, cover_d, 0.0),
+		"cover": _prop_mat(0.0, cover_d * COVER_SPLIT, 0.5), "cover_lo": _prop_mat(cover_d * COVER_SPLIT, cover_d, 0.0),
 	}
 	var reach := {"far": far_d, "lo_rock": rock_lo, "far_rock": far_d}
 	var begin := {"far": lo_d, "lo_rock": rock_hi, "far_rock": rock_lo}
@@ -905,12 +961,15 @@ func _props() -> void:
 		elif kind == "rock":
 			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.hi_rock, 0.0, rock_hi, _q >= 1))
 		else:
-			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.cover, 0.0, cover_d * 0.45, false))
-			sets.append(_near_mm(_prop_mesh(name, "lo"), mats.cover_lo, cover_d * 0.45, cover_d, false))
+			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.cover, 0.0, cover_d * COVER_SPLIT, false))
+			sets.append(_near_mm(_prop_mesh(name, "lo"), mats.cover_lo, cover_d * COVER_SPLIT, cover_d, false))
 		_near_sets[t] = sets
 	_near_reach = maxf(lo_d, rock_hi)
 
 
+## (QA pass) where the small plants switch to their simplified mesh, as a share of their reach
+## (was 0.45: a 1,200-triangle clover patch at 30 m is a few pixels from the chase camera)
+const COVER_SPLIT := 0.38
 var _near := {}           # 32 m cell -> [kind, offset, count, ...]
 var _near_sets := {}      # kind -> [[MultiMeshInstance3D, from, to], ...]
 var _near_raw := PackedFloat32Array()
@@ -1002,6 +1061,7 @@ func _process(_delta: float) -> void:
 			m.set_shader_parameter("cam", p)
 		if Vector2(p.x - _near_at.x, p.z - _near_at.z).length() > 10.0:
 			_near_refill(p)
+		_fall_mist_step(p)
 	if _map:
 		_map.queue_redraw()
 	if _area_l and player:
@@ -1172,12 +1232,28 @@ func _splash_fx() -> void:
 	# fly, thrown back and up off the tyres, a low bow wave out the sides at the front, a slow mist
 	# over it all, and clods of mud off the tyres on the muddy trails
 	var lo := _q < 1
-	_splash = _fx_emitter(64 if not lo else 28, 0.85, [Color(0.82, 0.84, 0.8, 0.0), Color(0.82, 0.84, 0.8, 0.75), Color(0.76, 0.76, 0.7, 0.0)], 0.35, 0.95, 0.35, 18.0, 9.0)
-	_bow = _fx_emitter(44 if not lo else 18, 0.6, [Color(0.85, 0.86, 0.82, 0.0), Color(0.85, 0.86, 0.82, 0.7), Color(0.8, 0.8, 0.76, 0.0)], 0.3, 0.75, 0.25, 30.0, 9.0)
+	# (QA pass) a little thinner and greyer: at full strength the spray read as white steam round the truck
+	_splash = _fx_emitter(64 if not lo else 28, 0.85, [Color(0.78, 0.79, 0.75, 0.0), Color(0.8, 0.81, 0.77, 0.55), Color(0.72, 0.72, 0.66, 0.0)], 0.3, 0.85, 0.35, 18.0, 9.0)
+	_bow = _fx_emitter(44 if not lo else 18, 0.6, [Color(0.82, 0.83, 0.79, 0.0), Color(0.82, 0.83, 0.79, 0.55), Color(0.76, 0.76, 0.72, 0.0)], 0.28, 0.7, 0.25, 30.0, 9.0)
 	_mist = _fx_emitter(14 if not lo else 6, 1.6, [Color(0.85, 0.88, 0.9, 0.0), Color(0.85, 0.88, 0.9, 0.16), Color(0.85, 0.88, 0.9, 0.0)], 1.0, 2.6, 0.15, 40.0, 1.2)
 	_mud = _fx_emitter(36 if not lo else 16, 0.7, [Color(0.2, 0.15, 0.1, 0.0), Color(0.22, 0.16, 0.1, 0.95), Color(0.2, 0.15, 0.1, 0.0)], 0.12, 0.3, 0.6, 22.0, 9.8)
 	# (build 163) powder kicked up off the tyres in the snow
 	_snow = _fx_emitter(40 if not lo else 16, 1.0, [Color(0.86, 0.9, 0.96, 0.0), Color(0.86, 0.9, 0.96, 0.7), Color(0.86, 0.9, 0.96, 0.0)], 0.3, 1.1, 0.3, 26.0, 3.0)
+	# (QA pass) dust off the tyres on dry dirt, gravel and sand: slow lumpy clouds (the tyre-smoke
+	# cloud shapes, not round dots) in the ground's own colour that hang behind the truck and settle
+	_dust = _fx_emitter(26 if not lo else 12, 1.7, [Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.5), Color(1, 1, 1, 0.26), Color(1, 1, 1, 0.0)], 0.9, 1.8, 0.45, 30.0, -0.15)
+	_cloudy(_dust)
+	# (QA pass) the snow powder as the same lumpy clouds, a shade cooler than the snow: round white
+	# dots vanished against the white ground
+	_cloudy(_snow)
+	(_snow.process_material as ParticleProcessMaterial).color_ramp = RaceFx._ramp([Color(0.78, 0.83, 0.92, 0.0), Color(0.8, 0.85, 0.94, 0.8), Color(0.84, 0.88, 0.95, 0.0)])
+	(_dust.process_material as ParticleProcessMaterial).damping_min = 1.6
+	(_dust.process_material as ParticleProcessMaterial).damping_max = 2.6
+	var cimg := _colour_tex.get_image() if _colour_tex else null
+	if cimg:
+		if cimg.is_compressed():
+			cimg.decompress()
+		_colour_img = cimg
 
 
 func _fx_emitter(amount: int, life: float, cols: Array, s0: float, s1: float, grow0: float, spread: float, grav: float) -> GPUParticles3D:
@@ -1218,10 +1294,31 @@ func _fx_emitter(amount: int, life: float, cols: Array, s0: float, s1: float, gr
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.vertex_color_use_as_albedo = true
 	m.albedo_texture = RaceFx.dot_texture()
+	# (QA pass) faded right in front of the lens: a puff thrown back into the chase camera is a
+	# smear over the screen, and big see-through quads up close cost a phone the most
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	m.distance_fade_min_distance = 0.6
+	m.distance_fade_max_distance = 2.4
+	m.disable_receive_shadows = true
 	q.material = m
 	e.draw_pass_1 = q
 	add_child(e)
 	return e
+
+
+## The tyre-smoke cloud shapes (race.gd) on an emitter in place of round dots, each puff a random one.
+func _cloudy(e: GPUParticles3D) -> void:
+	if not race.has_method("smoke_texture"):
+		return
+	var dm: StandardMaterial3D = (e.draw_pass_1 as QuadMesh).material
+	dm.albedo_texture = race.smoke_texture()
+	dm.particles_anim_h_frames = 2
+	dm.particles_anim_v_frames = 2
+	dm.particles_anim_loop = false
+	var pm: ParticleProcessMaterial = e.process_material
+	pm.anim_offset_max = 1.0
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
 
 
 ## Point one spray emitter: where (world), which way the drops fly (world), how hard, how much.
@@ -1285,6 +1382,33 @@ func _spray_step(wet: bool, lv: float, depth: float) -> void:
 		_aim(_snow, rp2, dirs * 0.7 + Vector3.UP * 0.9, half_w * 1.1, spin * 0.15, clampf(spin * 0.35, 1.5, 6.0), clampf(spin / 9.0, 0.2, 1.0))
 	elif _snow.emitting:
 		_snow.emitting = false
+	# dust: dry dirt, gravel and sand behind the rear tyres, more the faster it goes and the more
+	# the tyres spin; it takes the ground's colour so desert dust is red and the dunes' pale
+	var on_dry := false
+	var dk := 2
+	var dspin := 0.0
+	for k in range(2, c.wheels.size()):
+		var w = c.wheels[k]
+		if w.contact and (w.surface == 3 or w.surface == 4):
+			on_dry = true
+			dk = k
+			dspin = maxf(dspin, absf(w.omega * w.radius))
+	var kick := maxf(spd - 3.0, 0.0) / 9.0 + maxf(dspin - spd - 1.0, 0.0) / 6.0
+	if on_dry and not wet and kick > 0.05:
+		var now := Time.get_ticks_msec() * 0.001
+		if now >= _dust_t and _colour_img:
+			_dust_t = now + 0.4
+			var wp: Vector3 = c.wheels[dk].hit
+			var u := clampi(int((wp.x - X0) / ((N - 1) * RES) * _colour_img.get_width()), 0, _colour_img.get_width() - 1)
+			var vv := clampi(int((wp.z - X0) / ((N - 1) * RES) * _colour_img.get_height()), 0, _colour_img.get_height() - 1)
+			var gc := _colour_img.get_pixel(u, vv)
+			var tint := Color(gc.r, gc.g, gc.b).lerp(Color(0.86, 0.8, 0.7), 0.35)
+			((_dust.draw_pass_1 as QuadMesh).material as StandardMaterial3D).albedo_color = tint
+		var dp := cp + b * Vector3(0, -0.25, rear_z + 0.45)
+		var away := (-hv / maxf(spd, 0.1)) if spd > 1.0 else b.z
+		_aim(_dust, dp, away * 0.6 + Vector3.UP * 0.8, half_w * 1.2, 0.6, clampf(1.4 + spd * 0.2, 1.6, 4.0), clampf(kick, 0.2, 1.0))
+	elif _dust.emitting:
+		_dust.emitting = false
 	if on_mud and not wet and spin > 1.5:
 		var rp := cp + b * Vector3(0, -0.15, rear_z + 0.35)
 		var dirv: Vector3 = b.z * (1.0 if c.wheels[2].omega >= 0.0 else -1.0)
@@ -1353,7 +1477,7 @@ func _tracks_step() -> void:
 		var sx := up.cross(dirv).normalized()
 		var zz := sx.cross(up).normalized()
 		var b := Basis(sx * w.width * 1.05, up, zz * (d + 0.04))
-		var col := Color(0.07, 0.055, 0.04, 0.72) if (w.surface == 5 or w.surface == 6) else (Color(0.1, 0.09, 0.06, 0.42) if w.surface == 2 else Color(0.14, 0.11, 0.08, 0.38))
+		var col := Color(0.07, 0.055, 0.04, 0.72) if (w.surface == 5 or w.surface == 6) else (Color(0.08, 0.1, 0.045, 0.4) if w.surface == 2 else Color(0.14, 0.11, 0.08, 0.38))
 		if w.surface == 7:
 			col = Color(0.16, 0.2, 0.28, 0.5)   # packed snow: a cool blue-grey groove
 		_tracks.set_instance_transform(_track_k, Transform3D(b, (at + from) * 0.5))
@@ -1541,6 +1665,7 @@ func _btn(text: String, cb: Callable) -> Button:
 func _teleport(xf: Transform3D) -> void:
 	if race.phase != "racing" or player == null:
 		return
+	_winch_release()
 	player.reset_to(xf)
 	_last_dry = xf
 
@@ -1796,8 +1921,7 @@ func _winch_find() -> Vector3:
 	var h := _winch_point()
 	var f: Vector3 = -player.global_transform.basis.z
 	f = Vector3(f.x, 0.0, f.z).normalized()
-	var best := Vector3.INF
-	var best_s := INF
+	var cands := []
 	var ck := Vector2i(int(floor(h.x / 32.0)), int(floor(h.z / 32.0)))
 	for dj in range(-1, 2):
 		for di in range(-1, 2):
@@ -1808,13 +1932,27 @@ func _winch_find() -> Vector3:
 					continue
 				var flat := Vector3(d.x, 0.0, d.z).normalized()
 				var c := flat.dot(f)
-				if c < 0.35:   # ahead of the truck, give or take 70 degrees
+				if c < 0.5:   # ahead of the truck, give or take 60 degrees
 					continue
-				var s := dist * (1.6 - c)
-				if s < best_s:
-					best_s = s
-					best = a
-	return best
+				# (QA pass) the straighter the pull the better: a rock off to one side dragged the
+				# truck sideways off its line when a tree further on stood straight ahead
+				cands.append([dist * (2.0 - 1.4 * c), a])
+	cands.sort_custom(func(x, y): return x[0] < y[0])
+	# (QA pass, build 165) the line has to reach it: nothing solid (a ridge, a boulder, the bank) in
+	# between, or the cable would run through the hill to a tree on the far side
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.new()
+	q.collision_mask = 1
+	q.exclude = [player.get_rid()]
+	for e in cands.slice(0, 8):
+		var a: Vector3 = e[1]
+		q.from = h
+		q.to = a
+		var hit := space.intersect_ray(q)
+		# a hit near the anchor is the tree or rock itself (a big rock's face is a few metres out)
+		if hit.is_empty() or hit.position.distance_to(a) < 4.5:
+			return a
+	return Vector3.INF
 
 
 func winch_toggle() -> void:
@@ -1826,7 +1964,7 @@ func winch_toggle() -> void:
 	var a := _winch_find()
 	if a == Vector3.INF:
 		if race.hud:
-			race.hud.show_message("Nothing to hook", "Face a tree or a big rock within 30 m", 2.0)
+			race.hud.show_message("Nothing to hook", "Face a tree or a big rock in clear view, within 30 m", 2.0)
 		return
 	_winch_on = true
 	_winch_at = a
@@ -1881,6 +2019,9 @@ func _winch_step(delta: float) -> void:
 	var h := _winch_point()
 	var d := _winch_at - h
 	var dist := d.length()
+	if dist > WINCH_REACH + 8.0 or player.frozen_input:
+		_winch_release()   # (QA pass) the truck was reset or moved away: drop the line quietly
+		return
 	if dist < 3.0:
 		_winch_release()
 		if race.hud:
@@ -1888,6 +2029,13 @@ func _winch_step(delta: float) -> void:
 		return
 	_winch_len = maxf(_winch_len - WINCH_SPEED * delta, 2.5)
 	var dir := d / dist
+	if dir.dot(-player.global_transform.basis.z) < -0.1:
+		# (QA pass) the anchor has fallen behind the bumper (the truck drove past it): a front winch
+		# can't pull from there, so the line comes off instead of dragging the truck round backwards
+		_winch_release()
+		if race.hud:
+			race.hud.show_message("Line slipped", "The anchor is behind you", 1.6)
+		return
 	if dist > _winch_len:
 		var m: float = player.mass
 		var along: float = player.linear_velocity.dot(dir)
@@ -1934,7 +2082,7 @@ func lock_toggle() -> void:
 		return
 	player.diff_lock = not player.diff_lock
 	if race.hud:
-		race.hud.show_message("Diffs locked" if player.diff_lock else "Diffs open", "Both wheels on each axle turn together" if player.diff_lock else "", 1.4)
+		race.hud.show_message("Diffs locked" if player.diff_lock else "Diffs open", "Both wheels on each axle turn together" if player.diff_lock else "Each wheel turns on its own", 1.4)
 	_winch_style()
 
 
@@ -2016,9 +2164,9 @@ func _flags_build() -> void:
 	for f in list:
 		var p := Vector3(f.p[0], f.p[1], f.p[2])
 		var hard := clampf((float(f.get("slope", 25.0)) - 12.0) / 25.0, 0.0, 1.0)
-		spots.append([p, int(round((1500.0 + 1500.0 * hard) / 100.0) * 100)])
+		spots.append([p, int(round((1500.0 + 1500.0 * hard) / 100.0) * 100), true])
 	if _alley_top != Vector3.ZERO:
-		spots.append([_alley_top, 3000])
+		spots.append([_alley_top, 3000, false])
 	var pole_m := CylinderMesh.new()
 	pole_m.top_radius = 0.05
 	pole_m.bottom_radius = 0.06
@@ -2051,7 +2199,10 @@ func _flags_build() -> void:
 	beam.material = bm
 	for s in spots:
 		var p: Vector3 = s[0]
-		p.y = height_at(p.x, p.z) if s[1] != 3000 else p.y
+		# terrain spots sit on the ground; the Boulder Alley summit stands on its own rock
+		# (was told apart by its $3,000 pay, which the hardest terrain flag can also round to)
+		if s[2]:
+			p.y = height_at(p.x, p.z)
 		var n := Node3D.new()
 		n.position = p
 		var pole := MeshInstance3D.new()
@@ -2086,6 +2237,7 @@ func _flags_step(delta: float) -> void:
 		if p.distance_to(f.p + Vector3.UP * 0.8) < 4.5:
 			f.back_at = _flag_t + FLAG_RESPAWN
 			f.node.visible = false
+			print("OFFROAD flag taken at %.0f,%.0f +$%d" % [f.p.x, f.p.z, int(f.pay)])
 			var game = race.game if race.get("game") != null else null
 			if game:
 				game.add_money(int(f.pay))

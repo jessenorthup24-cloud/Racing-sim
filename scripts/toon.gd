@@ -50,7 +50,9 @@ static func code(src: String, specular := true) -> String:
 		return src
 	if src.contains("unshaded"):
 		return src
-	var modes := "diffuse_toon" + (", specular_toon" if specular else "")
+	# a shader that turns the sun's specular off keeps it off (the playground water: the hard toon
+	# highlight laid a flat pale band over a shallow creek and it read as a grey road)
+	var modes := "diffuse_toon" + (", specular_toon" if specular and not src.contains("specular_disabled") else "")
 	var lines := src.split("\n")
 	for i in lines.size():
 		if lines[i].strip_edges().begins_with("render_mode"):

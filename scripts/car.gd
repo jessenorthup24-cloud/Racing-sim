@@ -168,6 +168,12 @@ var model: Node3D
 var _axle_vis := []   # (build 162) [axle node, rest transform, left wheel, right wheel]
 var body_box: CollisionShape3D
 var _ray_q := PhysicsRayQueryParameters3D.new()
+## (QA pass, build 165) crawler tyres are swept as a cylinder of the tyre's size, not a single ray
+## down the middle: a ray only finds a ledge once the hub is over it, so the body ran into the rock
+## first and the truck sat against a step it should have walked up. The cylinder meets the step's
+## edge at the front of the tyre, so the wheel rises onto it and the tyre's own push climbs it.
+var _tyre_q: PhysicsShapeQueryParameters3D = null
+var _tyre_shapes := {}   # radius*1000 + width -> CylinderShape3D
 var _prev_vel := Vector3.ZERO
 var substeps := 4
 var steer_angle := 0.0
@@ -419,6 +425,18 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	add_child(contact_shadow)
 	_ray_q.collision_mask = 1
 	_ray_q.exclude = [get_rid()]
+	if spec.type == "crawler":
+		_tyre_q = PhysicsShapeQueryParameters3D.new()
+		_tyre_q.collision_mask = 1
+		_tyre_q.exclude = [get_rid()]
+		for w in wheels:
+			var key := "%d:%d" % [int(w.radius * 1000.0), int(clampf(w.width, 0.2, 0.42) * 100.0)]
+			if not _tyre_shapes.has(key):
+				var cy := CylinderShape3D.new()
+				cy.radius = w.radius * 0.96
+				cy.height = clampf(w.width, 0.2, 0.42) * 0.8
+				_tyre_shapes[key] = cy
+			w.set_meta("tyre", _tyre_shapes[key])
 	_ray_q.hit_from_inside = false
 
 
@@ -476,6 +494,38 @@ func set_night(on: bool) -> void:
 
 
 # ---------------------------------------------------------------- physics
+## The crawler tyre's sweep (QA pass, build 165): the cylinder goes from the mount down the travel;
+## where it meets something before the plain ray's contact (a ledge's edge ahead of or beside the
+## hub), that contact wins, as a ray-style hit whose distance gives the same squash.
+func _tyre_cast(space: PhysicsDirectSpaceState3D, w: Wheel, origin: Vector3, up: Vector3, basis: Basis, hit: Dictionary) -> Dictionary:
+	var shape: CylinderShape3D = w.get_meta("tyre")
+	var r: float = shape.radius
+	var lift := r * 0.5   # start a little above the mount so a squashed tyre still sweeps
+	var span: float = w.travel + w.radius - r + lift
+	_tyre_q.shape = shape
+	_tyre_q.transform = Transform3D(Basis(up, basis.x, -basis.z), origin + up * lift)
+	_tyre_q.motion = -up * span
+	var fr := space.cast_motion(_tyre_q)
+	if fr[1] >= 1.0:
+		return hit
+	var d := span * fr[0] - lift + r   # mount to the tyre's lowest point, as the ray measures it
+	var ray_d: float = (hit.position - origin).dot(-up) if not hit.is_empty() else 1e9
+	if d > ray_d - 0.02:
+		return hit   # the ray already has the nearest ground under the tyre
+	_tyre_q.transform = Transform3D(_tyre_q.transform.basis, origin + up * lift - up * span * fr[1])
+	_tyre_q.motion = Vector3.ZERO
+	var info := space.get_rest_info(_tyre_q)
+	if info.is_empty():
+		return hit
+	var n: Vector3 = info.normal
+	if n.dot(up) < 0.05:
+		return hit   # a face leaning over the tyre (under a rock): not something to stand on
+	var col: Object = instance_from_id(info.collider_id)
+	# the contact sits on the tyre's line under the mount, at the swept depth, so the squash and the
+	# lever arms read as a ray's would; the normal is the edge's, so the tyre pushes up the step
+	return {"position": origin - up * d, "normal": n, "collider": col}
+
+
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 	if Prof.on:
 		var _p0 := Time.get_ticks_usec()
@@ -538,6 +588,8 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 		_ray_q.from = origin
 		_ray_q.to = origin - up * (w.travel + w.radius)
 		var hit := space.intersect_ray(_ray_q)
+		if _tyre_q != null:
+			hit = _tyre_cast(space, w, origin, up, basis, hit)
 		w.comp_prev = w.comp
 		w.raw_prev = w.raw
 		if hit.is_empty():
@@ -1315,6 +1367,10 @@ func _update_controls(dt: float) -> void:
 			thr *= clampf(1.0 - (absf(speed) - want) * 1.5, 0.0, 1.0)
 		if thr < 0.03 and brk < 0.03 and absf(speed) < 1.2 and not frozen_input:
 			brk = 0.55
+		elif gear != 0 and absf(speed) > maxf(want, 1.0) + 0.6:
+			# (QA pass, build 165) the low gears hold the truck back downhill: it walks off a ledge
+			# near crawl speed instead of rolling away (it ran off Boulder Alley's top at 15 km/h)
+			brk = maxf(brk, clampf((absf(speed) - maxf(want, 1.0) - 0.6) * 0.35, 0.0, 0.6))
 	in_brake = brk
 	# traction control: trims engine torque when the driven tyres' combined slip passes the peak
 	tc_active = false

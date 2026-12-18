@@ -562,7 +562,11 @@ MAT[trail_mask & (trail_rock > 0.45) & (MAT != SNOW)] = np.where(east[trail_mask
 # and the damp hollows by the water, the kind of ground a crawler sinks into and churns up
 wetn = fbm(X, Z, 38.0, 3, 9)
 mud_trail = trail_mask & (MAT == DIRT) & ((north > 0.25) | (west > 0.25) | ((east < 0.3) & (south < 0.3))) & (wetn > 0.18)
-MAT[mud_trail] = MUD
+# (QA pass) not in the desert: where the pine hills' mask reached over the red rock (the mesa climb's
+# foot, the canyon rims) the trail showed black mirror puddles on dry sand; the brush along the trails
+# still keys off the old mask (desert_mud) so every later scatter draws the same numbers
+desert_mud = mud_trail & (east > 0.4)
+MAT[mud_trail & ~desert_mud] = MUD
 damp_lo = ss(3.0, 0.6, np.abs(H - np.maximum(WATER, -1000))) * (WATER > -999)
 MAT[(damp_lo > 0.5) & np.isin(MAT, [GRASS, FOREST, MEADOW]) & (wetn > 0.05)] = MUD
 # (build 163) the logging road is mud from end to end, and its worst stretches are deep ruts (below)
@@ -660,6 +664,12 @@ BASE = {
 C = np.zeros((N, N, 3))
 for k, c in BASE.items():
     C[MAT == k] = c
+# (QA pass, build 165) river and creek beds under the water: a dark wet brown-grey, not the pale dry
+# gravel, which showed through the shallows as a grey road; in Red Canyon the bed takes the red
+wet_bed = (WATER > -999) & (H < WATER - 0.05)
+C[wet_bed] = (0.30, 0.28, 0.23)
+C[wet_bed & canyon_floor] = (0.40, 0.25, 0.17)
+C[canyon_floor & (MAT == GRAVEL) & ~wet_bed] = (0.58, 0.40, 0.29)
 # soften the borders between materials (a few metres)
 for _ in range(2):
     C = (C + np.roll(C, 1, 0) + np.roll(C, -1, 0) + np.roll(C, 1, 1) + np.roll(C, -1, 1)) / 5.0
@@ -817,7 +827,7 @@ cnt["bed_rocks"] = scatter(["Rock_1", "Rock_2", "Rock_3", "Rock_Moss_1"], 260000
 cnt["ford_stones"] = scatter(["Rock_Flat_A", "Rock_Medium_A", "Rock_Flat_A"], 260000,
     lambda i, j: bed[j, i] & (trail_dist[j, i] > 2.2) & (trail_dist[j, i] <= 4.5) & (west[j, i] < 0.5), (0.5, 0.9), "rock", sink=0.15)
 cnt["trail_brush"] = scatter(["Bush_1", "clump_fern", "Grass_Tuft_A", "Grass_Patch_A", "Plant_Leafy_A"], 240000,
-    lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.8) & (trail_dist[j, i] < 9.0) & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, MUD]) & (slope[j, i] < 30), (0.8, 1.4), "")
+    lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.8) & (trail_dist[j, i] < 9.0) & (np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, MUD]) | desert_mud[j, i]) & (slope[j, i] < 30), (0.8, 1.4), "")
 cnt["wet_reeds"] = scatter(["Grass_Tuft_A", "Grass", "Plant_Leafy_A"], 60000,
     lambda i, j: (damp_lo[j, i] > 0.3) & (trail_dist[j, i] > 3.0) & (MAT[j, i] != SNOW) & (east[j, i] < 0.4), (0.9, 1.5), "")
 cnt["snow_brush"] = scatter(["Bush_Dry"], 60000,
@@ -847,6 +857,34 @@ cnt["canyon_trees"] = scatter(["CommonTree_Dead_3", "Bush_Dry"], 3000,
     area=(250, -520, 830, -300))
 for k, v in cnt.items():
     print("  %-14s %6d" % (k, v))
+
+# (QA pass) the desert keeps to desert things. Where the pine hills' and the river's masks overlap the
+# red rock (the mesas' north side, the canyon rims) green pines, ferns and moss stood among the
+# cacti and grey-blue boulders sat in the red Rock Garden. Done on the finished rows, so every
+# scatter above still draws the same numbers: grey and mossy rocks become their red twins (same
+# shapes and sizes), pines, birches, forest plants and green brush go (the canyon keeps its leafy
+# trees by the creek); the oasis keeps its green.
+_dz = ((east > 0.55) | (mc & (DC < 60.0) & (X > 250.0))) & (dist2(*OASIS) > 95.0)
+_RED = {"Rock_Boulder_A": "Rock_Desert_6", "Rock_Moss_1": "Rock_Desert_1", "Rock_Moss_6": "Rock_Desert_6",
+        "Rock_1": "Rock_Desert_1", "Rock_2": "Rock_Desert_2", "Rock_6": "Rock_Desert_6", "Rock_Moss_4": "Rock_Desert_7",
+        "Rock_4": "Rock_Desert_7", "Rock_Snow_1": "Rock_Desert_1"}
+_GREEN = ("PineTree_", "BirchTree_1", "BirchTree_Autumn", "clump_fern", "Mushroom", "WoodLog_Moss", "Bush_1", "Fern_A",
+          "Plant_Leafy_A", "BushBerries", "Flower", "Clover")
+_kept = []
+_swap = _drop = 0
+for r in rows:
+    i = min(N - 1, max(0, int(round((r[1] - X0) / RES)))); j = min(N - 1, max(0, int(round((r[3] - X0) / RES))))
+    if _dz[j, i]:
+        nm = TYPES[int(r[0])][0]
+        if nm.startswith(_GREEN):
+            _drop += 1
+            continue
+        if nm in _RED:
+            r = [type_id(_RED[nm], TYPES[int(r[0])][1], 1.0)] + list(r[1:])
+            _swap += 1
+    _kept.append(r)
+rows = _kept
+print("  desert tidy: %d grey/moss rocks made red, %d green plants taken out" % (_swap, _drop))
 
 # ---------------------------------------------------------------------------------- the waterfall
 lip_y = SHELF_Y - 2.5
@@ -898,7 +936,16 @@ for t, x, y, z, yaw, sc in rows:
         j = int((z - X0) / RES)
         prop_near[max(0, j - 3):j + 4, max(0, i - 3):i + 4] = True
 # the lookout: the highest flat, dry, open spot in the north-west that isn't the edge range
-cand = (slope < 7.0) & (ring < 0.15) & (X < -250) & (Z < -500) & (WATER < -999) & ~prop_near
+# (QA pass) and one a crawler can drive to and away from: a level patch 6 m across, on ground joined
+# to the camp by slopes a crawler's mud tyres hold (under 34 degrees of bare rock, about 29 of snow:
+# tools/gen_offroad_flags.py has the grips). The first pick was a 4 m pocket among 60 degree spikes at
+# 260 m that no truck could reach or leave; the high snow round it is past what the tyres can climb.
+from scipy.ndimage import label as _label, maximum_filter as _mxf
+_mu = np.array([1.0, 1.0, 0.94, 0.82, 0.95, 0.80, 0.76, 0.74])[np.clip(SURF, 0, 7)]
+_seq = np.degrees(np.arctan(np.tan(np.radians(np.minimum(slope, 89.0))) / _mu))
+_lab, _ = _label((_seq < 34.0) & (WATER < -999) & (ring < 0.3))
+_home = _lab == _lab[int(round((120.0 - X0) / RES)), int(round((0.0 - X0) / RES))]
+cand = (_mxf(slope, size=3) < 15.0) & _home & (ring < 0.15) & (X < -250) & (Z < -300) & (WATER < -999) & ~prop_near
 jj, ii = np.nonzero(cand)
 kbest = int(np.argmax(H[jj, ii]))
 LOOKOUT = (float(X0 + ii[kbest] * RES), float(X0 + jj[kbest] * RES))
@@ -914,7 +961,7 @@ PLACES = {
     "swamp": pose(-330.0, 125.0, (-470.0, 95.0)),
     "bog": pose(-470.0, 160.0, (-520.0, 210.0)),
     "ridge": pose(-280.0, 300.0, (-400.0, 440.0)),
-    "peak": pose(*LOOKOUT, (-560.0, -80.0)),
+    "peak": pose(*LOOKOUT, (-560.0, -80.0), flat=15.0, reach=6),
     "canyon": pose(300.0, -322.0, (372.0, -372.0), reach=18),
     "creek": pose(-30.0, -345.0, (-30.0, -385.0), reach=35, flat=11.0),
     "logging": pose(-112.0, -258.0, (-250.0, -262.0), reach=8),
@@ -967,7 +1014,7 @@ _dr = np.min(np.hypot(AX[..., None] - RIVER_P[None, None, ::8, 0], AZ[..., None]
 area[_dr < 34.0] = 16
 # each signposted place reads as its own area round it
 for pk, ai in {"swamp": 10, "bog": 10, "ridge": 11, "dunes": 8, "oasis": 9, "mesa": 6, "rocks": 7,
-               "shelf": 3, "lake": 4, "peak": 2, "camp": 0, "canyon": 13, "logging": 14, "frost": 15}.items():
+               "shelf": 3, "lake": 4, "peak": 2, "camp": 0, "canyon": 13, "logging": 14, "frost": 15, "creek": 16}.items():
     px, pz = PLACES[pk]["p"][0], PLACES[pk]["p"][2]
     area[np.hypot(AX - px, AZ - pz) < 72] = ai
 
@@ -1043,6 +1090,9 @@ nx = -gx / np.sqrt(gx * gx + gz * gz + 1.0)
 nz = -gz / np.sqrt(gx * gx + gz * gz + 1.0)
 # (build 162) green holds how wet the ground is (mud 1, damp banks less) for the terrain shader
 WET = np.clip(np.maximum((MAT == MUD) * 1.0, damp_lo * 0.55), 0.0, 1.0)
+# (QA pass, build 165) no wet sheen on beds under the water: seen through the shallows at a low angle
+# it mirrored the sky and the creeks read as pale grey roads; the water itself carries the look
+WET[wet_bed] = 0.0
 for _ in range(2):
     WET = (WET + np.roll(WET, 1, 0) + np.roll(WET, -1, 0) + np.roll(WET, 1, 1) + np.roll(WET, -1, 1)) / 5.0
 NM = np.dstack([nx * 0.5 + 0.5, WET, nz * 0.5 + 0.5]) * 255.0
