@@ -200,7 +200,7 @@ const THEMES := {
 	"offroad": {
 		"sun": Vector2(50, 222), "sun_col": Color(1.0, 0.95, 0.86), "sun_e": 1.3, "night": false,
 		"sky_top": Color(0.14, 0.4, 0.82), "sky_hor": Color(0.78, 0.87, 0.95), "sky_bot": Color(0.45, 0.43, 0.4), "stars": 0.0, "glow": Color(0, 0, 0),
-		"amb": 0.66, "fog": Color(0.8, 0.85, 0.9), "fog_d": 0.00038, "exposure": 1.0,
+		"amb": 0.66, "fog": Color(0.86, 0.83, 0.77), "fog_d": 0.0011, "exposure": 1.0,   # (build 171) warmer, thicker haze: the far hills fade out instead of popping
 		"ground_a": Color(0.4, 0.55, 0.24), "ground_b": Color(0.34, 0.48, 0.2), "urban": 0.0,
 		"bld": [Color(0.86, 0.84, 0.8)], "bld_h": Vector2(6, 12), "style": Vector2(0.0, 0.3), "tower": 0.0, "tower_h": Vector2(30, 40), "roofs": false,
 		"trees": ["PineTree_2"], "tree_gap": 40.0, "tree_s": 3.0,

@@ -138,14 +138,18 @@ const GRAVEL_ROLL := 0.016   # extra rolling drag on loose stones, a share of th
 const MUD_ROLL := 0.045      # extra drag in deep mud, a share of the wheel load (build 162)
 # (build 163) deep mud (surface 6, the ruts) and snow (7): the tyre sinks in, more the more it spins
 # and the slower it rolls, and ploughing through costs drag in proportion to how deep it sits
-const SINK_MUD := Vector2(0.14, 0.18)    # resting sink, extra when spinning hard (m); (build 169) deeper
+const SINK_MUD := Vector2(0.18, 0.2)      # resting sink, extra when spinning hard (m); (build 169) deeper, (171) deeper again
 const SINK_SNOW := Vector2(0.05, 0.08)   # packed snow on the trails
 # (build 169, Jesse: "the mud isn't mud", "deep snow"): every soft ground takes the tyre in now,
 # each by its own amount: soft mud, loose sand, and deep powder off the trails
-const SINK_SOFT_MUD := Vector2(0.08, 0.12)
+const SINK_SOFT_MUD := Vector2(0.11, 0.16)
 const SINK_SAND := Vector2(0.04, 0.07)
 const SINK_DEEP_SNOW := Vector2(0.2, 0.14)
 const SINK_DRAG := 0.32                  # extra rolling drag per metre sunk, a share of the load
+# (build 171, Jesse: the mud still didn't act like mud) mud holds on to the tyre the faster it is
+# pushed through, and a tyre spinning in it only digs: past the peak it keeps little of its pull
+const MUD_VISC := 0.2     # drag per (m/s x m sunk), a share of the load, in mud and deep mud
+const MUD_SLIDE := 0.62    # pull kept by a spinning tyre in mud (dry ground keeps 0.90, gravel 0.95)
 # dirt feel (Jesse, Dec 13: "the dirt needs to feel like dirt, more slidey and bumpy than asphalt"):
 # on gravel the tyre reaches its peak at a bigger slip angle, so the car drifts wider and a slide
 # comes on gently and lasts. The bumps are in the stage's road itself (stage_road.gd, Dec 14:
@@ -655,10 +659,10 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 			5:
 				# deep mud on the off-road trails and river banks (build 162): little bite on road
 				# tyres, mud tyres dig in; the drag below makes the truck work to keep moving
-				w.grip = 0.44 if not mud_tyres else 0.80
+				w.grip = 0.34 if not mud_tyres else 0.62
 				off_road += share
 			6:
-				w.grip = 0.40 if not mud_tyres else 0.76
+				w.grip = 0.28 if not mud_tyres else 0.56
 				off_road += share
 			7:
 				w.grip = 0.42 if not mud_tyres else 0.74
@@ -787,7 +791,7 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 		var fx_acc := 0.0
 		var fy_acc := 0.0
 		var loose_w: bool = w.surface >= 3   # (build 169) sand slides like the other loose ground
-		var slide_w := slide if not loose_w else GRAVEL_SLIDE
+		var slide_w := slide if not loose_w else (MUD_SLIDE if (w.surface == 5 or w.surface == 6) else GRAVEL_SLIDE)
 		var peak_g := GRAVEL_PEAK if loose_w else 1.0
 		sy /= peak_g
 		var roll_k := 0.011 if w.surface != 4 else 0.011 + GRAVEL_ROLL
@@ -819,6 +823,8 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 			var fx = fn * sx * (lon_f if w.front else lon_r)
 			var fy := -fn * sy * (corner_k if w.front else 1.0 + (corner_k - 1.0) * CORNER_REAR) * (lat_f if w.front else lat_r)
 			fx -= signf(vx) * roll_k * w.fz * clampf(absf(vx), 0.0, 1.0)
+			if w.surface == 5 or w.surface == 6:
+				fx -= clampf(vx, -6.0, 6.0) * MUD_VISC * w.fz * (w.sink + 0.03)
 			# wheel dynamics, implicit in the tyre's local slip stiffness so low speeds stay stable
 			var slope = fmax * PI * 0.5 / (k_peak * peak_g) * (cos(s_tot * PI * 0.5) if s_tot < 1.0 else 0.04) * (lon_f if w.front else lon_r)
 			var damp = 1.0 + h * slope * w.radius * w.radius / (w.inertia * denom)
@@ -1177,7 +1183,9 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 	var t := t_peak * Perf.torque_shape(spec, x) * thr * tc_cut * launch_mul
 	if nos_t > 0.0:
 		t *= 1.0 + NOS_BOOST
-	if thr_in < 0.05 and not cut and ratio != 0.0 and coupled > idle * 1.3 + 200.0:
+	# (build 171) only while the truck rolls the way the gear drives it: rolling back in first, the
+	# drag pushed it on backwards and a crawler ran away down a ledge stair
+	if thr_in < 0.05 and not cut and ratio != 0.0 and coupled > idle * 1.3 + 200.0 and speed * signf(ratio) > 0.3:
 		t -= t_peak * (0.10 + 0.18 * x) * (0.4 if spec.electric else 1.0)
 	# automatic gearbox, judged on the revs the wheels give in each gear
 	if auto_gears and gear > 0 and not spec.electric and _since_shift > 0.35 and not low_range:
@@ -1411,9 +1419,10 @@ func _update_controls(dt: float) -> void:
 		for w in _driven_wheels():
 			ws += absf(w.omega) * w.radius
 		ws /= maxf(_driven_wheels().size(), 1)
-		var over := maxf(absf(speed) - want, ws - want * 1.6 - 0.5)
+		var fwd_v := speed * (1.0 if gear >= 0 else -1.0)
+		var over := maxf(fwd_v - want, ws - absf(speed) - 0.6 - 0.25 * want)
 		if thr > 0.02 and over > 0.0:
-			thr *= clampf(1.0 - over * 1.2, 0.25, 1.0) if absf(speed) < want else clampf(1.0 - over * 1.5, 0.0, 1.0)
+			thr *= clampf(1.0 - over * 0.8, 0.3, 1.0) if fwd_v < want else clampf(1.0 - over * 1.5, 0.0, 1.0)
 		if thr < 0.03 and brk < 0.03 and absf(speed) < 1.2 and not frozen_input:
 			brk = 0.55
 		elif gear != 0 and absf(speed) > maxf(want, 1.0) + 0.6:

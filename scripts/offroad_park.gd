@@ -36,6 +36,11 @@ uniform float span = 2048.0;
 uniform float res = 2.0;
 uniform float last = 1024.0;
 uniform float skirt = 3.0;
+// (build 171, Jesse: "fix the major pop in") each terrain tile eases its shape into the next coarser
+// level's as the camera nears the distance where that level takes over (lod_b.x, from the tile's
+// middle lod_c), so the swap changes nothing on screen; lod_b.y is this level's step in samples
+instance uniform vec3 lod_c = vec3(0.0);
+instance uniform vec2 lod_b = vec2(0.0, 1.0);
 varying vec3 wpos;
 float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
 vec3 nrm(vec2 uv) {
@@ -46,6 +51,19 @@ void vertex() {
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX.x, 0.0, VERTEX.z, 1.0)).xyz;
 	ivec2 t = clamp(ivec2(round((w.xz - origin) / res)), ivec2(0), ivec2(int(last)));
 	float h = texelFetch(hmap, t, 0).r;
+	if (lod_b.x > 0.0) {
+		float k = smoothstep(lod_b.x * 0.72, lod_b.x * 0.96, distance(INV_VIEW_MATRIX[3].xyz, lod_c));
+		if (k > 0.0) {
+			int s = int(lod_b.y);
+			ivec2 q = (t / s) % 2;
+			ivec2 dv = ivec2(q.x * s, q.y * s);
+			if (q.x + q.y > 0) {
+				ivec2 lim = ivec2(int(last));
+				float hc = 0.5 * (texelFetch(hmap, clamp(t - dv, ivec2(0), lim), 0).r + texelFetch(hmap, clamp(t + dv, ivec2(0), lim), 0).r);
+				h = mix(h, hc, k);
+			}
+		}
+	}
 	VERTEX.y = h - VERTEX.y * skirt;
 	wpos = vec3(w.x, VERTEX.y, w.z);
 	UV = (w.xz - origin) / span;
@@ -68,6 +86,10 @@ void fragment() {
 	float n2 = noise(q * 3.7);
 	float n3 = noise(wpos.xz * 0.12);
 	vec3 col = c.rgb * (0.9 + 0.2 * n3);
+	// (build 171, polish round 1) the grass country less saturated and a touch darker: it rendered as a
+	// bright lime lawn next to the earthy, moody look Jesse wants
+	float g0 = 1.0 - smoothstep(0.1, 0.2, kind);
+	col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(1.08, 1.0, 0.8), 0.3 * g0) * (1.0 - 0.1 * g0);
 	// close-up detail by the kind of ground: blades in the grass, clods in the dirt, ripples in
 	// the sand, bands in the rock
 	float grass = 1.0 - smoothstep(0.1, 0.2, kind);
@@ -168,6 +190,8 @@ uniform float near_cut = 0.0;
 uniform float far_cut = 100.0;
 uniform float sway = 0.0;
 uniform float trample = 0.0;
+uniform float grow = 0.0;
+uniform float desat = 0.0;   // (build 171) the pack's blue-grey rocks pulled toward a warm stone grey   // (build 171) eases the instance in from nothing over the band's last share
 uniform vec4 trail[12];
 void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz;
@@ -175,6 +199,9 @@ void vertex() {
 	if (d < near_cut || d >= far_cut) {
 		VERTEX = vec3(0.0);
 	} else {
+		if (grow > 0.0) {
+			VERTEX *= smoothstep(far_cut, far_cut - far_cut * grow, d);
+		}
 		if (sway > 0.0) {
 			float s = sin(TIME * 1.1 + o.x * 0.11 + o.z * 0.07) * sway * VERTEX.y * VERTEX.y * 0.0016;
 			VERTEX.x += s;
@@ -205,6 +232,9 @@ void vertex() {
 }
 void fragment() {
 	vec3 c = COLOR.rgb;
+	c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(1.06, 1.0, 0.9), desat * smoothstep(-0.03, 0.08, c.b - c.r));
+	// (build 171, polish round 1) the pack's lime greens toned toward an olive, earthier green
+	c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(1.0, 1.04, 0.8), 0.28 * smoothstep(0.0, 0.12, c.g - max(c.r, c.b)));
 	ALBEDO = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 	ROUGHNESS = 0.95;
 }
@@ -668,6 +698,9 @@ func _terrain() -> void:
 				mi.position = Vector3(X0 + ti * size, 0.0, X0 + tj * size)
 				mi.visibility_range_begin = 0.0 if k == 0 else reach[k - 1]
 				mi.visibility_range_end = reach[k]
+				# (build 171) the shader eases this level into the next one's shape before the swap
+				mi.set_instance_shader_parameter("lod_c", mi.position + aabb.get_center())
+				mi.set_instance_shader_parameter("lod_b", Vector2(float(reach[k]), float(steps[k])))
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mi.layers = 1 | GROUND_LAYER
 				add_child(mi)
@@ -1049,7 +1082,7 @@ func _props() -> void:
 	var hi_d := 85.0 if _q >= 2 else (75.0 if _q == 1 else 55.0)
 	var lo_d := 170.0 if _q >= 2 else (135.0 if _q == 1 else 100.0)
 	var far_d := 1150.0 if _q >= 2 else (900.0 if _q == 1 else 650.0)
-	var cover_d := 70.0 if _q >= 2 else (52.0 if _q == 1 else 36.0)
+	var cover_d := 58.0 if _q >= 2 else (46.0 if _q == 1 else 32.0)   # (build 171) shorter now the ground is thicker with grass and litter
 	var rock_hi := hi_d * 1.4
 	var rock_lo := 480.0 if _q >= 1 else 320.0
 	var mats := {
@@ -1057,6 +1090,12 @@ func _props() -> void:
 		"hi_rock": _prop_mat(0.0, rock_hi, 0.0), "lo_rock": _prop_mat(rock_hi, rock_lo, 0.0), "far_rock": _prop_mat(rock_lo, far_d, 0.0),
 		"cover": _prop_mat(0.0, cover_d * COVER_SPLIT, 0.5), "cover_lo": _prop_mat(cover_d * COVER_SPLIT, cover_d, 0.0),
 	}
+	# (build 171, pop-in) the last band of each kind grows in from nothing instead of appearing whole
+	mats["cover_lo"].set_shader_parameter("grow", 0.3)
+	for k in ["hi_rock", "lo_rock", "far_rock"]:
+		mats[k].set_shader_parameter("desat", 0.55)
+	mats["far"].set_shader_parameter("grow", 0.1)
+	mats["far_rock"].set_shader_parameter("grow", 0.1)
 	# (build 169) the low plants bend flat under the truck and spring back after it
 	for k in ["cover", "cover_lo"]:
 		mats[k].set_shader_parameter("trample", 1.0)
@@ -1135,6 +1174,7 @@ func _prop_mesh(name: String, band: String) -> Mesh:
 	var key := band + ":" + name
 	if _mesh_cache.has(key):
 		return _mesh_cache[key]
+	name = name.trim_prefix("~")   # (build 171) loose litter: the same mesh, drawn close up only
 	var dir := "res://assets/props/stage/" if name.begins_with("clump_") else "res://assets/props/offroad/"
 	var m: Mesh
 	if band == "hi":

@@ -1020,7 +1020,7 @@ ruts_data = []
 lower = np.zeros((N, N))
 
 
-def rut_run(Pc, sc, rw=RW, kind=0, trench=0.0, rdep=1.0):
+def rut_run(Pc, sc, rw=RW, kind=0, trench=0.0, rdep=1.3):   # (build 171) deeper by default
     """A run of deep ruts along Pc: a fine mesh (0.5 m across) laid over the ground. rw is its half
     width; kind 0 is mud (wet, water in the rut bottoms), 1 snow (dry, packed); trench sinks the
     whole track below its banks (the narrow snow trails: walls of deep snow either side)."""
@@ -1118,7 +1118,7 @@ print("colour")
 gz, gx = np.gradient(H, RES)
 slope = np.degrees(np.arctan(np.sqrt(gx * gx + gz * gz)))
 BASE = {
-    GRASS: (0.42, 0.52, 0.25), FOREST: (0.29, 0.35, 0.19), MEADOW: (0.54, 0.60, 0.30), DIRT: (0.47, 0.37, 0.26),
+    GRASS: (0.34, 0.41, 0.21), FOREST: (0.25, 0.30, 0.17), MEADOW: (0.45, 0.48, 0.27), DIRT: (0.40, 0.31, 0.22),   # (build 171) muted, less lime
     SAND: (0.80, 0.63, 0.44), DESERT: (0.80, 0.52, 0.33), REDROCK: (0.71, 0.37, 0.23), ROCK: (0.60, 0.60, 0.58),
     SNOW: (0.92, 0.94, 0.98), MUD: (0.29, 0.22, 0.15), GRAVEL: (0.50, 0.47, 0.42), DUNE: (0.88, 0.72, 0.50),
 }
@@ -1142,6 +1142,14 @@ C[rr] += np.array([0.08, 0.05, 0.02]) * ss(0.6, 0.9, np.sin(H[rr] * 0.43))[:, No
 _sk = rr & (rockd > 0.3)
 _cream = ss(3.0, 14.0, H - DES_BASE + fbm(X, Z, 30.0, 2, 72) * 3.0) * rockd
 C[_sk] = C[_sk] * (1 - _cream[_sk][:, None] * 0.55) + np.array([0.86, 0.70, 0.52]) * _cream[_sk][:, None] * 0.55
+# (build 171) green country in patches like real ground: dry straw, dark lush hollows, bare earth
+_gm = (MAT <= MEADOW).astype(float)
+_dry = ss(0.05, 0.45, fbm(X, Z, 70.0, 3, 91)) * _gm
+_lush = ss(0.1, 0.5, fbm(X, Z, 45.0, 2, 92)) * _gm * (1 - _dry)
+_bare = ss(0.35, 0.6, fbm(X, Z, 14.0, 2, 93)) * _gm * 0.6
+C = C * (1 - _dry[..., None] * 0.5) + np.array([0.52, 0.46, 0.28]) * _dry[..., None] * 0.5
+C = C * (1 - _lush[..., None] * 0.4) + np.array([0.20, 0.28, 0.13]) * _lush[..., None] * 0.4
+C = C * (1 - _bare[..., None] * 0.45) + np.array([0.38, 0.30, 0.21]) * _bare[..., None] * 0.45
 # (build 170) desert and canyon sand: warm orange, not the pale beach sand
 _dsw = np.clip(np.maximum(rockd, mrw.astype(float)), 0, 1) * ((MAT == SAND) | (MAT == DESERT))
 C = C * (1 - _dsw[..., None] * 0.85) + np.array([0.63, 0.39, 0.25]) * _dsw[..., None] * 0.85
@@ -1152,9 +1160,13 @@ C[gr] *= (0.9 + 0.08 * np.sin(H[gr] * 0.7))[:, None]
 C[gr] = C[gr] * (1 - lich[gr][:, None] * 0.35) + np.array([0.33, 0.35, 0.3]) * lich[gr][:, None] * 0.35
 # autumn: ochre grass along the creek road, the pine flats and the ford's banks
 aut = (np.maximum(pinef, ss(60.0, 20.0, np.where(m, D, 1e9) - 0.0) * 1.0) * (MAT <= MEADOW)) * ss(-0.2, 0.3, fbm(X, Z, 90.0, 2, 35))
-C = C * (1 - aut[..., None] * 0.55) + np.array([0.70, 0.60, 0.30]) * aut[..., None] * 0.55
+C = C * (1 - aut[..., None] * 0.5) + np.array([0.56, 0.46, 0.25]) * aut[..., None] * 0.5   # (build 171) deeper ochre, it read lemon
 dryg = (red > 0.3) & (MAT <= MEADOW)
-C[dryg] = C[dryg] * 0.4 + np.array([0.68, 0.58, 0.32]) * 0.6
+C[dryg] = C[dryg] * 0.45 + np.array([0.55, 0.45, 0.27]) * 0.55
+# (build 171, polish round 1) green country a shade darker and earthier overall: it rendered as a bright
+# lime lawn next to the moody, overcast look Jesse wants
+_gc = (MAT <= MEADOW) & ~rr
+C[_gc] = C[_gc] * 0.84 + np.array([0.30, 0.26, 0.17]) * 0.16 * 0.84
 # snow: blue in the shade of slopes facing north
 shade = np.clip(-gz * 2.5, 0.0, 1.0) * (MAT == SNOW)
 C = C * (1 - shade[..., None] * 0.18) + np.array([0.66, 0.76, 0.92]) * shade[..., None] * 0.18
@@ -1264,7 +1276,7 @@ cnt["snow_rocks"] = scatter(["Rock_Snow_1", "Rock_Snow_4"], 9000,
 cnt["ridge_boulders"] = scatter(["Rock_Snow_1", "Rock_Snow_4", "Rock_Boulder_A"], 9000,
     lambda i, j: mr[j, i] & (DRR[j, i] < 70.0) & (trail_dist[j, i] > 4.2) & dry_land[j, i], (0.8, 2.6), "rock", sink=0.35,
     area=(-200, -880, 300, -540))
-cnt["snow_grass"] = scatter(["Grass_Short", "Bush_Dry", "Grass_Tuft_A"], 40000,
+cnt["snow_grass"] = scatter(["Grass_Short", "Bush_Dry", "Grass_Tuft_A"], 110000,
     lambda i, j: clear[j, i] & (MAT[j, i] == SNOW) & (slope[j, i] < 28) & ((outc[j, i] > 0.05) | (nf(i, j, 24.0, 38) > 0.2)), (0.7, 1.2), "")
 # -- the lake country: pines, granite boulders, grass and brush in the cracks
 gc = (gran > 0.45) & (snw == 0)
@@ -1272,8 +1284,8 @@ cnt["gran_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 11000,
     lambda i, j: clear[j, i] & gc[j, i] & (slope[j, i] < 32) & (MAT[j, i] != ROCK) & (nf(i, j, 70.0, 4) > -0.2), (0.9, 1.5), "trunk")
 cnt["gran_rocks"] = scatter(["Rock_2", "Rock_3", "Rock_6", "Rock_Boulder_A", "Rock_4"], 14000,
     lambda i, j: clear[j, i] & gc[j, i] & ((MAT[j, i] == ROCK) | (nf(i, j, 25.0, 39) > 0.35)), (1.0, 3.4), "rock", sink=0.45)
-cnt["gran_grass"] = scatter(["Grass", "Grass_Tuft_A", "Bush_1", "Grass_Short"], 40000,
-    lambda i, j: dry_land[j, i] & gc[j, i] & (trail_dist[j, i] > 2.8) & (slope[j, i] < 36), (0.8, 1.4), "")
+cnt["gran_grass"] = scatter(["Grass", "Grass_Tuft_A", "Bush_1", "Grass_Short"], 110000,
+    lambda i, j: dry_land[j, i] & gc[j, i] & (trail_dist[j, i] > 2.8) & (slope[j, i] < 36), (1.1, 2.0), "")
 # -- the pine flats and the gorge's rims
 pf = (pinef > 0.45) & (red < 0.4)
 cnt["pf_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5", "PineTree_2"], 12000,
@@ -1295,12 +1307,22 @@ cnt["mid_trees"] = scatter(["CommonTree_1", "CommonTree_2", "BirchTree_1", "Pine
     lambda i, j: clear[j, i] & md[j, i] & (nf(i, j, 90.0, 6) > 0.0) & (np.hypot(X[j, i] - CAMP[0], Z[j, i] - CAMP[1]) > 70), (0.9, 1.4), "trunk")
 cnt["mid_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 5000,
     lambda i, j: clear[j, i] & md[j, i] & (Z[j, i] < -150) & (nf(i, j, 80.0, 41) > -0.1), (0.9, 1.5), "trunk")
-cnt["flowers"] = scatter(["Flowers", "Flower_Daisy_A", "Clover_Patch_A"], 16000,
+cnt["flowers"] = scatter(["Flowers", "Flower_Daisy_A", "Clover_Patch_A"], 30000,
     lambda i, j: dry_land[j, i] & ~trail_mask[j, i] & md[j, i] & (MAT[j, i] == MEADOW), (0.8, 1.3), "")
-cnt["grass"] = scatter(["Grass", "Grass_Tuft_A", "Grass_Patch_A"], 40000,
-    lambda i, j: dry_land[j, i] & ~trail_mask[j, i] & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST]) & (slope[j, i] < 34) & (red[j, i] < 0.4), (0.8, 1.4), "")
-cnt["mid_rocks"] = scatter(["Rock_1", "Rock_Medium_A", "Rock_Flat_A", "Rock_Moss_1"], 2500,
+cnt["grass"] = scatter(["Grass", "Grass_Tuft_A", "Grass_Patch_A"], 95000,
+    lambda i, j: dry_land[j, i] & ~trail_mask[j, i] & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST]) & (slope[j, i] < 34) & (red[j, i] < 0.4), (1.1, 2.0), "")
+cnt["mid_rocks"] = scatter(["Rock_1", "Rock_Medium_A", "Rock_Flat_A", "Rock_Moss_1"], 6000,
     lambda i, j: clear[j, i] & md[j, i], (0.8, 2.0), "rock", sink=0.25)
+# (build 171, Jesse: "a whole lot of nothing just some hills") rock gardens in the green country:
+# clusters of boulders a wheel high or more, and small stones, sticks and dead brush underfoot
+_rg = lambda i, j: (nf(i, j, 55.0, 81) > 0.2) & (nf(i, j, 9.0, 82) > -0.2)
+cnt["rock_gardens"] = scatter(["Rock_2", "Rock_3", "Rock_Medium_A", "Rock_Moss_1", "Rock_Boulder_A", "Rock_6"], 42000,
+    lambda i, j: clear[j, i] & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, DIRT, GRAVEL]) & (slope[j, i] < 30) & _rg(i, j) & (red[j, i] < 0.4),
+    (0.7, 2.4), "rock", sink=0.3)
+# a name starting "~" is the same mesh as loose litter: drawn close up only, nothing to hit
+cnt["ground_litter"] = scatter(["~Rock_Flat_A", "~Rock_1", "Bush_Dry", "~Rock_Medium_A"], 60000,
+    lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.2) & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, DIRT, GRAVEL, SAND, DESERT]) & (slope[j, i] < 32),
+    (0.25, 0.6), "")
 # -- Mudwood: birch and aspen with pines, logs and stumps, brush along the tracks
 mw = (east > 0.45)
 cnt["mw_birch"] = scatter(["BirchTree_1", "BirchTree_Autumn_1", "BirchTree_1", "BirchTree_Dead_1"], 11000,
@@ -1314,7 +1336,7 @@ cnt["logging_wood"] = scatter(["WoodLog_Moss", "clump_stump", "CommonTree_Dead_3
     lambda i, j: _ml[j, i] & (_dl[j, i] > 7.0) & (slope[j, i] < 25), (0.9, 1.4), "trunk", area=(150, -600, 760, 60))
 # -- red country: dry grass clumps and scrub, red rocks, a few trees by the water, saguaros
 rc = (red > 0.45) & (ring < 0.4)
-cnt["red_grass"] = scatter(["Grass", "Grass_2", "Grass_Short", "Bush_Dry", "Plant_2"], 50000,
+cnt["red_grass"] = scatter(["Grass", "Grass_2", "Grass_Short", "Bush_Dry", "Plant_2"], 100000,
     lambda i, j: dry_land[j, i] & rc[j, i] & (trail_dist[j, i] > 2.8) & (slope[j, i] < 26) & (MAT[j, i] != REDROCK) & (nf(i, j, 30.0, 44) > -0.15), (0.8, 1.4), "")
 cnt["red_rocks"] = scatter(["Rock_Desert_1", "Rock_Desert_2", "Rock_Desert_6", "Rock_Desert_7"], 16000,
     lambda i, j: clear[j, i] & rc[j, i] & (slope[j, i] < 42), (0.9, 3.0), "rock", sink=0.4)
@@ -1372,9 +1394,9 @@ cnt["ice_rocks"] = scatter(["Rock_2", "Rock_3", "Rock_Snow_1", "Rock_Snow_4"], 3
     area=(-600, -920, -230, -380))
 cnt["wet_reeds"] = scatter(["Grass_2", "Grass_Tuft_A", "Grass", "Plant_Leafy_A"], 60000,
     lambda i, j: (damp_lo[j, i] > 0.3) & (trail_dist[j, i] > 3.0) & (MAT[j, i] != SNOW), (0.9, 1.6), "")
-cnt["trail_brush"] = scatter(["Grass_Tuft_A", "Grass_Patch_A", "Grass", "Bush_1", "clump_fern", "Bush_Dry"], 60000,
-    lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.8) & (trail_dist[j, i] < 9.0) & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, MUD]) & (slope[j, i] < 30), (0.8, 1.4), "")
-cnt["forest_brush"] = scatter(["Bush_1", "Bush_Dry", "clump_fern"], 18000,
+cnt["trail_brush"] = scatter(["Grass_Tuft_A", "Grass_Patch_A", "Grass", "Bush_1", "clump_fern", "Bush_Dry"], 130000,
+    lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.8) & (trail_dist[j, i] < 9.0) & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, MUD]) & (slope[j, i] < 30), (1.1, 2.0), "")
+cnt["forest_brush"] = scatter(["Bush_1", "Bush_Dry", "clump_fern"], 27000,
     lambda i, j: clear[j, i] & (MAT[j, i] == FOREST) & (slope[j, i] < 34) & (nf(i, j, 26.0, 26) > -0.2), (0.9, 1.6), "")
 # -- the mountains round the edge (looks only, mostly out of reach)
 cnt["edge_rocks"] = scatter(["Rock_4", "Rock_5", "Rock_Desert_7"], 16000,
@@ -1758,6 +1780,10 @@ nx = -gx / np.sqrt(gx * gx + gz * gz + 1.0)
 nz = -gz / np.sqrt(gx * gx + gz * gz + 1.0)
 # (build 162) green holds how wet the ground is (mud 1, damp banks less) for the terrain shader
 WET = np.clip(np.maximum((MAT == MUD) * 1.0, damp_lo * 0.55), 0.0, 1.0)
+# (build 171, polish round 1) the dirt tracks through the green and the woods are damp and darker
+# where the trucks run, short of mud (the shader turns wet past 0.55 into mud)
+_dtr = (MAT == DIRT) & (red < 0.3) & ~snowy
+WET[_dtr] = np.maximum(WET[_dtr], 0.34 * ss(3.2, 0.6, trail_dist[_dtr]))
 # (QA pass, build 165) no wet sheen on beds under the water: seen through the shallows at a low angle
 # it mirrored the sky and the creeks read as pale grey roads; the water itself carries the look
 WET[wet_bed] = 0.0
