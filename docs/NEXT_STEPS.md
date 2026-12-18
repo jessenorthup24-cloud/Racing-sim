@@ -2,7 +2,7 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 162 is 163. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (build 162 was patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
+Next free build after 163 is 164. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 and 163 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
 
 ## OTA packs start small again (APK 0.4.0)
 
@@ -16,6 +16,12 @@ Packs up to build 160 were patches against the 0.2.0 base and reached 97 MB, at 
 ## Freeway fixes (builds 156-157): check on the phone
 
 The Escaped banner now sits on the left under the score, and police damage only marks the paint. All 16 exits are drivable and the barrier has no gaps. The car's collision box is 90% of the body width in every mode (left as is).
+
+## Map rework (build 163): check on the phone
+
+- Frame rate at Falls Shelf, Red Canyon and the Logging Road: about 1.4 million triangles each on the test box, a hair over the old 1.35 million peak. The forest_brush and snow_pines counts in gen_offroad.py are the knobs.
+- How the ruts feel: a stock crawler drives the whole logging road in 4HI on the autopilot. Deeper or stickier mud is SINK_MUD / SINK_DRAG in car.gd and dep in rut_run().
+- The canyon's red may be too strong at midday.
 
 ## Crawler physics, mud and spray (build 162): check on the phone
 

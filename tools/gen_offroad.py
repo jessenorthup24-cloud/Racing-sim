@@ -27,6 +27,7 @@ Writes (paths relative to the repo):
 python3 tools/gen_offroad.py   (numpy and Pillow)
 """
 import json, math, os, struct, sys
+import math
 import numpy as np
 from PIL import Image
 
@@ -189,6 +190,14 @@ def smooth1d(a, w):
     return np.convolve(pad, k, mode="same")[w:-w]
 
 
+def ledges(v, step, edge=0.78):
+    """(build 163) v quantised into flat benches `step` apart joined by short steep risers: rock
+    ledges to pick a line across, at any scale (the riser is the last 22% of each step)."""
+    q = v / step
+    f = q - np.floor(q)
+    return (np.floor(q) + ss(edge, 1.0, f)) * step
+
+
 # ---------------------------------------------------------------------------------------- terrain
 print("terrain")
 H = 28.0 + fbm(X, Z, 420.0, 5, 0) * 13.0 + fbm(X, Z, 140.0, 3, 3) * 3.5
@@ -217,7 +226,9 @@ for k, (cx, cz, R, Hm) in enumerate(MESAS):
     # a stepped top: a second tier on the bigger ones
     tier = ss(R * 0.55 + 6.0, R * 0.55 - 4.0, r) * (0.22 if R > 80 else 0.0)
     talus = ss(R + 45.0, R + 4.0, r) * 0.18
-    H += east * Hm * np.maximum(top + tier, talus)
+    mh = Hm * np.maximum(top + tier, talus)
+    # (build 163) the walls stand in layers of sandstone with ledges between them
+    H += east * (mh * 0.4 + ledges(mh, 3.4) * 0.6)
     mesa_any = np.maximum(mesa_any, top * east)
 DOMES = [(385.0, -90.0, 46.0, 17.0), (610.0, 115.0, 34.0, 13.0), (690.0, -330.0, 52.0, 21.0), (420.0, 330.0, 40.0, 12.0)]
 dome_any = np.zeros((N, N))
@@ -250,6 +261,20 @@ H += ridge * (38.0 + ridged(X, Z, 45.0, 4, 3) * 30.0)
 dsq = (np.abs(X) ** 6 + np.abs(Z) ** 6) ** (1.0 / 6.0)
 ring = ss(840.0, 1015.0, dsq + fbm(X, Z, 120.0, 3, 1) * 40.0)
 H += ring ** 1.4 * (150.0 + fbm(X, Z, 160.0, 4, 2) * 70.0 + ridged(X, Z, 60.0, 3, 4) * 40.0)
+
+# (build 163) rock to pick a line across, after Jesse's reference pictures: the desert floor breaks
+# into sandstone benches a metre apart, and granite slabs come up through the pine hills and the
+# ridge, each with short steep risers a crawler climbs one at a time
+slick = east * ss(-0.1, 0.25, fbm(X, Z, 170.0, 3, 12)) * (1.0 - ring)
+sv = fbm(X, Z, 64.0, 4, 13) * 4.6 + fbm(X, Z, 17.0, 2, 14) * 1.0
+H += slick * ledges(sv + 5.0, 1.1)
+slab_n = ridged(X, Z, 85.0, 3, 15)
+slab = north * ss(0.64, 0.76, slab_n) * (1.0 - ring) * (1.0 - peak * 1.5).clip(0.0, 1.0)
+gv = fbm(X, Z, 36.0, 3, 16) * 3.0 + slab_n * 3.0
+H += slab * ledges(gv, 0.9)
+H += ridge * ledges(fbm(X, Z, 30.0, 3, 17) * 4.0 + 4.0, 1.3) * 0.8
+# the snow comes down low in the north-west, under the peak (the frost valley)
+frost = ss(-170.0, -260.0, X + fbm(X, Z, 90.0, 2, 29) * 40.0) * ss(-470.0, -590.0, Z + fbm(X, Z, 90.0, 2, 30) * 40.0)
 
 # ------------------------------------------------------------------------------- water features
 WATER = np.full((N, N), -1000.0)
@@ -298,6 +323,9 @@ top = SHELF_Y + fbm(X, Z, 70.0, 3, 5) * 1.6
 outside = SHELF_Y - np.maximum(r - SHELF_R, 0.0) * grade
 pm = ss(SHELF_R + 4.0, SHELF_R - 8.0, r)
 H = np.where(r < SHELF_R, H * (1 - pm) + pm * top, np.maximum(H, outside))
+# (build 163) the shelf is snowfield now: wind drifts and a few granite humps, not a flat disc
+drift = pm * ss(SHELF_R - 8.0, SHELF_R - 30.0, r)
+H += drift * (ridged(X, Z, 38.0, 3, 31) * 2.2 + ledges(np.maximum(fbm(X, Z, 26.0, 3, 32), 0.0) * 6.0, 0.8) * 0.7)
 # the ground behind the shelf is allowed to rise above it, but not inside it
 
 UPPER = (-372.0, -688.0)
@@ -331,7 +359,14 @@ TRAILS = {
     "west": [(0, 110), (-170, 150), (-330, 125), (-470, 95), (-560, 30), (-610, -110), (-560, -260), (-420, -330), (-260, -420), (-170, -470)],
     "ridge": [(-170, 150), (-280, 300), (-400, 440), (-500, 540), (-580, 610)],
     "dune_cross": [(130, 420), (-50, 520), (-200, 600)],
+    # (build 163) a logging road of deep rutted mud through the forest to the swamp, and a trail round
+    # the snowy shelf past the icy creek to a lookout over the falls
+    "logging": [(-95, -262), (-170, -236), (-250, -262), (-330, -240), (-420, -205), (-505, -150), (-592, -108)],
+    "frost": [(-240, -745), (-320, -772), (-410, -764), (-470, -722), (-506, -655), (-494, -604), (-446, -574), (-400, -566)],
 }
+# stretches of these trails cross bare rock: ledges and steps in place of smooth dirt
+ROCKY = {"north": 0.55, "ridge": 0.8, "lake_loop": 0.5, "wash_rim": 0.9, "frost": 0.6, "shelf": 0.4, "west": 0.45, "east": 0.5}
+trail_rock = np.zeros((N, N))
 TRAIL_W = {"mesa_climb": 4.5}
 TRAIL_MAX = {"ridge": 30.0, "lake_loop": 24.0}
 trail_mask = np.zeros((N, N), dtype=bool)
@@ -359,8 +394,22 @@ for name, pts in TRAILS.items():
                 yt[k] = min(max(yt[k], yt[k + 1] - g), yt[k + 1] + g)
         yt = smooth1d(yt, 4)
     trail_pts[name] = (P, yt)
+    if os.environ.get("TRAIL_DEBUG") == name:
+        g0 = bilinear(H, P[:, 0], P[:, 1])
+        for q in range(0, len(P), 15):
+            print("    %6.0f %6.0f ground %6.1f trail %6.1f" % (P[q, 0], P[q, 1], g0[q], yt[q]))
     m, D, K = line_field(P, hw + 14.0)
     prof = along(P, yt, K) - 0.15
+    if name in ROCKY:
+        # rocky stretches (about a third of the trail, picked by a slow noise along it): benches
+        # and ledges up to 0.45 m across the whole width, so the line matters
+        rk = np.clip((NOISES[11](s / 70.0, np.full_like(s, 3.7 + len(name))) * 0.5 + 0.5 - (1.0 - ROCKY[name]) * 0.75) * 4.0, 0.0, 1.0)
+        rk[:12] = 0.0
+        rk[-12:] = 0.0
+        RK = along(P, rk, K) * m
+        bump = ledges(fbm(X, Z, 7.0, 2, 18) * 0.7 + fbm(X, Z, 23.0, 2, 19) * 0.5 + 1.2, 0.42) - 0.6
+        prof = prof + RK * bump
+        trail_rock = np.maximum(trail_rock, RK * (D < hw + 2.0))
     b = ss(hw + 14.0, hw, D)
     H = np.where(m, H * (1 - b) + prof * b, H)
     trail_mask |= m & (D < hw + 0.6)
@@ -378,10 +427,12 @@ lv0, lv1 = 58.0, 20.0
 lvl = lv0 + (lv1 - lv0) * (s / s[-1]) ** 0.85
 # the ford where the north trail crosses: a broad shallow riffle
 fk = int(np.argmin(np.linalg.norm(P - np.array([-122.0, -420.0]), axis=1)))
-depth = np.full(len(P), 1.5)
-depth = np.minimum(depth, 0.45 + np.abs(np.arange(len(P)) - fk) * 0.08)
+# (build 163) the river is now a low, wide stream over stones, shallow enough to drive down its whole
+# length (Jesse's reference pictures: "the low rivers"): 0.35 to 0.8 m deep, deepest in the bends
+depth = 0.55 + 0.22 * NOISES[10](s / 45.0, np.full_like(s, 1.3))
+depth = np.minimum(depth, 0.4 + np.abs(np.arange(len(P)) - fk) * 0.05)
 m, D, K = line_field(P, 60.0)
-hw = 7.0
+hw = 10.5
 LV = along(P, lvl, K)
 DP = along(P, depth, K)
 prof = np.where(D < hw, LV - DP * (1 - (D / hw) ** 2), LV + 0.4 + (D - hw) * 0.32)
@@ -416,6 +467,66 @@ RG = (560.0, 40.0)
 rg = ss(75.0, 50.0, dist2(*RG)) * (1 - trail_mask * 0.8)
 H += rg * (np.abs(fbm(X, Z, 9.0, 3, 8)) * 3.2 + fbm(X, Z, 30.0, 2, 2) * 1.5)
 
+# (build 163) Red Canyon: a winding slot cut into a raised sandstone bench in the desert, its walls in
+# layered ledges, a stony floor with a shallow creek down the middle that runs out into the big lake
+print("canyon")
+CANYON = [(812, -486), (760, -452), (700, -440), (640, -424), (585, -420), (530, -430), (470, -422), (420, -400), (372, -372), (330, -350), (292, -336), (262, -326)]
+CP, cs_ = resample(CANYON, 2.0)
+cf = cs_ / cs_[-1]
+mc, DC, KC = line_field(CP, 95.0)
+# the bench it cuts into: up to 11 m over the desert, gone toward the lake end
+rim_amt = 11.0 * ss(1.0, 0.72, cf) * ss(0.0, 0.05, cf)
+RIM = along(CP, rim_amt, KC)
+H += mc * RIM * ss(90.0, 40.0, DC) * (ledges(ss(90.0, 40.0, DC) * 4.0 + fbm(X, Z, 30.0, 2, 20) * 0.6, 1.0) / 4.0).clip(0.0, 1.2)
+# the floor falls from the head to the lake, a little under the lake's shore at the mouth
+g0 = float(bilinear(H, CP[0, 0], CP[0, 1]))
+floor = 29.5 + (20.3 - 29.5) * cf ** 1.15
+FL = along(CP, floor, KC)
+fw = along(CP, 8.0 + 3.0 * NOISES[9](cs_ / 40.0, np.full_like(cs_, 2.2)) + 18.0 * ss(0.82, 1.0, cf), KC)
+wk = along(CP, 1.7 - 1.35 * ss(0.8, 1.0, cf), KC)   # how steep the walls stand
+rough = ledges(fbm(X, Z, 11.0, 2, 21) * 0.8 + 0.9, 0.38)          # stony steps across the floor
+chan = ss(4.0, 1.5, DC)                                            # the creek's channel
+cprof = np.where(DC < fw, FL + rough * ss(2.5, 5.0, DC) - chan * 0.45,
+                 FL + 0.8 + ledges((DC - fw) * wk + fbm(X, Z, 20.0, 2, 22) * 1.2, 2.3))
+carved = mc & (cprof < H - 0.3)
+H = np.where(mc, np.minimum(H, cprof), H)
+canyon_floor = mc & (DC < fw + 1.0)
+canyon_wall = carved & (DC >= fw + 1.0)
+clv = FL + 0.08
+cwet = mc & (DC < 4.5) & (H < clv)
+bodies.append({"kind": "river", "level": 20.3})
+WATER[cwet] = clv[cwet]
+WID[cwet] = len(bodies)
+CANYON_P = CP
+# (build 163) the canyon floor's line counts as a trail, so rocks and trees keep off the way through
+trail_dist = np.where(mc, np.minimum(trail_dist, DC), trail_dist)
+
+# (build 163) Frost Creek: snowmelt off the peak, down a stony gully and across the snowy shelf to the
+# upper lake: a wide, ankle-deep icy stream with boulders to drive in
+print("frost creek")
+FROSTC = [(-618, -628), (-580, -652), (-540, -640), (-505, -655), (-470, -672), (-440, -684), (-420, -688)]
+FP, fs_ = resample(FROSTC, 2.0)
+gfc = bilinear(H, FP[:, 0], FP[:, 1])
+flv = np.minimum.accumulate(smooth1d(gfc, 10) - 0.25)
+flv = np.maximum(smooth1d(flv, 6), SHELF_Y - 2.5)
+flv = np.minimum.accumulate(flv)
+mf, DF, KF = line_field(FP, 40.0)
+FLV = along(FP, flv, KF)
+fdep = along(FP, 0.42 + 0.12 * NOISES[8](fs_ / 30.0, np.full_like(fs_, 4.1)), KF)
+fhw = 6.0
+fprof = np.where(DF < fhw, FLV - fdep * (1 - (DF / fhw) ** 2), FLV + 0.3 + (DF - fhw) * 0.45)
+fb = ss(40.0, 12.0, DF)
+H = np.where(mf, H * (1 - fb) + np.minimum(H, fprof) * fb, H)
+# no water where the creek drops off the mountain onto the shelf (a dry stony gully there): the
+# steep stretch's level stood far over the shelf beside it, a tilted sheet of water and a phantom
+# 12 m pool on the frost trail at the gully's foot ("Too deep" reset the car)
+FSL = along(FP, np.abs(np.gradient(flv, fs_)), KF)
+fwet = mf & (DF < fhw + 1.0) & (H < FLV) & (FLV - H < 1.0) & (FSL < 0.3)
+bodies.append({"kind": "river", "level": float(flv[-1])})
+WATER[fwet] = FLV[fwet]
+WID[fwet] = len(bodies)
+FROST_P = FP
+
 # ------------------------------------------------------------------------------------- materials
 print("materials")
 gz, gx = np.gradient(H, RES)
@@ -435,14 +546,18 @@ MAT[bog > 0.3] = MUD
 MAT[(ridge > 0.35) & (slope > 14 + n2 * 6)] = ROCK
 MAT[(east < 0.4) & (slope > 34 + n1 * 5)] = ROCK
 MAT[rg > 0.3] = REDROCK
-snowline = 128.0 + n1 * 16.0
+snowline = 128.0 + n1 * 16.0 - frost * 46.0
 MAT[(H > snowline) & (east < 0.3)] = SNOW
+MAT[(slab > 0.35) & (MAT != SNOW)] = ROCK
+MAT[canyon_wall | (canyon_floor & (DC > 3.0))] = REDROCK
+MAT[canyon_floor & (DC <= 3.0)] = GRAVEL
 MAT[(WATER > -999) & (H < WATER - 0.05)] = GRAVEL
 MAT[(WID > 0) & (H < WATER - 0.05) & ((np.isin(WID, [len(bodies)])) )] = MUD   # swamp pool beds
 near_shore = (np.abs(H - np.maximum(WATER, -1000)) < 0.6)
 MAT[near_shore & (WATER > -999) & (MAT != SNOW)] = GRAVEL
 MAT[trail_mask & (MAT != SNOW) & (MAT != MUD)] = DIRT
 MAT[trail_mask & (south > 0.5)] = SAND
+MAT[trail_mask & (trail_rock > 0.45) & (MAT != SNOW)] = np.where(east[trail_mask & (trail_rock > 0.45) & (MAT != SNOW)] > 0.4, REDROCK, ROCK)
 # (build 162) mud where water lies: soft stretches of the trails through the grass and the forest,
 # and the damp hollows by the water, the kind of ground a crawler sinks into and churns up
 wetn = fbm(X, Z, 38.0, 3, 9)
@@ -450,12 +565,90 @@ mud_trail = trail_mask & (MAT == DIRT) & ((north > 0.25) | (west > 0.25) | ((eas
 MAT[mud_trail] = MUD
 damp_lo = ss(3.0, 0.6, np.abs(H - np.maximum(WATER, -1000))) * (WATER > -999)
 MAT[(damp_lo > 0.5) & np.isin(MAT, [GRASS, FOREST, MEADOW]) & (wetn > 0.05)] = MUD
+# (build 163) the logging road is mud from end to end, and its worst stretches are deep ruts (below)
+_lp, _ = trail_pts["logging"]
+_lm, LD, _ = line_field(_lp, 9.0)
+MAT[_lm & (LD < 4.6) & (MAT != SNOW)] = MUD
 
-# what the car's tyres feel (car.gd surfaces): 0 hard, 2 grass, 3 loose (sand, snow), 4 gravel/dirt, 5 mud
-SURF_OF = {GRASS: 2, FOREST: 2, MEADOW: 2, DIRT: 4, SAND: 3, DESERT: 4, REDROCK: 0, ROCK: 0, SNOW: 3, MUD: 5, GRAVEL: 4, DUNE: 3}
+# what the car's tyres feel (car.gd surfaces): 0 hard, 2 grass, 3 loose sand, 4 gravel/dirt, 5 mud,
+# 6 deep mud (the wheels sink, build 163: the ruts), 7 snow (the wheels sink a little)
+SURF_OF = {GRASS: 2, FOREST: 2, MEADOW: 2, DIRT: 4, SAND: 3, DESERT: 4, REDROCK: 0, ROCK: 0, SNOW: 7, MUD: 5, GRAVEL: 4, DUNE: 3}
 SURF = np.zeros((N, N), dtype=np.uint8)
 for k, v in SURF_OF.items():
     SURF[MAT == k] = v
+
+# (build 163) the ruts: on the logging road's worst stretches and across the Mud Bog the ground is a
+# finer mesh than the 2 m terrain, two deep wheel ruts with a hump between and churned berms beside,
+# laid over the terrain (pressed down 0.6 m under it). The game builds it and its collision from
+# ruts.bin; under it the car's surface is 6, deep mud the wheels sink into (car.gd)
+print("ruts")
+RW = 5.5
+RUT_U = np.arange(-RW, RW + 0.01, 0.5)
+ruts_meta = []
+ruts_data = []
+lower = np.zeros((N, N))
+
+
+def rut_run(Pc, sc):
+    au = np.abs(RUT_U)[None, :]
+    t = np.gradient(Pc, axis=0)
+    t /= np.linalg.norm(t, axis=1)[:, None]
+    nr = np.stack([-t[:, 1], t[:, 0]], 1)
+    Xr = Pc[:, None, 0] + nr[:, None, 0] * RUT_U[None, :]
+    Zr = Pc[:, None, 1] + nr[:, None, 1] * RUT_U[None, :]
+    base = bilinear(H, Xr, Zr)
+    L = len(Pc)
+    taper = np.minimum(1.0, np.minimum(np.arange(L), np.arange(L)[::-1]) / 12.0)
+    dep = (0.21 + 0.1 * NOISES[6](sc / 17.0, np.full_like(sc, 0.7))) * taper
+    # wide enough that every truck's wheels fall in them, whatever its track (about 1.6 to 2.3 m)
+    rut = -dep[:, None] * np.clip(1.0 - ((au - 1.0) / 0.72) ** 2, 0.0, 1.0) ** 1.2
+    hump = 0.04 * np.clip(1.0 - (au / 0.4) ** 2, 0.0, 1.0) * taper[:, None]
+    berm = (0.1 + 0.05 * fbm(Xr, Zr, 6.0, 2, 24)) * np.clip(1.0 - ((au - 2.25) / 0.5) ** 2, 0.0, 1.0) * taper[:, None]
+    lump = fbm(Xr, Zr, 1.6, 2, 23) * 0.05
+    edge = ss(3.6, RW, au)
+    off = (rut + hump + berm + lump) * (1.0 - edge) - 0.14 * edge
+    # mid run it sits a touch proud of the ground (lowered under it); at the ends it tucks just under,
+    # so there is no lip to drive onto where a run starts or stops
+    Y = base + off + 0.05 * taper[:, None] - 0.04 * (1.0 - taper[:, None])
+    # normals from the grid (rows 1 m apart along, columns 0.5 m across)
+    dy_u = np.gradient(Y, 0.5, axis=1)
+    dy_s = np.gradient(Y, axis=0) / np.maximum(np.linalg.norm(np.gradient(Pc, axis=0), axis=1), 1e-3)[:, None]
+    nx = -(dy_s * t[:, None, 0] + dy_u * nr[:, None, 0])
+    nz = -(dy_s * t[:, None, 1] + dy_u * nr[:, None, 1])
+    nl = np.sqrt(nx * nx + nz * nz + 1.0)
+    wet = np.clip(-rut / 0.12, 0.0, 1.0) * (1.0 - edge)
+    v = np.stack([Xr, Y, Zr, nx / nl, 1.0 / nl, nz / nl, wet], -1).reshape(-1, 7)
+    ruts_meta.append([L, len(RUT_U), int(sum(len(d) for d in ruts_data))])
+    ruts_data.append(v.astype("<f4"))
+    m_, D_, K_ = line_field(Pc, 6.0)
+    global lower
+    # the ground under the run drops only where the run is: it fades with the run's own ends, not
+    # in a round hole past them
+    lower = np.maximum(lower, m_ * ss(5.0, 3.4, D_) * taper[np.clip(K_, 0, L - 1)])
+
+
+_lp, _ls = trail_pts["logging"]
+Pl, sl = resample(_lp, 1.0)
+deep_on = NOISES[7](sl / 55.0, np.full_like(sl, 2.9)) > -0.12
+deep_on[:20] = False
+deep_on[-20:] = False
+k = 0
+while k < len(Pl):
+    if deep_on[k]:
+        e = k
+        while e < len(Pl) and deep_on[e]:
+            e += 1
+        if e - k >= 30:
+            rut_run(Pl[k:e], sl[k:e])
+        k = e
+    else:
+        k += 1
+Pb, sb = resample([(-472.0, 165.0), (-500.0, 190.0), (-522.0, 212.0), (-548.0, 236.0), (-574.0, 256.0)], 1.0)
+rut_run(Pb, sb)
+H -= lower * 0.6
+SURF[lower > 0.05] = 6
+MAT[lower > 0.05] = MUD
+print("  %d rut runs, %.0f m" % (len(ruts_meta), sum(r[0] for r in ruts_meta)))
 
 # --------------------------------------------------------------------------------------- colours
 print("colour")
@@ -518,7 +711,14 @@ def scatter(names, count, mask_fn, scale=(0.8, 1.3), col="", min_gap=0.0, sink=0
     j = np.clip(((zs_ - X0) / RES).round().astype(int), 0, N - 1)
     keep = mask_fn(i, j)
     n = 0
+    taken = {}
     for x, z, ii, jj in zip(xs_[keep], zs_[keep], i[keep], j[keep]):
+        if min_gap > 0.0:
+            # (build 163) keep this set's pieces at least min_gap apart
+            cx, cz = int(x // min_gap), int(z // min_gap)
+            if any(math.hypot(x - px, z - pz) < min_gap for ox in (-1, 0, 1) for oz in (-1, 0, 1) for px, pz in taken.get((cx + ox, cz + oz), ())):
+                continue
+            taken.setdefault((cx, cz), []).append((x, z))
         nm = names[rng.integers(len(names))]
         t = type_id(nm, col, 1.0)
         y = WATER[jj, ii] + 0.02 if on_water else float(bilinear(H, x, z)) - sink
@@ -535,8 +735,8 @@ cnt = {}
 cnt["pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 26000,
     lambda i, j: clear[j, i] & (north[j, i] > 0.4) & (slope[j, i] < 38) & (MAT[j, i] != SNOW) & (H[j, i] < 125) & (fbm(X[j, i], Z[j, i], 70.0, 2, 4) > -0.15),
     (0.9, 1.5), "trunk")
-cnt["snow_pines"] = scatter(["PineTree_Snow_1", "PineTree_Snow_3"], 60000,
-    lambda i, j: clear[j, i] & (H[j, i] > 112) & (H[j, i] < 165) & (slope[j, i] < 36) & (east[j, i] < 0.3), (0.9, 1.4), "trunk")
+cnt["snow_pines"] = scatter(["PineTree_Snow_1", "PineTree_Snow_3"], 32000,
+    lambda i, j: clear[j, i] & ((MAT[j, i] == SNOW) | ((H[j, i] > 112) & (east[j, i] < 0.3))) & (H[j, i] < 172) & (slope[j, i] < 36) & (fbm(X[j, i], Z[j, i], 55.0, 2, 25) > -0.08), (1.0, 1.5), "trunk")
 cnt["birch"] = scatter(["BirchTree_1", "BirchTree_Autumn_1"], 5000,
     lambda i, j: clear[j, i] & (north[j, i] > 0.15) & (north[j, i] < 0.8) & (slope[j, i] < 30), (0.9, 1.3), "trunk")
 cnt["dead"] = scatter(["CommonTree_Dead_3", "BirchTree_Dead_1"], 1200,
@@ -611,13 +811,40 @@ cnt["edge_rocks"] = scatter(["Rock_4", "Rock_5", "Rock_Desert_7"], 20000,
 # climb over them; brush and reeds along the trails and the wet ground
 bed = (WATER > -999) & (H < WATER - 0.05) & (H > WATER - 0.9)
 cnt["bed_rocks"] = scatter(["Rock_1", "Rock_2", "Rock_3", "Rock_Moss_1"], 260000,
-    lambda i, j: bed[j, i] & (trail_dist[j, i] > 2.2) & (west[j, i] < 0.5), (0.35, 0.9), "rock", sink=0.25)
+    lambda i, j: bed[j, i] & (trail_dist[j, i] > 4.5) & (west[j, i] < 0.5), (0.35, 0.9), "rock", sink=0.25)
+# where a trail fords, only flat stones the wheels can climb: the tall pieces above stood up to 1.2 m
+# out of the bed and stopped a crawler dead in the frost creek's crossing
+cnt["ford_stones"] = scatter(["Rock_Flat_A", "Rock_Medium_A", "Rock_Flat_A"], 260000,
+    lambda i, j: bed[j, i] & (trail_dist[j, i] > 2.2) & (trail_dist[j, i] <= 4.5) & (west[j, i] < 0.5), (0.5, 0.9), "rock", sink=0.15)
 cnt["trail_brush"] = scatter(["Bush_1", "clump_fern", "Grass_Tuft_A", "Grass_Patch_A", "Plant_Leafy_A"], 240000,
     lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.8) & (trail_dist[j, i] < 9.0) & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, MUD]) & (slope[j, i] < 30), (0.8, 1.4), "")
 cnt["wet_reeds"] = scatter(["Grass_Tuft_A", "Grass", "Plant_Leafy_A"], 60000,
     lambda i, j: (damp_lo[j, i] > 0.3) & (trail_dist[j, i] > 3.0) & (MAT[j, i] != SNOW) & (east[j, i] < 0.4), (0.9, 1.5), "")
 cnt["snow_brush"] = scatter(["Bush_Dry"], 60000,
     lambda i, j: clear[j, i] & (MAT[j, i] == SNOW) & (slope[j, i] < 28) & (H[j, i] < 190), (0.6, 1.1), "")
+# (build 163) thick brush under the pines and round the clearings (Jesse: "the environment brush"),
+# logging leftovers by the logging road, boulders in the shallow rivers to pick a line between,
+# and the canyon's scrub and fallen rock
+# (kept to the light bushes: a fern or leafy plant costs four times a bush, and these are many)
+cnt["forest_brush"] = scatter(["Bush_1", "Bush_1", "Bush_1", "Bush_Dry"], 72000,
+    lambda i, j: clear[j, i] & (north[j, i] > 0.35) & (MAT[j, i] != SNOW) & (slope[j, i] < 34) & (fbm(X[j, i], Z[j, i], 26.0, 2, 26) > -0.2), (0.9, 1.6), "")
+_lpts, _ = trail_pts["logging"]
+_ml, _dl, _ = line_field(_lpts, 16.0)
+cnt["logging_wood"] = scatter(["WoodLog_Moss", "clump_stump", "CommonTree_Dead_3"], 9000,
+    lambda i, j: _ml[j, i] & (_dl[j, i] > 7.0) & (slope[j, i] < 25), (0.9, 1.4), "trunk", area=(-620, -300, -80, -80))
+riv = (WATER > -999) & (H < WATER - 0.12) & (H > WATER - 1.0) & (west < 0.5)
+cnt["river_boulders"] = scatter(["Rock_Moss_1", "Rock_Boulder_A", "Rock_2", "Rock_Snow_1"], 60000,
+    lambda i, j: riv[j, i] & (trail_dist[j, i] > 6.5) & (fbm(X[j, i], Z[j, i], 14.0, 2, 27) > 0.1), (0.9, 1.9), "rock", sink=0.45)
+# fallen rock in clumps with drivable gaps between (a first try walled the canyon's mouth off)
+cnt["canyon_rocks"] = scatter(["Rock_Desert_1", "Rock_Desert_2", "Rock_Desert_6"], 24000,
+    lambda i, j: canyon_floor[j, i] & (DC[j, i] > 3.0) & (fbm(X[j, i], Z[j, i], 12.0, 2, 28) > 0.05), (0.6, 1.7), "rock", sink=0.4, min_gap=4.0,
+    area=(250, -520, 830, -300))
+cnt["canyon_scrub"] = scatter(["Grass_Short", "Bush_Dry", "Plant_2"], 30000,
+    lambda i, j: mc[j, i] & (DC[j, i] > 3.5) & (DC[j, i] < fw[j, i] + 6.0) & (slope[j, i] < 30), (0.8, 1.4), "",
+    area=(250, -520, 830, -300))
+cnt["canyon_trees"] = scatter(["CommonTree_Dead_3", "Bush_Dry"], 3000,
+    lambda i, j: mc[j, i] & (DC[j, i] > fw[j, i] + 8.0) & (slope[j, i] < 14) & (DC[j, i] < 60.0), (0.8, 1.2), "trunk",
+    area=(250, -520, 830, -300))
 for k, v in cnt.items():
     print("  %-14s %6d" % (k, v))
 
@@ -688,6 +915,10 @@ PLACES = {
     "bog": pose(-470.0, 160.0, (-520.0, 210.0)),
     "ridge": pose(-280.0, 300.0, (-400.0, 440.0)),
     "peak": pose(*LOOKOUT, (-560.0, -80.0)),
+    "canyon": pose(300.0, -322.0, (372.0, -372.0), reach=18),
+    "creek": pose(-30.0, -345.0, (-30.0, -385.0), reach=35, flat=11.0),
+    "logging": pose(-112.0, -258.0, (-250.0, -262.0), reach=8),
+    "frost": pose(-470.0, -722.0, (-506.0, -655.0), reach=10),
 }
 # the mesa climb starts at the ramp's own foot, facing up it
 _P, _yt = trail_pts["mesa_climb"]
@@ -705,7 +936,8 @@ for k, v in PLACES.items():
 
 # areas on a 64 m grid for the HUD's place name
 AREA_NAMES = ["Camp Meadows", "Pinewood Hills", "Snowcap Peak", "Falls Shelf", "Big Lake", "Red Rock Desert",
-              "The Mesas", "Rock Garden", "Dune Sea", "Palm Oasis", "Mire Swamp", "Granite Ridge", "Edge Range"]
+              "The Mesas", "Rock Garden", "Dune Sea", "Palm Oasis", "Mire Swamp", "Granite Ridge", "Edge Range",
+              "Red Canyon", "Logging Road", "Frost Valley", "Creek Run"]
 AG = 32
 ax = X0 + (np.arange(AG) + 0.5) * 64.0
 AX, AZ = np.meshgrid(ax, ax)
@@ -728,9 +960,14 @@ area[np.hypot(AX - OASIS[0], AZ - OASIS[1]) < 110] = 9
 area[wA > 0.4] = 10
 area[at(ridge, AX, AZ) > 0.25] = 11
 area[rA > 0.45] = 12
+area[(at(frost, AX, AZ) > 0.5) & (rA < 0.45)] = 15
+area[(at(DC, AX, AZ) < 40.0) & (AX > 330)] = 13
+area[at(LD, AX, AZ) < 30.0] = 14
+_dr = np.min(np.hypot(AX[..., None] - RIVER_P[None, None, ::8, 0], AZ[..., None] - RIVER_P[None, None, ::8, 1]), -1)
+area[_dr < 34.0] = 16
 # each signposted place reads as its own area round it
 for pk, ai in {"swamp": 10, "bog": 10, "ridge": 11, "dunes": 8, "oasis": 9, "mesa": 6, "rocks": 7,
-               "shelf": 3, "lake": 4, "peak": 2, "camp": 0}.items():
+               "shelf": 3, "lake": 4, "peak": 2, "camp": 0, "canyon": 13, "logging": 14, "frost": 15}.items():
     px, pz = PLACES[pk]["p"][0], PLACES[pk]["p"][2]
     area[np.hypot(AX - px, AZ - pz) < 72] = ai
 
@@ -742,6 +979,7 @@ SURF.tofile(os.path.join(ROOT, "data/offroad/surf.bin"))
 W4 = WATER[::2, ::2].astype("<f4")
 W4.tofile(os.path.join(ROOT, "data/offroad/water.bin"))
 np.array(rows, dtype="<f4").tofile(os.path.join(ROOT, "data/offroad/props.bin"))
+np.concatenate(ruts_data).tofile(os.path.join(ROOT, "data/offroad/ruts.bin"))
 # water bodies' rough boxes for building their meshes
 for k, bd in enumerate(bodies):
     jj, ii = np.nonzero(WID == k + 1)
@@ -754,7 +992,9 @@ meta = {
     "areas": {"grid": AG, "cell": 64.0, "names": AREA_NAMES, "ids": area.flatten().tolist()},
     "river": {"pts": RIVER_P[::4].round(2).tolist(), "lv": RIVER_L[::4].round(3).tolist()},
     "trails": {k: v[0][::6].round(1).tolist() for k, v in trail_pts.items()},
+    "ruts": ruts_meta,
 }
+meta["trails"]["canyon"] = CANYON_P[::6].round(1).tolist()
 json.dump(meta, open(os.path.join(ROOT, "data/offroad/map.json"), "w"), separators=(",", ":"))
 
 # the track shell: a loop round the camp so the race scene has its centre line, minimap and start
@@ -836,6 +1076,10 @@ for _ in range(2):
             cntw += ok
     fill = np.where(fill > -999, fill, np.where(cntw > 0, acc / np.maximum(cntw, 1), -1000.0))
 Hs = H[::2, ::2]
+# a dry corner more than a metre under its wet neighbours' level is a slope falling away from the
+# water (the frost creek's mountainside, the falls' lip), not a bank: there the borrowed level
+# floated a sheet over the slope and the car read it as deep water, so it goes under the ground
+fill = np.where(~wetc & (fill > Hs + 1.0), Hs - 0.05, fill)
 flowmap = np.zeros_like(Wl)
 for k, bd in enumerate(bodies):
     if bd["kind"] in ("river", "stream"):

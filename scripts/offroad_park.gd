@@ -111,6 +111,30 @@ void fragment() {
 }
 """
 
+## (build 163) the ruts: the same ground shader on a finer mesh laid over the terrain, its own height
+## and normal, and in the vertex colour how far down a rut it is (water stands in the rut bottoms)
+static func _rut_shader() -> String:
+	var src := TERRAIN
+	var v0 := src.find("void vertex() {")
+	var v1 := src.find("void fragment() {")
+	src = src.substr(0, v0) + """varying float rutw;
+varying vec3 wnrm;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	UV = (wpos.xz - origin) / span;
+	wnrm = NORMAL;
+	rutw = COLOR.r;
+}
+""" + src.substr(v1)
+	src = src.replace("vec3 wn = normalize(vec3(n0.x, sqrt(max(1.0 - n0.x * n0.x - n0.z * n0.z, 0.0)), n0.z));", "vec3 wn = normalize(wnrm);")
+	src = src.replace("float pud = smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn);", "float pud = max(smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn), smoothstep(0.55, 0.9, rutw) * smoothstep(0.25, 0.45, pn));")
+	src = src.replace("float wet = n0.y * 0.5 + 0.5;", "float wet = max(n0.y * 0.5 + 0.5, 0.72);")
+	# the water in the ruts is shallow and churned: a dull brown sheen, no bright sky or sun glint in it
+	src = src.replace("vec3(0.3, 0.33, 0.36), pf * 0.6), pud * 0.9);", "vec3(0.15, 0.14, 0.12), pf * 0.5), pud * 0.8);")
+	src = src.replace(", 0.22, pud);", ", 0.42, pud);")
+	return src
+
+
 ## The plants and rocks: vertex colours, and each instance dropped outside its distance band so
 ## a cell can hold the near, mid and far versions without drawing a tree twice.
 const PROP := """
@@ -229,6 +253,7 @@ var _splash: GPUParticles3D
 var _bow: GPUParticles3D
 var _mist: GPUParticles3D
 var _mud: GPUParticles3D
+var _snow: GPUParticles3D
 var _tracks: MultiMesh       # (build 162) tyre tracks pressed into soft ground, a ring of strips
 var _track_k := 0
 var _track_last := {}        # wheel index -> where its last strip ended
@@ -350,8 +375,9 @@ var _grid: GridContainer
 var _map: Control
 
 const PLACE_NAMES := {"camp": "Camp", "falls": "Waterfall", "shelf": "Falls Lake", "lake": "Big Lake", "mesa": "Mesa Climb",
-	"rocks": "Rock Garden", "dunes": "Dune Sea", "oasis": "Oasis", "swamp": "Swamp", "bog": "Mud Bog", "ridge": "Granite Ridge", "peak": "Lookout"}
-const PLACE_ORDER := ["camp", "falls", "shelf", "lake", "mesa", "rocks", "dunes", "oasis", "swamp", "bog", "ridge", "peak"]
+	"rocks": "Rock Garden", "dunes": "Dune Sea", "oasis": "Oasis", "swamp": "Swamp", "bog": "Mud Bog", "ridge": "Granite Ridge", "peak": "Lookout",
+	"canyon": "Red Canyon", "creek": "Creek Run", "logging": "Logging Road", "frost": "Frost Creek"}
+const PLACE_ORDER := ["camp", "falls", "shelf", "lake", "mesa", "rocks", "dunes", "oasis", "swamp", "bog", "ridge", "peak", "canyon", "creek", "logging", "frost"]
 
 
 ## The terrain's surface for the car: one heightmap body holds sand, rock, mud and grass, so the
@@ -400,6 +426,7 @@ func build(r) -> void:
 		var p := Vector3(pl.p[0], pl.p[1], pl.p[2])
 		places[k] = _pose(p, Vector3(pl.f[0], 0, pl.f[1]))
 	_alley()
+	_ruts()
 	_flags_build()
 	_winch_build()
 	var at := OS.get_environment("APEX_OFFROAD")
@@ -537,6 +564,67 @@ func _collision() -> void:
 	cs.position = Vector3(X0 + (N - 1) * RES * 0.5, 0.0, X0 + (N - 1) * RES * 0.5)
 	body.add_child(cs)
 	add_child(body)
+
+
+## (build 163) the deep ruts: each run a grid of rows (1 m apart, along the road) by columns (0.5 m
+## across) from ruts.bin [x, y, z, nx, ny, nz, wet], drawn with the ground shader and solid to the
+## wheels as deep mud (surface 6)
+func _ruts() -> void:
+	if not meta.has("ruts"):
+		return
+	var raw := _bin("ruts").to_float32_array()
+	var mat: ShaderMaterial = race.builder._shader_mat(_rut_shader(), {"hmap": _terrain_mat.get_shader_parameter("hmap"), "cmap": _colour_tex,
+		"nmap": _terrain_mat.get_shader_parameter("nmap"), "origin": Vector2(X0, X0), "span": (N - 1) * RES, "res": RES, "last": float(N - 1)})
+	if _terrain_mat.get_shader_parameter("fx_noise") != null:
+		mat.set_shader_parameter("fx_noise", _terrain_mat.get_shader_parameter("fx_noise"))
+	var body := StaticBody3D.new()
+	body.name = "Ruts"
+	body.set_meta("surface", 6)
+	add_child(body)
+	for r in meta.ruts:
+		var rows := int(r[0])
+		var cols := int(r[1])
+		var off := int(r[2])
+		var vs := PackedVector3Array()
+		var ns := PackedVector3Array()
+		var cs := PackedColorArray()
+		vs.resize(rows * cols)
+		ns.resize(rows * cols)
+		cs.resize(rows * cols)
+		for k in rows * cols:
+			var b := (off + k) * 7
+			vs[k] = Vector3(raw[b], raw[b + 1], raw[b + 2])
+			ns[k] = Vector3(raw[b + 3], raw[b + 4], raw[b + 5])
+			cs[k] = Color(raw[b + 6], 0.0, 0.0)
+		var ix := PackedInt32Array()
+		var faces := PackedVector3Array()
+		for j in rows - 1:
+			for i in cols - 1:
+				var a := j * cols + i
+				# wound so the top faces up (columns run left to right across the road)
+				ix.append_array([a, a + cols, a + 1, a + 1, a + cols, a + cols + 1])
+				faces.append_array([vs[a], vs[a + cols], vs[a + 1], vs[a + 1], vs[a + cols], vs[a + cols + 1]])
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = vs
+		arr[Mesh.ARRAY_NORMAL] = ns
+		arr[Mesh.ARRAY_COLOR] = cs
+		arr[Mesh.ARRAY_INDEX] = ix
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 300.0 if _q >= 1 else 220.0
+		mi.layers = 1 | GROUND_LAYER
+		add_child(mi)
+		var shape := ConcavePolygonShape3D.new()
+		shape.set_faces(faces)
+		shape.backface_collision = true
+		var cs3 := CollisionShape3D.new()
+		cs3.shape = shape
+		body.add_child(cs3)
 
 
 # ------------------------------------------------------------------------------------- the water
@@ -1087,6 +1175,8 @@ func _splash_fx() -> void:
 	_bow = _fx_emitter(44 if not lo else 18, 0.6, [Color(0.85, 0.86, 0.82, 0.0), Color(0.85, 0.86, 0.82, 0.7), Color(0.8, 0.8, 0.76, 0.0)], 0.3, 0.75, 0.25, 30.0, 9.0)
 	_mist = _fx_emitter(14 if not lo else 6, 1.6, [Color(0.85, 0.88, 0.9, 0.0), Color(0.85, 0.88, 0.9, 0.16), Color(0.85, 0.88, 0.9, 0.0)], 1.0, 2.6, 0.15, 40.0, 1.2)
 	_mud = _fx_emitter(36 if not lo else 16, 0.7, [Color(0.2, 0.15, 0.1, 0.0), Color(0.22, 0.16, 0.1, 0.95), Color(0.2, 0.15, 0.1, 0.0)], 0.12, 0.3, 0.6, 22.0, 9.8)
+	# (build 163) powder kicked up off the tyres in the snow
+	_snow = _fx_emitter(40 if not lo else 16, 1.0, [Color(0.86, 0.9, 0.96, 0.0), Color(0.86, 0.9, 0.96, 0.7), Color(0.86, 0.9, 0.96, 0.0)], 0.3, 1.1, 0.3, 26.0, 3.0)
 
 
 func _fx_emitter(amount: int, life: float, cols: Array, s0: float, s1: float, grow0: float, spread: float, grav: float) -> GPUParticles3D:
@@ -1178,12 +1268,22 @@ func _spray_step(wet: bool, lv: float, depth: float) -> void:
 				e.emitting = false
 	# mud thrown off the tyres: from the rear wheels on mud, more the faster they turn
 	var on_mud := false
+	var on_snow := false
 	var spin := 0.0
 	for k in range(2, c.wheels.size()):
 		var w = c.wheels[k]
-		if w.contact and w.surface == 5:
+		if w.contact and (w.surface == 5 or w.surface == 6):
 			on_mud = true
 			spin = maxf(spin, absf(w.omega * w.radius))
+		elif w.contact and w.surface == 7:
+			on_snow = true
+			spin = maxf(spin, absf(w.omega * w.radius))
+	if on_snow and not wet and spin > 1.5:
+		var rp2 := cp + b * Vector3(0, -0.2, rear_z + 0.3)
+		var dirs: Vector3 = b.z * (1.0 if c.wheels[2].omega >= 0.0 else -1.0)
+		_aim(_snow, rp2, dirs * 0.7 + Vector3.UP * 0.9, half_w * 1.1, spin * 0.15, clampf(spin * 0.35, 1.5, 6.0), clampf(spin / 9.0, 0.2, 1.0))
+	elif _snow.emitting:
+		_snow.emitting = false
 	if on_mud and not wet and spin > 1.5:
 		var rp := cp + b * Vector3(0, -0.15, rear_z + 0.35)
 		var dirv: Vector3 = b.z * (1.0 if c.wheels[2].omega >= 0.0 else -1.0)
@@ -1252,7 +1352,9 @@ func _tracks_step() -> void:
 		var sx := up.cross(dirv).normalized()
 		var zz := sx.cross(up).normalized()
 		var b := Basis(sx * w.width * 1.05, up, zz * (d + 0.04))
-		var col := Color(0.07, 0.055, 0.04, 0.72) if w.surface == 5 else (Color(0.1, 0.09, 0.06, 0.42) if w.surface == 2 else Color(0.14, 0.11, 0.08, 0.38))
+		var col := Color(0.07, 0.055, 0.04, 0.72) if (w.surface == 5 or w.surface == 6) else (Color(0.1, 0.09, 0.06, 0.42) if w.surface == 2 else Color(0.14, 0.11, 0.08, 0.38))
+		if w.surface == 7:
+			col = Color(0.16, 0.2, 0.28, 0.5)   # packed snow: a cool blue-grey groove
 		_tracks.set_instance_transform(_track_k, Transform3D(b, (at + from) * 0.5))
 		_tracks.set_instance_color(_track_k, col)
 		_track_k = (_track_k + 1) % _tracks.instance_count
