@@ -2,11 +2,16 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 169 is 170. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 166 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
+Next free build after 170 is 171. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 166 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
 
 ## OTA packs start small again (APK 0.4.0)
 
 Packs up to build 160 were patches against the 0.2.0 base and reached 97 MB, at GitHub's 100 MB file limit. APK 0.4.0 holds everything through build 161, so patches against it start small. Phones still on the old APK need the new one (uninstall first, the signing key changed; the in-game save code carries progress).
+
+## 4LO, desert and canyon (build 170): check on the phone
+
+- 4LO: Jesse found it had no power. Check it pulls from a stop on the touch pedal and climbs the Redwall stairs. LOW_RANGE and CRAWL_SPEED in car.gd are the knobs; the heavy Hauler stalls on the 4th step of a 0.6 m staircase in tools/test_crawl.gd.
+- Polish rounds asked for (Jesse 17:37Z Dec 18): five rounds over the whole playground, real features in place of bare hills, and mud that acts like mud (deep, sticky, slowing, gets you stuck). Mud grip with mud tyres is 0.76-0.80 and drag at most about 0.16 g, so it barely slows a truck today.
 
 ## Mud, falls pool, winch picker, solid logs (build 169): check on the phone
 

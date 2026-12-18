@@ -1069,7 +1069,12 @@ var mud_tyres := false        # crawlers' tyres keep their bite on grass, sand a
 ## Low range (build 161, the Off-Road Playground's 4LO button): every ratio 2.7 times shorter,
 ## held in first, the throttle sets a walking crawl speed, and the brakes hold the truck still on a
 ## slope when both pedals are off, so it can be inched up a rock without rolling back.
-const LOW_RANGE := 4.0
+## (build 170, Jesse: "The 4lo doesnt give any power at all") was 4.0: with the crawlers' short
+## first gear that put the redline at about 8 km/h, under the crawl speed, so with the pedal down the
+## engine sat on its rev limiter, which cut the power to nothing many times a second, and on a
+## climb the tyres spun up into it and the truck stalled. 2.7 is a real crawler's transfer case
+## (2.5 to 4), still nearly three times the pull at the wheels, and leaves the crawl speed in the revs.
+const LOW_RANGE := 2.7
 const CRAWL_SPEED := 3.2   # m/s with the throttle flat in low range
 var low_range := false
 ## Drive modes for the crawlers (build 162, Jesse: "Diff lock and 4Hi"). two_wd sends the power to
@@ -1154,7 +1159,12 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 			pulling_away = absf(speed) < 14.0
 		rpm = coupled if (coupled >= launch or not pulling_away) else launch
 		rpm = maxf(rpm, idle)
-	if rpm >= red:
+	var thr_in := thr
+	if low_range and ratio != 0.0:
+		# (build 170) in low range the engine never hits a hard cut: the power eases off over the last
+		# few hundred revs instead, so a spinning tyre can't switch the drive off and on
+		thr *= clampf((red - rpm) / (red * 0.1), 0.15, 1.0)
+	elif rpm >= red:
 		limiter = 0.06
 	var cut := false
 	if limiter > 0.0:
@@ -1167,7 +1177,7 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 	var t := t_peak * Perf.torque_shape(spec, x) * thr * tc_cut * launch_mul
 	if nos_t > 0.0:
 		t *= 1.0 + NOS_BOOST
-	if thr < 0.05 and not cut and ratio != 0.0 and coupled > idle * 1.3 + 200.0:
+	if thr_in < 0.05 and not cut and ratio != 0.0 and coupled > idle * 1.3 + 200.0:
 		t -= t_peak * (0.10 + 0.18 * x) * (0.4 if spec.electric else 1.0)
 	# automatic gearbox, judged on the revs the wheels give in each gear
 	if auto_gears and gear > 0 and not spec.electric and _since_shift > 0.35 and not low_range:
@@ -1392,9 +1402,18 @@ func _update_controls(dt: float) -> void:
 			gear = 1
 			pending_gear = 1
 			shift_timer = 0.0
-		var want := CRAWL_SPEED * thr
-		if thr > 0.02 and absf(speed) > want:
-			thr *= clampf(1.0 - (absf(speed) - want) * 1.5, 0.0, 1.0)
+		# (build 170) the crawl speed never asks for more than the first gear's revs can give, and the
+		# governor watches the tyres as well as the truck: when they spin up past the crawl speed on
+		# a ledge or in mud the pedal eases back so they claw instead of the engine racing off
+		var v_top: float = spec.redline * 0.88 / maxf(absf(_gear_ratio(1)) * spec.final_drive, 0.01) * TAU / 60.0 * _drive_radius()
+		var want := minf(CRAWL_SPEED, v_top) * thr
+		var ws := 0.0
+		for w in _driven_wheels():
+			ws += absf(w.omega) * w.radius
+		ws /= maxf(_driven_wheels().size(), 1)
+		var over := maxf(absf(speed) - want, ws - want * 1.6 - 0.5)
+		if thr > 0.02 and over > 0.0:
+			thr *= clampf(1.0 - over * 1.2, 0.25, 1.0) if absf(speed) < want else clampf(1.0 - over * 1.5, 0.0, 1.0)
 		if thr < 0.03 and brk < 0.03 and absf(speed) < 1.2 and not frozen_input:
 			brk = 0.55
 		elif gear != 0 and absf(speed) > maxf(want, 1.0) + 0.6:

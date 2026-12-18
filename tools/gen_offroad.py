@@ -249,6 +249,28 @@ H = H * (1 - south) + south * FLOOR
 bh = FLOOR + ledges(np.clip(ss(0.0, 1.0, bench * 1.6) * 15.0 + fbm(X, Z, 70.0, 3, 10) * 2.5, 0.0, 17.0), 3.1, 0.8)
 H = H * (1 - bench) + bench * bh
 
+# (build 170) Slickrock Desert (Jesse: "large climate rock deserts and canyons", then "Yes, do it as
+# 170" to a big rock-climbing desert and a canyon with ledges). The pine flats south of the lake and
+# the west end of the red valley become a high plateau of bare sandstone: fins and domes in beds a
+# metre or so thick, bigger benches every few metres, sandy washes winding between them, and the
+# plateau's edge breaking down to the valley in ledges. Redwall Canyon is cut into it (below).
+XR = X + fbm(X, Z, 150.0, 3, 60) * 34.0
+ZR = Z + fbm(X, Z, 150.0, 3, 61) * 34.0
+rockd = ss(-450.0, -530.0, XR) * ss(70.0, 150.0, ZR)
+DES_BASE = 82.0 + ss(-520.0, -840.0, X) * 14.0 + fbm(X, Z, 190.0, 3, 62) * 6.0 - ss(600.0, 840.0, Z) * 6.0
+fin = np.clip((ridged(X, Z, 130.0, 3, 63) - 0.45) / 0.55, 0.0, 1.0)
+dome = np.clip(fbm(X, Z, 70.0, 3, 64) * 1.6, 0.0, None)
+relief = fin ** 1.8 * 26.0 + dome ** 1.5 * 13.0
+rel = relief * 0.35 + ledges(relief, 1.15, 0.8) * 0.4 + ledges(relief, 4.6, 0.84) * 0.25
+wsh = np.clip(1.0 - np.abs(fbm(X, Z, 210.0, 3, 65)) * 7.0, 0.0, 1.0) * ss(0.2, 0.6, rockd)
+DES_H = DES_BASE + rel * (1.0 - wsh) - wsh ** 1.5 * 3.2
+H = H * (1 - rockd) + rockd * DES_H
+_edge = np.clip(rockd * (1 - rockd) * 4.0, 0.0, 1.0)
+H = H * (1 - _edge * 0.6) + _edge * 0.6 * ledges(H, 2.4, 0.78)
+pinef = pinef * (1 - rockd)
+south = south * (1 - rockd)
+bench = bench * (1 - rockd)
+
 # the plateau: three steps of about nine metres, then a broken top
 pe = np.clip(np.minimum(XW - 300.0, ZW - 110.0) / 70.0, 0.0, 1.0) * ss(770.0, 690.0, ZW)
 PL_TOP = FLOOR + ledges(pe * 27.5 + fbm(X, Z, 45.0, 3, 11) * 2.0, 9.2, 0.82)
@@ -413,14 +435,18 @@ TRAILS = {
     # into the deep snow from the ridge over to the bowl, and a short loop round the bowl's floor
     "snow_narrow": [(60, -705), (12, -742), (-56, -766), (-136, -776), (-216, -768), (-292, -756), (-346, -744)],
     "bowl_loop": [(-346, -744), (-392, -716), (-440, -722), (-452, -764), (-420, -800), (-372, -798), (-346, -770), (-346, -744)],
+    # (build 170) across the Slickrock Desert from the west trail to the rim of Redwall Canyon, where
+    # the easy climb comes out, and from the pond round to the canyon's mouth
+    "slickrock": [(-500, 220), (-548, 236), (-592, 262), (-624, 302), (-646, 352), (-656, 404), (-668, 452), (-692, 494)],
+    "redwall_mouth": [(-352, 588), (-392, 630), (-432, 676), (-476, 708)],
 }
 SKINNY = ("bog_skinny", "wood_skinny", "snow_narrow", "bowl_loop")
 # stretches of these trails cross bare rock: ledges and steps in place of smooth dirt
 ROCKY = {"ridge": 0.85, "granite": 0.95, "lake_shore": 0.55, "falls_climb": 0.6, "north_road": 0.35, "west": 0.4,
-         "hoodoo_loop": 0.7, "plateau_top": 0.5, "bench": 0.5, "mesa_climb": 1.0}
+         "hoodoo_loop": 0.7, "plateau_top": 0.5, "bench": 0.5, "mesa_climb": 1.0, "slickrock": 0.9}
 trail_rock = np.zeros((N, N))
 TRAIL_W = {"mesa_climb": 4.5, "north_road": 3.8, "logging": 4.2, "bog_skinny": 1.6, "wood_skinny": 1.6, "snow_narrow": 1.8, "bowl_loop": 1.8}
-TRAIL_MAX = {"granite": 30.0, "ridge": 26.0, "falls_climb": 22.0, "hoodoo_loop": 24.0}
+TRAIL_MAX = {"granite": 30.0, "ridge": 26.0, "falls_climb": 22.0, "hoodoo_loop": 24.0, "slickrock": 24.0}
 trail_mask = np.zeros((N, N), dtype=bool)
 trail_dist = np.full((N, N), 1e9)
 trail_pts = {}
@@ -605,6 +631,262 @@ WID[cwet] = len(bodies)
 CANYON_P = CP
 trail_dist = np.where(mc, np.minimum(trail_dist, DC), trail_dist)
 
+# ------------------------------------------------------------------- Redwall Canyon (build 170)
+# A canyon about 700 m long cut into the Slickrock Desert, from a mouth on the valley floor west of
+# the pond, round to the north and east, ending in a box under the plateau. Its walls stand in tiers
+# of five or six metres with benches between them (shelf roads to drive along, some pinching out),
+# its sandy floor climbs gently with dry pour-overs (sheer rock steps across the floor), and three
+# climbs of rock steps lead from the floor to the rim (the stair lines, below).
+print("redwall canyon")
+RW = [(-470.0, 712.0), (-530.0, 700.0), (-590.0, 668.0), (-640.0, 612.0), (-700.0, 574.0), (-756.0, 522.0),
+      (-790.0, 448.0), (-786.0, 364.0), (-750.0, 292.0), (-692.0, 238.0), (-630.0, 200.0)]
+RWP, rws = resample(RW, 2.0)
+rwf = rws / rws[-1]
+mrw, DRW, KRW = line_field(RWP, 95.0)
+_rw0 = float(bilinear(H, RWP[0, 0] + 30.0, RWP[0, 1] + 8.0))
+RW_POUR = (0.3, 0.52, 0.74)          # where the floor steps up, as a share of the way in
+RW_POUR_FACE = (0.45, 0.6, 0.7)     # each pour-over's step, easy to hard going up
+_fl = _rw0 + 13.0 * rwf
+for _pp, _ph in zip(RW_POUR, RW_POUR_FACE):
+    _fl = _fl + _ph * ss(_pp - 0.0015, _pp + 0.0015, rwf)
+RW_FLOOR = _fl
+RWFL = along(RWP, RW_FLOOR, KRW)
+rw_fw = 7.0 + 3.0 * NOISES[10](rws / 40.0, np.full_like(rws, 4.4)) + 4.0 * ss(0.12, 0.0, rwf) - 2.5 * ss(0.85, 1.0, rwf)
+RWFW = along(RWP, rw_fw, KRW)
+_wv = (DRW - RWFW) * 0.85 + fbm(X, Z, 18.0, 2, 66) * 1.8 + fbm(X, Z, 60.0, 2, 67) * 2.5
+_wall = RWFL + 0.4 + ledges(np.maximum(_wv, 0.0), 5.5, 0.68)
+_flr = RWFL + ledges(fbm(X, Z, 8.0, 2, 68) * 0.5 + 0.5, 0.25) * 0.35 - ss(3.0, 0.5, DRW) * 0.25
+rwprof = np.where(DRW < RWFW, _flr, _wall)
+rw_cut = mrw & (rwprof < H - 0.3)
+H = np.where(mrw, np.minimum(H, rwprof), H)
+rw_floor = mrw & (DRW < RWFW + 0.8)
+rw_wall = rw_cut & (DRW >= RWFW + 0.8)
+print("  canyon %.0f m, floor %.1f .. %.1f" % (rws[-1], RW_FLOOR[0], RW_FLOOR[-1]))
+
+# ----------------------------------------------------------- rock ledges with sheer faces (build 170)
+# The ground is a 2 m grid, so any step in it is really a ramp: fine for the big tiers, but rock
+# crawling is about sheer edges a wheel has to climb. These slabs are solid blocks of sandstone with
+# a flat top and straight sides (the park builds each as an irregular prism, solid to the car):
+# stair lines up the canyon walls, ledges and stacked "wedding cake" rocks on the slickrock, and the
+# pour-overs across the canyon floor. The Lo-Fi crawler walks up 0.7 m sheer steps in 4LO and stops at
+# 0.85 m (tools/test_crawl.gd STEP=), so steps stay 0.3 to 0.8 m, most well under 0.7.
+# A row: [x, top y, z, yaw, half-width across (local x), half-length along (local z), depth below the
+# top, squareness 0..1 (0 an oval, 1 near a box)].
+SLABS = []
+slab_kind = []          # what each slab is for (stair, field, stack, pour) for the checks below
+srng = np.random.default_rng(170)
+
+
+def slab_ground(x, z, yaw, rx, rz):
+    ca, sa = math.cos(yaw), math.sin(yaw)
+    u = np.linspace(-0.95, 0.95, 6)
+    U, V = np.meshgrid(u, u)
+    keep = U * U + V * V < 1.0
+    lx = U[keep] * rx
+    lz = V[keep] * rz
+    gx = x + lx * ca + lz * sa
+    gz = z - lx * sa + lz * ca
+    g = bilinear(H, gx, gz)
+    return float(g.min()), float(g.max())
+
+
+def add_slab(x, z, yaw, rx, rz, top, sq, kind, lo=None):
+    gmin, gmax = slab_ground(x, z, yaw, rx, rz) if lo is None else (lo, lo)
+    depth = max(top - gmin + 0.6, 0.8)
+    SLABS.append([x, top, z, yaw, rx, rz, depth, sq])
+    slab_kind.append(kind)
+
+
+def stair_line(pts, width, step_lo, step_hi, tread_lo, tread_hi, kind="stair"):
+    """A climb of sheer rock steps from pts[0] (low) to pts[-1] (high): the ground along the line is
+    cut to an even ramp (a notch through the tiers), and the steps are slabs laid on it, each one's
+    front edge standing `step` above the one below and its back flush with the ramp."""
+    global H
+    P, s = resample(pts, 1.0)
+    L = float(s[-1])
+    y0 = float(bilinear(H, P[0, 0], P[0, 1]))
+    y1 = float(bilinear(H, P[-1, 0], P[-1, 1]))
+    rise = y1 - y0
+    # the steps: random heights and treads, scaled so they climb exactly the rise over the length
+    st, tr = [], []
+    while sum(tr) < L - 1.0:
+        st.append(srng.uniform(step_lo, step_hi))
+        tr.append(srng.uniform(tread_lo, tread_hi))
+    st = np.array(st) * rise / sum(st)
+    tr = np.array(tr) * L / sum(tr)
+    edges = np.concatenate([[0.0], np.cumsum(tr)])
+    tops = y0 + np.cumsum(st)
+    yr = np.interp(s, edges, np.concatenate([[y0], tops]))          # the ramp: flush with each back edge
+    m, D, K = line_field(P, width * 0.5 + 9.0)
+    ramp = along(P, yr, K) - 0.2
+    b = ss(width * 0.5 + 7.0, width * 0.5 + 0.8, D)
+    H = np.where(m, H * (1 - b) + ramp * b, H)
+    for k in range(len(tr)):
+        sa_, sb_ = edges[k], edges[k + 1]
+        sm = (sa_ + sb_) * 0.5 + 0.2
+        cx, cz = np.interp(sm, s, P[:, 0]), np.interp(sm, s, P[:, 1])
+        ka = int(np.clip(np.searchsorted(s, sm), 1, len(P) - 1))
+        dx, dz = P[ka, 0] - P[ka - 1, 0], P[ka, 1] - P[ka - 1, 1]
+        yaw = math.atan2(dx, dz) + srng.uniform(-0.08, 0.08)
+        off = srng.uniform(-0.5, 0.5)
+        cx += off * math.cos(yaw)
+        cz -= off * math.sin(yaw)
+        hw = width * 0.5 * srng.uniform(0.92, 1.1)
+        hl = (sb_ - sa_) * 0.5 + 0.45
+        add_slab(float(cx), float(cz), yaw, hw, hl, float(tops[k]), 0.75, kind, lo=float(tops[k] - st[k] - 0.4))
+    print("  stair %-6s %4.0f m, %5.1f m up, %d steps of %.2f..%.2f m, treads %.1f..%.1f m" % (
+        kind, L, rise, len(tr), st.min(), st.max(), tr.min(), tr.max()))
+    return P, y0, y1
+
+
+def rw_frame(f):
+    """Redwall Canyon at a share f of the way in: centre, direction up-canyon, floor half-width."""
+    sf = f * rws[-1]
+    k = int(np.clip(np.searchsorted(rws, sf), 1, len(RWP) - 1))
+    c = np.array([np.interp(sf, rws, RWP[:, 0]), np.interp(sf, rws, RWP[:, 1])])
+    d = RWP[k] - RWP[k - 1]
+    d = d / np.linalg.norm(d)
+    return c, d, float(np.interp(sf, rws, rw_fw))
+
+
+ISLAND = np.array([-690.0, 400.0])   # inside the canyon's bend
+
+
+def rw_climb(f0, length, out, side, n=14):
+    """Points for a climb out of the canyon: from the floor's edge at f0, up-canyon for `length`
+    metres while working out to `out` metres past the floor's edge; side +1 toward the bend's inside."""
+    pts = []
+    for k in range(n + 1):
+        u = k / n
+        c, d, fw_ = rw_frame(f0 + u * length / rws[-1])
+        nrm = np.array([-d[1], d[0]])
+        if np.dot(ISLAND - c, nrm) * side < 0:
+            nrm = -nrm
+        pts.append(tuple(c + nrm * (fw_ - 1.5 + u * out)))
+    return pts
+
+
+print("rock ledges")
+STAIRS = {}
+
+
+def rw_stair(f0, out, side, width, st_lo, st_hi, tr_lo, tr_hi, kind):
+    # as long as it has to be for its steps: the rise decides how many, the treads how far
+    want = ((st_lo + st_hi) * 0.5) / ((tr_lo + tr_hi) * 0.5)     # rise per metre
+    best = None
+    for length in np.arange(60.0, 280.0, 4.0):
+        pts = rw_climb(f0, length, out, side)
+        rise = float(bilinear(H, *pts[-1])) - float(bilinear(H, *pts[0]))
+        sp, ss_ = resample(pts, 1.0)
+        err = abs(rise / ss_[-1] - want) + 0.0001 * length
+        if rise > 15.0 and (best is None or err < best[0]):
+            best = (err, length)
+    length = best[1]
+    return stair_line(rw_climb(f0, length, out, side), width, st_lo, st_hi, tr_lo, tr_hi, kind)
+
+
+STAIRS["easy"] = rw_stair(0.12, 44.0, +1, 7.0, 0.32, 0.52, 2.6, 3.6, "easy")
+STAIRS["medium"] = rw_stair(0.44, 46.0, -1, 7.0, 0.42, 0.62, 2.4, 3.3, "medium")
+STAIRS["hard"] = rw_stair(0.75, 40.0, +1, 6.5, 0.55, 0.75, 2.6, 3.3, "hard")
+# the pour-overs: a sheer step of sandstone right across the floor and into both walls
+for _pp, _ph in zip(RW_POUR, RW_POUR_FACE):
+    c, d, fw_ = rw_frame(_pp + 1.2 / rws[-1])
+    yaw = math.atan2(d[0], d[1])
+    top = float(np.interp((_pp + 0.004) * rws[-1], rws, RW_FLOOR)) + 0.03
+    add_slab(float(c[0]), float(c[1]), yaw, fw_ + 4.0, 2.0, top, 0.9, "pour", lo=top - _ph - 0.3)
+# the ground under a pour-over's upper half comes up to its top (the floor steps up there)
+stair_mask = np.zeros((N, N), dtype=bool)
+for _nm, (_sp, _y0, _y1) in STAIRS.items():
+    _m, _d, _ = line_field(_sp, 8.0)
+    stair_mask |= _m & (_d < 5.5)
+
+# ledge fields on the open slickrock: lone shelves a wheel high, to pick a line across
+gz_, gx_ = np.gradient(H, RES)
+_sl = np.degrees(np.arctan(np.sqrt(gx_ * gx_ + gz_ * gz_)))
+_open = (rockd > 0.85) & (ring < 0.2) & (DRW > RWFW + 30.0) & (trail_dist > 6.0) & (_sl < 16.0) & ~stair_mask
+_zone = fbm(X, Z, 90.0, 2, 69)
+field_taken = []
+_tries = 0
+_cand = np.argwhere(_open & (_zone > -0.1))
+srng.shuffle(_cand)
+for j, i in _cand[:60000]:
+    x = X0 + i * RES + srng.uniform(-1, 1)
+    z = X0 + j * RES + srng.uniform(-1, 1)
+    if any((x - a) ** 2 + (z - b) ** 2 < 9.0 ** 2 for a, b in field_taken[-500:]):
+        continue
+    yaw = srng.uniform(0, math.tau)
+    rx, rz = srng.uniform(2.5, 6.5), srng.uniform(2.0, 4.5)
+    gmin, gmax = slab_ground(x, z, yaw, rx, rz)
+    top = gmax + srng.uniform(0.3, 0.65)
+    if top - gmin > 1.0:
+        continue
+    add_slab(x, z, yaw, rx, rz, top, srng.uniform(0.1, 0.5), "field")
+    field_taken.append((x, z))
+    if len(field_taken) >= 700:
+        break
+# stacked rocks: a wide shelf, a smaller one on it, and so on, a step at a time to a top to stand on
+STACKS = []
+_cand = np.argwhere((rockd > 0.9) & (ring < 0.15) & (np.abs(X) < 870) & (np.abs(Z) < 870) & (DRW > RWFW + 45.0) & (trail_dist > 14.0) & (_sl < 10.0) & ~stair_mask)
+srng.shuffle(_cand)
+for j, i in _cand:
+    x = X0 + i * RES
+    z = X0 + j * RES
+    if any((x - a) ** 2 + (z - b) ** 2 < 70.0 ** 2 for a, b, _ in STACKS):
+        continue
+    if any((x - a) ** 2 + (z - b) ** 2 < 16.0 ** 2 for a, b in field_taken):
+        continue
+    tiers = int(srng.integers(3, 6))
+    r = srng.uniform(8.0, 11.0)
+    yaw = srng.uniform(0, math.tau)
+    gmin, gmax = slab_ground(x, z, yaw, r, r * 0.8)
+    if gmax - gmin > 2.0:
+        continue
+    top = gmax
+    cx, cz = x, z
+    lean = srng.uniform(0, math.tau)
+    for t in range(tiers):
+        top += srng.uniform(0.45, 0.68)
+        add_slab(cx, cz, yaw + srng.uniform(-0.4, 0.4), r, r * srng.uniform(0.7, 0.9), top, srng.uniform(0.15, 0.45), "stack",
+                 lo=gmin if t == 0 else top - 1.4)
+        tcx, tcz = cx, cz
+        cx += math.cos(lean) * r * 0.18
+        cz += math.sin(lean) * r * 0.18
+        r *= srng.uniform(0.66, 0.76)
+        if r < 2.6:
+            break
+    STACKS.append((tcx, tcz, top))
+    if len(STACKS) >= 14:
+        break
+print("  slabs: %d (%s)" % (len(SLABS), ", ".join("%s %d" % (k, slab_kind.count(k)) for k in sorted(set(slab_kind)))))
+print("  stacks:", [(round(a), round(b), round(c, 1)) for a, b, c in STACKS])
+SLAB_A = np.array(SLABS, dtype=np.float64)
+
+
+def slab_cover(pad=0.0):
+    """Grid samples under the slabs (their footprints as ovals, a little generous) and the top of the
+    highest slab over each."""
+    top = np.full((N, N), -1e9)
+    for x, yt, z, yaw, rx, rz, dep, sq in SLAB_A:
+        R = max(rx, rz) + pad
+        i0 = max(0, int((x - R - X0) / RES)); i1 = min(N, int((x + R - X0) / RES) + 2)
+        j0 = max(0, int((z - R - X0) / RES)); j1 = min(N, int((z + R - X0) / RES) + 2)
+        lx = (X[j0:j1, i0:i1] - x) * math.cos(yaw) - (Z[j0:j1, i0:i1] - z) * math.sin(yaw)
+        lz = (X[j0:j1, i0:i1] - x) * math.sin(yaw) + (Z[j0:j1, i0:i1] - z) * math.cos(yaw)
+        inside = (lx / (rx + pad)) ** 2 + (lz / (rz + pad)) ** 2 < 1.0
+        sub = top[j0:j1, i0:i1]
+        sub[inside] = np.maximum(sub[inside], yt)
+    return top
+# the ground never shows through a slab's top
+_stop = slab_cover(-0.4)
+H = np.where(_stop > -1e8, np.minimum(H, _stop - 0.12), H)
+# the canyon's floor counts as a trail down the middle (rocks keep to the sides), like the slot's
+trail_dist = np.where(mrw, np.minimum(trail_dist, np.where(DRW < RWFW, DRW, 1e9)), trail_dist)
+if os.environ.get("GEN_STOP") == "canyon":
+    np.save("/tmp/b170/slabs.npy", SLAB_A)
+    np.save("/tmp/b170/H.npy", H)
+    np.save("/tmp/b170/rockd.npy", rockd)
+    sys.exit(0)
+
 # --------------------------------------------------------------------------- Boulder Alley's strip
 # (the park lays the boulders; here the ground under them is made an even, gentle strip)
 ALLEY = {"start": [238.0, 42.0], "dir": [1.0, -0.12]}
@@ -635,7 +917,7 @@ MAT[(east > 0.5) & (n1 > 0.25)] = GRASS
 MAT[(gran > 0.5) & ((slab > 0.3) | (slope > 18 + n2 * 6))] = ROCK
 MAT[(gk > 0.35) & (slope > 10)] = ROCK
 MAT[(pinef > 0.5) & (slope > 26)] = ROCK
-red = np.maximum(np.maximum(south, se), bench)
+red = np.maximum(np.maximum(np.maximum(south, se), bench), rockd)
 MAT[red > 0.5] = DESERT
 MAT[(red > 0.4) & ((slope > 16 + n2 * 5) | (mesa_any > 0.3) | (butte_any > 0.3))] = REDROCK
 MAT[(bench > 0.5) & (slope > 9)] = REDROCK
@@ -673,6 +955,13 @@ MAT[_gv & (_n6 < -0.5) & (slope < 12)] = GRAVEL
 # the red country: bare slickrock wherever the desert tilts, to crawl over, not dirt
 MAT[(MAT == DESERT) & (slope > 10 + n2 * 4) & ~trail_mask] = REDROCK
 MAT[(MAT == DESERT) & (fbm(X, Z, 40.0, 2, 54) > 0.38) & ~trail_mask] = REDROCK
+# (build 170) the Slickrock Desert is bare rock, with sand lying in the washes and on the canyon's floor
+_sd = (rockd > 0.5) & ~trail_mask
+MAT[_sd] = REDROCK
+MAT[_sd & (wsh > 0.4) & (slope < 14)] = SAND
+MAT[_sd & (fbm(X, Z, 26.0, 2, 71) > 0.35) & (slope < 8)] = DESERT
+MAT[rw_floor & (DRW < RWFW - 1.0)] = SAND
+MAT[rw_wall | stair_mask] = REDROCK
 # mud where water lies: the soft stretches of the tracks through the woods, the damp hollows
 wetn = fbm(X, Z, 38.0, 3, 9)
 mud_trail = trail_mask & (MAT == DIRT) & (red < 0.3) & (wetn > 0.12) & ((east > 0.3) | (pinef > 0.3) | (mid > 0.5))
@@ -849,6 +1138,13 @@ strata = 0.86 + 0.09 * np.sin(H * 0.9 + fbm(X, Z, 50.0, 2, 3) * 1.5) + 0.05 * np
 rr = (MAT == REDROCK)
 C[rr] *= strata[rr][:, None]
 C[rr] += np.array([0.08, 0.05, 0.02]) * ss(0.6, 0.9, np.sin(H[rr] * 0.43))[:, None]
+# (build 170) the slickrock: cream sandstone on the high fins and domes, red lower down
+_sk = rr & (rockd > 0.3)
+_cream = ss(3.0, 14.0, H - DES_BASE + fbm(X, Z, 30.0, 2, 72) * 3.0) * rockd
+C[_sk] = C[_sk] * (1 - _cream[_sk][:, None] * 0.55) + np.array([0.86, 0.70, 0.52]) * _cream[_sk][:, None] * 0.55
+# (build 170) desert and canyon sand: warm orange, not the pale beach sand
+_dsw = np.clip(np.maximum(rockd, mrw.astype(float)), 0, 1) * ((MAT == SAND) | (MAT == DESERT))
+C = C * (1 - _dsw[..., None] * 0.85) + np.array([0.63, 0.39, 0.25]) * _dsw[..., None] * 0.85
 # granite: pale grey with dark lichen and cracks
 gr = (MAT == ROCK)
 lich = ss(0.1, 0.5, fbm(X, Z, 6.0, 2, 34))
@@ -1035,6 +1331,25 @@ cnt["slot_rocks"] = scatter(["Rock_Desert_1", "Rock_Desert_2", "Rock_Desert_6"],
 cnt["slot_scrub"] = scatter(["Grass_2", "Grass_Short", "Bush_Dry"], 16000,
     lambda i, j: mc[j, i] & (DC[j, i] > 2.6) & (DC[j, i] < fw[j, i] + 10.0) & (slope[j, i] < 30), (0.8, 1.4), "",
     area=(-320, 480, 70, 660))
+# -- (build 170) the Slickrock Desert: boulder fields to crawl through, fallen blocks on the canyon's
+# benches and floor (the middle of the floor kept clear), dry scrub in the washes and cracks
+_sdm = (rockd > 0.7) & (ring < 0.3)
+DESA = (-880, 90, -430, 880)
+cnt["slick_boulders"] = scatter(["Rock_Desert_1", "Rock_Desert_2", "Rock_Desert_6", "Rock_Desert_7", "Rock_Boulder_A"], 26000,
+    lambda i, j: _sdm[j, i] & (trail_dist[j, i] > 4.0) & ~stair_mask[j, i] & (DRW[j, i] > RWFW[j, i] + 3.0) & (slope[j, i] < 34)
+    & (nf(i, j, 70.0, 73) > 0.28), (0.9, 2.7), "rock", sink=0.35, min_gap=3.4, area=DESA)
+cnt["rw_rubble"] = scatter(["Rock_Desert_1", "Rock_Desert_2", "Rock_Desert_6", "Rock_Medium_A"], 9000,
+    lambda i, j: rw_floor[j, i] & (DRW[j, i] > 3.2) & ~stair_mask[j, i] & (nf(i, j, 12.0, 74) > 0.12), (0.6, 1.7), "rock",
+    sink=0.3, min_gap=4.5, area=DESA)
+cnt["rw_blocks"] = scatter(["Rock_Desert_6", "Rock_Desert_7", "Rock_Boulder_A"], 9000,
+    lambda i, j: rw_wall[j, i] & (slope[j, i] < 16) & ~stair_mask[j, i] & (nf(i, j, 20.0, 75) > 0.2), (1.0, 2.4), "rock",
+    sink=0.35, min_gap=6.0, area=DESA)
+cnt["slick_scrub"] = scatter(["Bush_Dry", "Grass_Short", "Grass_2", "Plant_2"], 30000,
+    lambda i, j: _sdm[j, i] & (trail_dist[j, i] > 2.5) & ~stair_mask[j, i] & ((wsh[j, i] > 0.3) | (nf(i, j, 9.0, 76) > 0.42))
+    & (slope[j, i] < 26), (0.7, 1.3), "", area=DESA)
+cnt["slick_dead"] = scatter(["CommonTree_Dead_3", "Cactus_1", "Cactus_3"], 2500,
+    lambda i, j: _sdm[j, i] & (trail_dist[j, i] > 6.0) & ~stair_mask[j, i] & (slope[j, i] < 12) & (MAT[j, i] != REDROCK),
+    (0.8, 1.3), "trunk", area=DESA)
 # -- the pond: reeds round it, lilies on it, a few leafy trees
 rp = dist2(*POND)
 cnt["pond_reeds"] = scatter(["Grass_2", "Plant_1", "Grass_2", "Grass"], 14000,
@@ -1240,7 +1555,19 @@ def pose(x, z, toward, high=False, mats=None, reach=25, flat=9.0):
     return {"p": [x, ground(x, z), z], "f": [float(f[0]), float(f[1])]}
 
 
-prop_near = hmask.copy()
+# (build 170) nothing grows or lies on the rock ledges or on the stair lines (the ledges are drawn by
+# the park); the ground under the slabs is now final, so their depths are set from it
+_cov = slab_cover(1.2) > -1e8
+_drop_ = _cov | stair_mask
+rows = [r for r in rows if not _drop_[int(round((r[3] - X0) / RES)), int(round((r[1] - X0) / RES))]]
+for k in range(len(SLAB_A)):
+    x, yt, z, yaw, rx, rz, dep, sq = SLAB_A[k]
+    if slab_kind[k] in ("stair", "easy", "medium", "hard", "pour"):
+        continue
+    gmin, _ = slab_ground(x, z, yaw, rx, rz)
+    if slab_kind[k] == "field" or (slab_kind[k] == "stack" and dep > 1.5):
+        SLAB_A[k, 6] = max(dep, yt - gmin + 0.6)
+prop_near = hmask.copy() | _cov
 for t, x, y, z, yaw, sc in rows:
     if TYPES[int(t)][1] in SOLID:
         i = int((x - X0) / RES)
@@ -1281,6 +1608,8 @@ PLACES = {
     "mesa": {"p": [float(_mp[0, 0] - _mf[0] * 10.0), ground(_mp[0, 0] - _mf[0] * 10.0, _mp[0, 1] - _mf[1] * 10.0), float(_mp[0, 1] - _mf[1] * 10.0)], "f": [float(_mf[0]), float(_mf[1])]},
     "hoodoos": pose(452.0, 522.0, (404.0, 568.0), reach=12),
     "shallows": pose(300.0, 760.0, SHALLOWS, reach=20, flat=11.0),
+    "slickrock": pose(-552.0, 240.0, (-640.0, 300.0), reach=10, flat=10.0),
+    "redwall": pose(-486.0, 708.0, (-560.0, 690.0), reach=8, flat=10.0),
 }
 _pp = np.array([[v["p"][0], v["p"][2]] for v in PLACES.values()])
 rows = [r for r in rows if np.min(np.hypot(_pp[:, 0] - r[1], _pp[:, 1] - r[3])) > 16.0]
@@ -1294,7 +1623,8 @@ for k, v in PLACES.items():
 # areas on a 64 m grid for the HUD's place name
 AREA_NAMES = ["Camp Meadow", "Snow Bowl", "Snow Ridge", "Snowline", "Ice River", "Granite Lake", "Granite Heights",
               "Creek Road", "Mudwood", "Red Ford", "Spire Butte", "Slot Canyon", "Reed Pond", "Hoodoo Plateau",
-              "Mesa Steps", "Pine Flats", "Edge Range", "Red Bench", "Granite Falls", "Red Shallows"]
+              "Mesa Steps", "Pine Flats", "Edge Range", "Red Bench", "Granite Falls", "Red Shallows",
+              "Slickrock Desert", "Redwall Canyon"]
 AG = 32
 ax = X0 + (np.arange(AG) + 0.5) * 64.0
 AX, AZ = np.meshgrid(ax, ax)
@@ -1329,9 +1659,12 @@ area[near_line(CANYON_P, AX, AZ) < 40] = 11
 area[np.hypot(AX - POND[0], AZ - POND[1]) < 95] = 12
 area[near_line(_mp, AX, AZ, 2) < 60] = 14
 area[np.hypot(AX - SHALLOWS[0], AZ - SHALLOWS[1]) < 130] = 19
+area[at(rockd, AX, AZ) > 0.5] = 20
+area[near_line(RWP, AX, AZ, 4) < 50] = 21
 area[at(ring, AX, AZ) > 0.45] = 16
 for pk, ai in {"camp": 0, "bowl": 1, "ridge": 2, "ice": 4, "lake": 5, "granite": 6, "falls": 18, "creek": 7, "mudwood": 8,
-               "logging": 8, "bog": 8, "ford": 9, "butte": 10, "slot": 11, "pond": 12, "mesa": 14, "hoodoos": 13, "shallows": 19}.items():
+               "logging": 8, "bog": 8, "ford": 9, "butte": 10, "slot": 11, "pond": 12, "mesa": 14, "hoodoos": 13, "shallows": 19,
+               "slickrock": 20, "redwall": 21}.items():
     px, pz = PLACES[pk]["p"][0], PLACES[pk]["p"][2]
     area[np.hypot(AX - px, AZ - pz) < 48] = ai
 
@@ -1362,6 +1695,21 @@ meta = {
     "alley": ALLEY,
 }
 meta["trails"]["canyon"] = CANYON_P[::6].round(1).tolist()
+meta["trails"]["redwall"] = RWP[::6].round(1).tolist()
+# (build 170) the rock ledges (slabs.bin, rows of 8 floats; see "rock ledges with sheer faces") and
+# the flags at the tops of the climbs: the canyon's three stair lines and the tallest stacked rocks
+SLAB_A.astype("<f4").tofile(os.path.join(ROOT, "data/offroad/slabs.bin"))
+meta["slabs"] = int(len(SLAB_A))
+_fs = []
+for _nm, _sl in (("easy", 29.0), ("medium", 33.0), ("hard", 37.0)):
+    _sp, _y0, _y1 = STAIRS[_nm]
+    _d = _sp[-1] - _sp[-6]
+    _d = _d / np.linalg.norm(_d)
+    _fx, _fz = _sp[-1] + _d * 6.0
+    _fs.append([round(float(_fx), 2), round(ground(_fx, _fz), 2), round(float(_fz), 2), _sl, "Redwall Canyon"])
+for _x, _z, _t in sorted(STACKS, key=lambda t: -t[2])[:3]:
+    _fs.append([round(float(_x), 2), round(float(_t), 2), round(float(_z), 2), 31.0, "Slickrock Desert"])
+meta["flag_spots"] = _fs
 json.dump(meta, open(os.path.join(ROOT, "data/offroad/map.json"), "w"), separators=(",", ":"))
 
 # the track shell: a loop round the camp so the race scene has its centre line, minimap and start

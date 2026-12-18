@@ -492,9 +492,9 @@ var _map: Control
 const PLACE_NAMES := {"camp": "Camp", "bowl": "Snow Bowl", "ridge": "Snow Ridge", "ice": "Ice River", "lake": "Granite Lake",
 	"granite": "Granite Heights", "falls": "Granite Falls", "creek": "Creek Road", "mudwood": "Mudwood", "logging": "Logging Track",
 	"bog": "Mud Bog", "ford": "Red Ford", "butte": "Spire Butte", "slot": "Slot Canyon", "pond": "Reed Pond", "mesa": "Mesa Steps",
-	"hoodoos": "Hoodoo Plateau", "shallows": "Red Shallows"}
+	"hoodoos": "Hoodoo Plateau", "shallows": "Red Shallows", "slickrock": "Slickrock Desert", "redwall": "Redwall Canyon"}
 const PLACE_ORDER := ["camp", "ford", "creek", "falls", "lake", "granite", "ice", "bowl", "ridge", "mudwood", "logging", "bog",
-	"butte", "slot", "pond", "mesa", "hoodoos", "shallows"]
+	"butte", "slot", "pond", "redwall", "slickrock", "mesa", "hoodoos", "shallows"]
 
 
 ## The terrain's surface for the car: one heightmap body holds sand, rock, mud and grass, so the
@@ -544,6 +544,7 @@ func build(r) -> void:
 		places[k] = _pose(p, Vector3(pl.f[0], 0, pl.f[1]))
 	_alley()
 	_hoodoos()
+	_slabs()
 	_poles()
 	_snowfall_make()
 	_ruts()
@@ -3164,6 +3165,147 @@ func _hoodoos() -> void:
 		mi.layers = 1 | GROUND_LAYER
 		add_child(mi)
 	print("OFFROAD hoodoos: %d, %d triangles in %d meshes" % [meta.hoodoos.size(), n_tri, tiles.size()])
+
+
+# --------------------------------------------------------------- rock ledges (build 170)
+## Jesse said yes (16:40Z) to a big rock-climbing desert and a canyon with ledges. The ground is a 2 m
+## grid, so a step in it is really a ramp; these are blocks of sandstone with sheer sides a wheel has
+## to climb (slabs.bin from tools/gen_offroad.py, rows of [x, top y, z, yaw, half-width, half-length,
+## depth, squareness]): Redwall Canyon's three stair climbs and its pour-overs, lone ledges on the
+## slickrock and stacked rocks. Each is an irregular prism, a flat top with a rounded lip and straight
+## sides bedded in the ground, drawn in banded sandstone and solid to the car as its convex hull. All of
+## a 256 m tile's slabs are one mesh, so they cost a draw call a tile.
+const SLAB_SHADER := """
+shader_type spatial;
+render_mode cull_back;
+varying vec3 wp;
+varying vec3 wn;
+float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vn(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void vertex() {
+	wp = VERTEX;
+	wn = NORMAL;
+}
+void fragment() {
+	float up = smoothstep(0.55, 0.85, wn.y);
+	float hz = wp.x * 0.61 + wp.z * 0.79;
+	float band = fract(wp.y * 2.1 + vn(vec2(hz * 0.4, wp.y * 0.6)) * 0.5);
+	vec3 side = mix(vec3(0.71, 0.37, 0.23), vec3(0.84, 0.58, 0.39), smoothstep(0.35, 0.45, band));
+	side = mix(side, vec3(0.56, 0.27, 0.16), smoothstep(0.8, 0.9, band));
+	side *= 0.88 + 0.24 * vn(vec2(hz * 2.3, wp.y * 7.0));
+	side *= 1.0 - 0.3 * smoothstep(0.62, 0.92, vn(vec2(hz * 3.1, wp.y * 0.35)));
+	float n2 = vn(wp.xz * 1.3) * 0.6 + vn(wp.xz * 4.7) * 0.4;
+	vec3 topc = mix(vec3(0.70, 0.42, 0.27), vec3(0.85, 0.68, 0.50), smoothstep(0.45, 0.85, n2 * 0.6 + COLOR.a * 0.7));
+	topc *= 0.88 + 0.18 * n2;
+	vec3 col = mix(side, topc, up) * COLOR.rgb;
+	ALBEDO = pow(col, vec3(2.2));
+	ROUGHNESS = 0.9;
+	SPECULAR = 0.25;
+}
+"""
+
+
+func _slab_tri(arr: Array, a: Vector3, b: Vector3, c: Vector3, out: Vector3, col: Color) -> void:
+	var nrm := (c - a).cross(b - a)
+	if nrm.dot(out) < 0.0:
+		var t := b
+		b = c
+		c = t
+		nrm = -nrm
+	nrm = nrm.normalized()
+	for q in [a, b, c]:
+		arr[0].append(q)
+		arr[1].append(nrm)
+		arr[2].append(col)
+
+
+func _slabs() -> void:
+	if int(meta.get("slabs", 0)) <= 0:
+		return
+	var raw := _bin("slabs").to_float32_array()
+	var tiles := {}   # Vector2i -> [verts, normals, colours]
+	var body := StaticBody3D.new()
+	body.name = "RockLedges"
+	body.set_meta("surface", 0)
+	var rng := RandomNumberGenerator.new()
+	var seg := 10
+	var n_tri := 0
+	var n := raw.size() / 8
+	for k in n:
+		var b := k * 8
+		var c := Vector3(raw[b], raw[b + 1], raw[b + 2])
+		var yaw: float = raw[b + 3]
+		var rx: float = raw[b + 4]
+		var rz: float = raw[b + 5]
+		var dep: float = raw[b + 6]
+		var pw: float = 2.0 + raw[b + 7] * 4.0
+		rng.seed = 17000 + k
+		var ca := cos(yaw)
+		var sa := sin(yaw)
+		var lipw := minf(0.24, minf(rx, rz) * 0.15)
+		var top := PackedVector3Array()
+		var lip := PackedVector3Array()
+		var bot := PackedVector3Array()
+		for a in seg:
+			var th := TAU * (float(a) + rng.randf_range(-0.2, 0.2)) / float(seg)
+			var cth := cos(th)
+			var sth := sin(th)
+			var r := pow(pow(absf(cth / rx), pw) + pow(absf(sth / rz), pw), -1.0 / pw) * rng.randf_range(0.9, 1.04)
+			var w := Vector3(cth * r * ca + sth * r * sa, 0.0, -cth * r * sa + sth * r * ca)
+			lip.append(c + w + Vector3(0.0, -0.13, 0.0))
+			top.append(c + w * (1.0 - lipw / maxf(r, 0.05)) + Vector3(0.0, rng.randf_range(-0.025, 0.025), 0.0))
+			bot.append(c + w * rng.randf_range(1.0, 1.05) + Vector3(0.0, -dep, 0.0))
+		var key := Vector2i(int(floor((c.x - X0) / 256.0)), int(floor((c.z - X0) / 256.0)))
+		if not tiles.has(key):
+			tiles[key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
+		var arr: Array = tiles[key]
+		var tint := rng.randf_range(0.9, 1.06)
+		var col := Color(tint, tint * rng.randf_range(0.97, 1.02), tint * rng.randf_range(0.95, 1.02), rng.randf())
+		for a in seg:
+			var a2 := (a + 1) % seg
+			_slab_tri(arr, c, top[a], top[a2], Vector3.UP, col)
+			var out := (lip[a] + lip[a2]) * 0.5 - c
+			out.y = 0.0
+			_slab_tri(arr, top[a], lip[a], lip[a2], out + Vector3.UP * 0.6, col)
+			_slab_tri(arr, top[a], lip[a2], top[a2], out + Vector3.UP * 0.6, col)
+			_slab_tri(arr, lip[a], bot[a], bot[a2], out, col)
+			_slab_tri(arr, lip[a], bot[a2], lip[a2], out, col)
+			n_tri += 5
+		var pts := PackedVector3Array()
+		pts.append_array(top)
+		pts.append_array(lip)
+		pts.append_array(bot)
+		var cv := ConvexPolygonShape3D.new()
+		cv.points = pts
+		_col_shapes["slab%d" % k] = cv
+		PhysicsServer3D.body_add_shape(body.get_rid(), cv.get_rid(), Transform3D.IDENTITY)
+	add_child(body)
+	var sh := Shader.new()
+	sh.code = Toon.code(SLAB_SHADER)
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	for key in tiles:
+		var arr: Array = tiles[key]
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = arr[0]
+		a[Mesh.ARRAY_NORMAL] = arr[1]
+		a[Mesh.ARRAY_COLOR] = arr[2]
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		var mi := MeshInstance3D.new()
+		mi.mesh = m
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _q >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 700.0
+		mi.layers = 1 | GROUND_LAYER
+		add_child(mi)
+	print("OFFROAD ledges: %d, %d triangles in %d meshes" % [n, n_tri, tiles.size()])
 
 
 ## Telephone poles beside the north road, the creek road and the logging track (Jesse's snowy

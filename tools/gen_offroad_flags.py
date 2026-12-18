@@ -173,6 +173,11 @@ for j, i in cand2:
         best[a] = (sc, x, float(H[j, i]), z, float(reach[j, i]))
 for a, (sc, x, y, z, r) in best.items():
     flags.append({"p": [round(x, 2), round(y, 2), round(z, 2)], "area": a, "slope": round(r, 1)})
+# (build 170) fixed spots from the map: the tops of Redwall Canyon's stair climbs and of the tallest
+# stacked rocks in the Slickrock Desert (their ledges are solid blocks the slope check can't see)
+for fx, fy, fz, fsl, fa in m.get("flag_spots", []):
+    flags = [f for f in flags if math.hypot(f["p"][0] - fx, f["p"][2] - fz) > 60.0]
+    flags.append({"p": [fx, fy, fz], "area": fa, "slope": fsl})
 json.dump(flags, open(os.path.join(D, "flags.json"), "w"), indent=1)
 for f in flags:
     print(f)

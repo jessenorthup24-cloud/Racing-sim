@@ -36,7 +36,13 @@ func _init() -> void:
 	slope = float(OS.get_environment("SLOPE"))
 	var surf := int(OS.get_environment("SURF")) if OS.get_environment("SURF") != "" else 0
 	_box(Vector3(600, 1, 1200), Transform3D(Basis(), Vector3(0, -0.5, -300)), surf)
-	if slope > 0.0:
+	var step := float(OS.get_environment("STEP")) if OS.get_environment("STEP") != "" else 0.0
+	if step > 0.0:
+		# (build 170) a staircase of sheer ledges `step` high, 5 m treads, from z = -12 towards -z
+		for k in 8:
+			var top := step * (k + 1)
+			_box(Vector3(14, top, 5.0 if k < 7 else 60.0), Transform3D(Basis(), Vector3(0, top * 0.5, -12.0 - 5.0 * k - (2.5 if k < 7 else 30.0))), surf)
+	elif slope > 0.0:
 		# ramp starts at z = -20 and climbs towards -z
 		var a := deg_to_rad(slope)
 		var L := 80.0
@@ -65,7 +71,7 @@ func _init() -> void:
 func _tick() -> void:
 	var dt := 1.0 / 120.0
 	t += dt
-	car.in_throttle = 1.0 if slope > 0.0 else (0.45 if car.low_range else 0.55)
+	car.in_throttle = float(OS.get_environment("THR")) if OS.get_environment("THR") != "" else 1.0 if slope > 0.0 else (0.45 if car.low_range else 0.55)
 	g_sum += car.grounded
 	g_n += 1
 	car.in_brake = 0.0
