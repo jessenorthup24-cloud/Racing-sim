@@ -2,7 +2,7 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 172 is 173. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 166 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
+Next free build after 173 is 174. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 166 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
 
 ## OTA packs start small again (APK 0.4.0)
 

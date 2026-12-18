@@ -90,6 +90,10 @@ void fragment() {
 	// bright lime lawn next to the earthy, moody look Jesse wants
 	float g0 = 1.0 - smoothstep(0.1, 0.2, kind);
 	col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(1.08, 1.0, 0.8), 0.3 * g0) * (1.0 - 0.1 * g0);
+	// (build 173, polish round 3) the desert's sand and red rock rendered as a hot, flat orange: pull
+	// them toward a dustier red-brown, as in the mesa pictures
+	float wrm = smoothstep(0.42, 0.5, kind) * (1.0 - smoothstep(0.95, 1.0, kind)) * smoothstep(0.12, 0.3, col.r - col.b);
+	col = mix(col, vec3(dot(col, vec3(0.3, 0.59, 0.11))) * vec3(1.18, 0.98, 0.82), 0.32 * wrm) * (1.0 - 0.08 * wrm);
 	// close-up detail by the kind of ground: blades in the grass, clods in the dirt, ripples in
 	// the sand, bands in the rock
 	float grass = 1.0 - smoothstep(0.1, 0.2, kind);
@@ -235,6 +239,8 @@ void fragment() {
 	c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(1.06, 1.0, 0.9), desat * smoothstep(-0.03, 0.08, c.b - c.r));
 	// (build 171, polish round 1) the pack's lime greens toned toward an olive, earthier green
 	c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(1.0, 1.04, 0.8), 0.28 * smoothstep(0.0, 0.12, c.g - max(c.r, c.b)));
+	// (build 173) and the desert rocks' hot orange toward a dusty red-brown
+	c = mix(c, vec3(dot(c, vec3(0.3, 0.59, 0.11))) * vec3(1.18, 0.98, 0.82), 0.3 * smoothstep(0.2, 0.4, c.r - c.b));
 	ALBEDO = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
 	ROUGHNESS = 0.95;
 }

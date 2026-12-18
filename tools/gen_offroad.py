@@ -1124,7 +1124,8 @@ gz, gx = np.gradient(H, RES)
 slope = np.degrees(np.arctan(np.sqrt(gx * gx + gz * gz)))
 BASE = {
     GRASS: (0.34, 0.41, 0.21), FOREST: (0.25, 0.30, 0.17), MEADOW: (0.45, 0.48, 0.27), DIRT: (0.40, 0.31, 0.22),   # (build 171) muted, less lime
-    SAND: (0.80, 0.63, 0.44), DESERT: (0.80, 0.52, 0.33), REDROCK: (0.71, 0.37, 0.23), ROCK: (0.50, 0.49, 0.46),   # (build 172) darker granite
+    SAND: (0.74, 0.60, 0.45), DESERT: (0.70, 0.50, 0.35), REDROCK: (0.64, 0.38, 0.26),   # (build 173) earthier, less blown-out orange
+    ROCK: (0.50, 0.49, 0.46),   # (build 172) darker granite
     SNOW: (0.92, 0.94, 0.98), MUD: (0.29, 0.22, 0.15), GRAVEL: (0.50, 0.47, 0.42), DUNE: (0.88, 0.72, 0.50),
 }
 C = np.zeros((N, N, 3))
@@ -1159,7 +1160,7 @@ C = C * (1 - _lush[..., None] * 0.4) + np.array([0.20, 0.28, 0.13]) * _lush[...,
 C = C * (1 - _bare[..., None] * 0.45) + np.array([0.38, 0.30, 0.21]) * _bare[..., None] * 0.45
 # (build 170) desert and canyon sand: warm orange, not the pale beach sand
 _dsw = np.clip(np.maximum(rockd, mrw.astype(float)), 0, 1) * ((MAT == SAND) | (MAT == DESERT))
-C = C * (1 - _dsw[..., None] * 0.85) + np.array([0.63, 0.39, 0.25]) * _dsw[..., None] * 0.85
+C = C * (1 - _dsw[..., None] * 0.85) + np.array([0.57, 0.40, 0.29]) * _dsw[..., None] * 0.85
 # granite: pale grey with dark lichen and cracks
 gr = (MAT == ROCK)
 lich = ss(0.1, 0.5, fbm(X, Z, 6.0, 2, 34))
@@ -1339,7 +1340,7 @@ cnt["ground_litter"] = scatter(["~Rock_Flat_A", "~Rock_1", "Bush_Dry", "~Rock_Me
     (0.25, 0.6), "")
 # -- Mudwood: birch and aspen with pines, logs and stumps, brush along the tracks
 mw = (east > 0.45)
-cnt["mw_birch"] = scatter(["BirchTree_1", "BirchTree_Autumn_1", "BirchTree_1", "BirchTree_Dead_1"], 11000,
+cnt["mw_birch"] = scatter(["BirchTree_1", "BirchTree_Dead_1", "BirchTree_1", "BirchTree_Dead_1", "BirchTree_Autumn_1"], 11000,   # (build 173) more bare birch, as in the logging picture
     lambda i, j: clear[j, i] & mw[j, i] & (slope[j, i] < 30) & (nf(i, j, 50.0, 42) > -0.25), (0.9, 1.4), "trunk")
 cnt["mw_pines"] = scatter(["PineTree_3", "PineTree_2", "PineTree_5"], 6000,
     lambda i, j: clear[j, i] & mw[j, i] & (slope[j, i] < 30) & (nf(i, j, 70.0, 43) > 0.05), (1.0, 1.6), "trunk")
@@ -1350,10 +1351,14 @@ cnt["logging_wood"] = scatter(["WoodLog_Moss", "clump_stump", "CommonTree_Dead_3
     lambda i, j: _ml[j, i] & (_dl[j, i] > 7.0) & (slope[j, i] < 25), (0.9, 1.4), "trunk", area=(150, -600, 760, 60))
 # -- red country: dry grass clumps and scrub, red rocks, a few trees by the water, saguaros
 rc = (red > 0.45) & (ring < 0.4)
-cnt["red_grass"] = scatter(["Grass", "Grass_2", "Grass_Short", "Bush_Dry", "Plant_2"], 100000,
+cnt["red_grass"] = scatter(["Grass", "Grass_2", "Grass_Short", "Bush_Dry", "Plant_2", "Grass_2"], 150000,   # (build 173) thicker dry grass
     lambda i, j: dry_land[j, i] & rc[j, i] & (trail_dist[j, i] > 2.8) & (slope[j, i] < 26) & (MAT[j, i] != REDROCK) & (nf(i, j, 30.0, 44) > -0.15), (0.8, 1.4), "")
 cnt["red_rocks"] = scatter(["Rock_Desert_1", "Rock_Desert_2", "Rock_Desert_6", "Rock_Desert_7"], 16000,
     lambda i, j: clear[j, i] & rc[j, i] & (slope[j, i] < 42), (0.9, 3.0), "rock", sink=0.4)
+# (build 173, polish round 3) desert floor strewn with broken rock, small enough to drive over or round
+cnt["desert_rubble"] = scatter(["Rock_Desert_1", "Rock_Desert_2", "Rock_Desert_6", "Rock_Desert_7"], 50000,
+    lambda i, j: dry_land[j, i] & (red[j, i] > 0.45) & (trail_dist[j, i] > 2.5) & (slope[j, i] < 28) & (nf(i, j, 24.0, 105) > -0.1),
+    (0.3, 0.9), "rock", sink=0.2)
 cnt["cactus"] = scatter(["Cactus_2", "Cactus_3", "CactusFlowers_2", "Cactus_1", "Cactus_5"], 7000,
     lambda i, j: clear[j, i] & (se[j, i] > 0.5) & (slope[j, i] < 18) & (MAT[j, i] == DESERT), (0.9, 1.7), "trunk")
 cnt["red_trees"] = scatter(["CommonTree_1", "CommonTree_2", "CommonTree_Dead_3"], 1600,
