@@ -675,6 +675,11 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 				# (build 174, Jesse: "grip loss") the creek road's bed under the water: wet, slimy rock
 				w.grip = 0.70 if not mud_tyres else 0.78
 				off_road += share
+			10:
+				# (build 175, Jesse 20:50Z: "distinct physics per zone") shelf ice on the Ice River's edges:
+				# glassy, almost no bite for road tyres, a little more for chunky mud tyres; nothing to sink in
+				w.grip = 0.30 if not mud_tyres else 0.45
+				off_road += share
 			_:
 				w.grip = 1.0
 	if on_gravel > 0.0:
@@ -794,7 +799,7 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 		var sy := tan_a / tan(a_peak)
 		var fx_acc := 0.0
 		var fy_acc := 0.0
-		var loose_w: bool = w.surface >= 3 and w.surface != 9   # (build 169) sand slides like the other loose ground
+		var loose_w: bool = w.surface >= 3 and w.surface <= 8   # (build 169) sand slides like the other loose ground; (175) wet rock 9 and ice 10 are not loose
 		var slide_w := slide if not loose_w else (MUD_SLIDE if (w.surface == 5 or w.surface == 6) else GRAVEL_SLIDE)
 		var peak_g := GRAVEL_PEAK if loose_w else 1.0
 		sy /= peak_g

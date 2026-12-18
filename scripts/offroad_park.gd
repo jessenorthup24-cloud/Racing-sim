@@ -570,6 +570,7 @@ func build(r) -> void:
 	_signs()
 	_splash_fx()
 	_tracks_make()
+	_rings_make()
 	for k in meta.places:
 		var pl: Dictionary = meta.places[k]
 		var p := Vector3(pl.p[0], pl.p[1], pl.p[2])
@@ -1845,6 +1846,99 @@ func _tracks_make() -> void:
 	add_child(mi)
 
 
+## (build 175, Jesse 20:50Z: "visual wheel-sink offset in deep mud/snow") where a tyre has sunk into mud,
+## snow or sand, the stuff it pushed aside stands in a low ring round it at the ground line, so the tyre
+## reads as down in the ground and not cut off by it. One small mesh per wheel, one draw for them all.
+const RING_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_opaque, cull_disabled;
+varying float rr;
+void vertex() {
+	rr = UV.x;
+}
+void fragment() {
+	ALBEDO = COLOR.rgb * (0.8 + 0.2 * smoothstep(0.55, 0.75, rr));
+	ROUGHNESS = mix(0.95, 0.2, COLOR.a);
+	SPECULAR = mix(0.2, 0.5, COLOR.a);
+	ALPHA = 1.0 - smoothstep(0.78, 1.0, rr);
+}
+"""
+var _rings: MultiMesh
+
+
+func _rings_make() -> void:
+	var vs := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var ix := PackedInt32Array()
+	var seg := 16
+	var radii := [0.5, 0.62, 0.74, 1.0]
+	var lift := [0.15, 1.0, 0.75, 0.0]
+	for r in radii.size():
+		for k in seg:
+			var a := TAU * k / seg
+			vs.append(Vector3(cos(a) * radii[r], lift[r], sin(a) * radii[r]))
+			uv.append(Vector2(radii[r], 0.0))
+	for r in radii.size() - 1:
+		for k in seg:
+			var a0 := r * seg + k
+			var a1 := r * seg + (k + 1) % seg
+			ix.append_array([a0, a0 + seg, a1, a1, a0 + seg, a1 + seg])
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_INDEX] = ix
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_rings = MultiMesh.new()
+	_rings.transform_format = MultiMesh.TRANSFORM_3D
+	_rings.use_colors = true
+	_rings.instance_count = 8
+	_rings.visible_instance_count = 0
+	_rings.mesh = mesh
+	var sh := Shader.new()
+	sh.code = RING_SHADER
+	var m := ShaderMaterial.new()
+	m.shader = sh
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = _rings
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-1100, -200, -1100), Vector3(2200, 800, 2200))
+	add_child(mi)
+
+
+func _rings_step() -> void:
+	var c = player
+	var n := 0
+	var fwd: Vector3 = -c.global_transform.basis.z
+	for w in c.wheels:
+		if n >= _rings.instance_count:
+			break
+		var s: int = w.surface
+		if not w.contact or _in_water or w.sink < 0.02 or not (s == 3 or (s >= 5 and s <= 8)):
+			continue
+		var up: Vector3 = w.normal
+		var zz := (fwd - up * fwd.dot(up)).normalized()
+		var sx := up.cross(zz).normalized()
+		# the patch the sunk tyre pushes through: as long as the chord the ground cuts across the tyre
+		var half := sqrt(maxf(2.0 * w.radius * w.sink - w.sink * w.sink, 0.0))
+		var hgt := clampf(w.sink * 0.8, 0.02, 0.12)
+		var b := Basis(sx * (w.width * 0.5 + 0.1) * 1.9, up * hgt, zz * maxf(half * 1.9, w.width))
+		var col: Color
+		if s == 5 or s == 6:
+			col = Color(0.15, 0.105, 0.07, 0.85)
+		elif s == 7 or s == 8:
+			col = Color(0.88, 0.91, 0.97, 0.1)
+		else:
+			var g := _ground_col(w.hit)
+			col = Color(g.r * 0.92, g.g * 0.92, g.b * 0.92, 0.0)
+		_rings.set_instance_transform(n, Transform3D(b, w.hit - up * 0.01))
+		_rings.set_instance_color(n, col)
+		n += 1
+	_rings.visible_instance_count = n
+
+
 ## The ground's colour under a point, from the colour map (dust, tracks and the dirt on the truck)
 func _ground_col(p: Vector3) -> Color:
 	if _colour_img == null:
@@ -1857,7 +1951,8 @@ func _ground_col(p: Vector3) -> Color:
 
 ## How each kind of ground takes a tyre: [groove depth (m), lip height, wetness, colour scale]
 const TRACK_KIND := {2: [0.01, 0.015, 0.0, 0.62], 3: [0.05, 0.05, 0.0, 0.9], 4: [0.025, 0.03, 0.0, 0.8],
-	5: [0.08, 0.07, 0.8, 0.62], 6: [0.1, 0.09, 1.0, 0.55], 7: [0.06, 0.03, 0.0, 0.88], 8: [0.13, 0.05, 0.0, 0.92]}
+	5: [0.08, 0.07, 0.8, 0.62], 6: [0.1, 0.09, 1.0, 0.55], 7: [0.06, 0.03, 0.0, 0.88], 8: [0.13, 0.05, 0.0, 0.92],
+	10: [0.002, 0.006, 0.0, 0.9]}   # (build 175) shelf ice: a faint white scratch
 
 
 func _tracks_step() -> void:
@@ -1896,6 +1991,8 @@ func _tracks_step() -> void:
 			col = Color(0.27 * tk[3] / 0.6, 0.2 * tk[3] / 0.6, 0.14 * tk[3] / 0.6, tk[2])
 		elif w.surface == 2:
 			col = Color(gc.r * 0.55, gc.g * 0.62, gc.b * 0.45, 0.0)   # pressed grass: a darker, flattened green
+		elif w.surface == 10:
+			col = Color(0.93, 0.96, 1.0, 0.0)   # ice: tyres scuff it white
 		elif w.surface >= 7:
 			col = Color(0.86, 0.89, 0.95, 0.0)   # snow: a cool blue-white groove, shaded by its walls
 		_tracks.set_instance_transform(_track_k, Transform3D(b, (at + from) * 0.5 + up * 0.012))
@@ -2113,6 +2210,7 @@ func step(delta: float) -> void:
 	_in_water = wet
 	_dirt_step(delta)
 	_tracks_step()
+	_rings_step()
 	# too deep: the engine would drown, so back to the last dry spot
 	if wet and depth > 1.7:
 		_deep_t += delta

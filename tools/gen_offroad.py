@@ -527,15 +527,39 @@ mI, DI, KI = line_field(IP, 40.0)
 ILV = along(IP, ilv, KI)
 IDP = along(IP, idep, KI)
 IHW = along(IP, ihw, KI)
-iprof = np.where(DI < IHW, ILV - IDP * (1 - (DI / IHW) ** 2), ILV + 0.3 + (DI - IHW) * 0.42)
+# (build 175, Jesse 20:50Z: "a deeper carved riverbed" for Creek Road & Ice River) the Ice River's bed is
+# carved like Creek Road's: a stony bed 0.2 m under the water with a deeper run wandering down it and rock
+# bars across, a flat shelf of ice 1.2 to 2.2 m wide frozen out from each bank (just over the water,
+# glassy: surface 10), and a raised, snowy rock shoulder 2 to 4 m wide either side before the slope
+_itg = np.gradient(IP, axis=0)
+_ik = np.clip(KI, 0, len(IP) - 1)
+ISD = np.where(_itg[_ik, 0] * (Z - IP[_ik, 1]) - _itg[_ik, 1] * (X - IP[_ik, 0]) > 0.0, DI, -DI)
+ISA = along(IP, is_, KI)
+ISH = along(IP, 1.2 + 1.0 * (NOISES[10](is_ / 26.0, np.full_like(is_, 0.7)) * 0.5 + 0.5), KI)
+IW = IHW - ISH
+IOF = along(IP, 1.6 * NOISES[8](is_ / 48.0, np.full_like(is_, 5.3)), KI)
+IRN = np.maximum(IDP - 0.22, 0.05)
+ISW = along(IP, 2.0 + 2.0 * (NOISES[11](is_ / 34.0, np.full_like(is_, 2.2)) * 0.5 + 0.5), KI)
+irub = (ledges(fbm(X, Z, 5.0, 2, 121) * 0.5 + 0.6, 0.22) - 0.45) * 0.5
+ibar = 0.26 * np.clip(np.cos((ISA + ISD * 0.5) * (2.0 * np.pi / 27.0) + fbm(X, Z, 40.0, 2, 122) * 2.0), 0.0, 1.0) ** 10
+ibed = ILV - 0.22 - IRN * ss(3.5, 0.8, np.abs(ISD - IOF)) + irub * 0.5 + ibar
+ishelf = ILV + 0.04 + fbm(X, Z, 3.0, 1, 123) * 0.015
+ishoulder = ILV + 0.34 + (DI - IHW) * 0.12 + irub * 0.7 + ledges(fbm(X, Z, 9.0, 2, 124) * 0.5 + 0.5, 0.25) * 0.3
+ibank = ILV + 0.34 + ISW * 0.12 + (DI - IHW - ISW) * 0.42
+iprof = np.where(DI < IW, ibed + (ishelf - ibed) * ss(IW - 0.9, IW, DI),
+                 np.where(DI < IHW, ishelf, np.where(DI < IHW + ISW, ishoulder, ibank)))
 ib = ss(40.0, 12.0, DI)
-H = np.where(mI, H * (1 - ib) + np.minimum(H, iprof) * ib, H)
+_iin = DI < IHW + ISW
+H = np.where(mI, np.where(_iin, iprof, H * (1 - ib) + np.minimum(H, iprof) * ib), H)
 ISL = along(IP, np.abs(np.gradient(ilv, is_)), KI)
 iwet = mI & (DI < IHW + 1.0) & (H < ILV) & (ILV - H < 1.2) & (ISL < 0.25)
 bodies.append({"kind": "river", "level": float(ilv[-1])})
 WATER[iwet] = ILV[iwet]
 WID[iwet] = len(bodies)
 ICE_P = IP
+ISL_ok = ISL < 0.25
+ICE_SHELF = mI & (DI >= IW - 0.3) & (DI < IHW + 0.05) & ISL_ok
+ICE_BED = mI & (DI < IW) & ISL_ok
 
 # ------------------------------------------------------------------- Creek Road, Red Ford, the shallows
 print("creek road and ford")
@@ -569,12 +593,18 @@ dep = ford_depth(P, dep, 0.36)
 # the deep run: up to 0.9 m down the middle third, wandering side to side; at the crossings only a riffle
 cdep = ford_depth(P, road * 0.58, 0.42) * road   # with the 0.2 m shallows: about 0.8 m down the run
 coff = road * 1.9 * NOISES[8](s / 55.0, np.full_like(s, 2.6))
+# (build 175) the Red Ford gets a channel too: a 0.3 m deeper run wandering across its broad dish, gone
+# where a trail fords it (the crossings stay a shallow riffle)
+fdep2 = ford_depth(P, (1 - road) * 0.3, 0.0)
+foff = (1 - road) * 4.0 * NOISES[9](s / 70.0, np.full_like(s, 6.1))
 m, D, K = line_field(P, 140.0)
 LV = along(P, lvl, K)
 WHW = along(P, whw, K)
 DP = along(P, dep, K)
 CDP = along(P, cdep, K)
 COF = along(P, coff, K)
+FRN = along(P, fdep2, K)
+FOF = along(P, foff, K)
 RD = along(P, road, K)
 GG = along(P, gorge, K)
 _tg = np.gradient(P, axis=0)
@@ -589,7 +619,8 @@ bar = np.maximum(fbm(X, Z, 38.0, 3, 27) - 0.25, 0.0) * 1.6 * (1 - RD)
 run = CDP * ss(4.6, 1.0, np.abs(SD - COF))   # sloping sides: a wade to drive down into and out of
 rbar = RD * 0.34 * np.clip(np.cos((SA + SD * 0.55) * (2.0 * np.pi / 31.0) + fbm(X, Z, 40.0, 2, 107) * 2.0), 0.0, 1.0) ** 10
 bed = np.where(RD > 0.5, LV - DP - run + rub * 0.6 + rbar * (1.0 - 0.5 * ss(0.3, 0.8, run)),
-               LV - DP * (1 - (D / np.maximum(WHW, 1.0)) ** 2) + bar)
+               LV - DP * (1 - (D / np.maximum(WHW, 1.0)) ** 2) + bar * (1.0 - ss(1.5, 4.0, FRN * 20.0) * ss(6.0, 2.0, np.abs(SD - FOF)))
+               - FRN * ss(5.0, 1.2, np.abs(SD - FOF)))
 # the shoulder stands a lip of rock 0.3 m over the water and tilts up toward the bank (about 8 degrees)
 shoulder = LV + 0.32 + np.maximum(D - WHW, 0.0) * 0.14 + rub * 0.7 + ledges(fbm(X, Z, 9.0, 2, 108) * 0.5 + 0.5, 0.25) * 0.3
 # banks: the ford's are shelves of red sandstone, a metre a step; the creek road's rise to the walls
@@ -643,15 +674,19 @@ fw = along(CP, 3.6 + 1.4 * NOISES[9](cs_ / 30.0, np.full_like(cs_, 2.2)) + 5.0 *
 # the walls stand in thin layers, near vertical, overhanging a little at the top in the picture;
 # here steep steps up to the bench top (rock props sit on the ledges)
 rough = ledges(fbm(X, Z, 9.0, 2, 31) * 0.6 + 0.6, 0.3) * 0.55
-chan = ss(2.2, 0.8, DC)
-cprof = np.where(DC < fw, FL + rough * ss(1.2, 3.0, DC) - chan * 0.28,
+# (build 175) the slot's creek: a carved channel about 4 m across and up to half a metre deep, with low
+# stone steps across it every 20 m or so to crawl down (was a 28 cm groove)
+chan = ss(2.6, 0.9, DC)
+CSA = along(CP, cs_, KC)
+sstep = 0.22 * np.clip(np.cos(CSA * (2.0 * np.pi / 19.0) + fbm(X, Z, 30.0, 2, 126) * 1.5), 0.0, 1.0) ** 12 * chan
+cprof = np.where(DC < fw, FL + rough * ss(1.2, 3.0, DC) - chan * 0.48 + sstep,
                  FL + 0.6 + ledges((DC - fw) * 2.1 + fbm(X, Z, 12.0, 2, 32) * 1.0, 1.8, 0.7))
 carved = mc & (cprof < H - 0.3)
 H = np.where(mc, np.minimum(H, cprof), H)
 slot_floor = mc & (DC < fw + 0.8)
 slot_wall = carved & (DC >= fw + 0.8)
-clv = FL + 0.06
-cwet = mc & (DC < 2.0) & (H < clv)
+clv = FL + 0.04
+cwet = mc & (DC < 2.8) & (H < clv)
 bodies.append({"kind": "river", "level": float(j_lv)})
 WATER[cwet] = clv[cwet]
 WID[cwet] = len(bodies)
@@ -1137,6 +1172,9 @@ MAT[lower > 0.05] = MUD
 SURF[lower_snow > 0.05] = 7
 # (build 174) the creek road's bed under the water is wet, slick rock (9)
 SURF[creek_bed & (WATER > H + 0.05)] = 9
+# (build 175) the Ice River: wet rock under the water, glassy shelf ice along its edges (10)
+SURF[ICE_BED & (WATER > H + 0.05)] = 9
+SURF[ICE_SHELF & ~(WATER > H + 0.05)] = 10
 print("  %d rut runs, %.0f m" % (len(ruts_meta), sum(r[0] for r in ruts_meta)))
 
 # --------------------------------------------------------------------------------------- colours
@@ -1160,6 +1198,9 @@ C[wet_bed & snowy] = (0.22, 0.22, 0.22)
 # deep run dark (the water's own tint does the rest)
 _wd = np.clip(WATER - H, 0.0, 2.0)
 C[wet_bed] *= (1.0 - 0.5 * ss(0.12, 1.0, _wd[wet_bed]))[:, None]
+# (build 175) the Ice River's shelf ice: pale blue-white, a little streaked
+_ish = ICE_SHELF & ~wet_bed
+C[_ish] = np.array([0.74, 0.83, 0.91]) * (0.94 + 0.1 * fbm(X, Z, 4.0, 2, 125)[_ish])[:, None]
 # (build 172) the creek road's shoulder: damp dark gravel, not a pale sandy road
 C[creek_bed & ~wet_bed] = (0.37, 0.34, 0.29)
 for _ in range(2):
@@ -1485,12 +1526,12 @@ cnt["bed_stones"] = scatter(["Rock_Flat_A", "Rock_Medium_A", "Rock_1", "Rock_2"]
 cnt["river_boulders"] = scatter(["Rock_Moss_1", "Rock_Boulder_A", "Rock_2", "Rock_3"], 70000,
     lambda i, j: bedm[j, i] & (trail_dist[j, i] > 5.5) & (nf(i, j, 14.0, 27) > 0.12), (0.9, 2.0), "rock", sink=0.45)
 cnt["ice_rocks"] = scatter(["Rock_2", "Rock_3", "Rock_Snow_1", "Rock_Snow_4"], 30000,
-    lambda i, j: mI[j, i] & (DI[j, i] < IHW[j, i] + 6.0) & (trail_dist[j, i] > 4.0), (0.8, 2.2), "rock", sink=0.4,
+    lambda i, j: mI[j, i] & (DI[j, i] < IHW[j, i] + 6.0) & ~ICE_SHELF[j, i] & (trail_dist[j, i] > 4.0), (0.8, 2.2), "rock", sink=0.4,
     area=(-600, -920, -230, -380), min_gap=4.0)   # (build 172) spaced out: it read as a solid wall of rubble
 # (build 172, polish round 2) the Ice River's banks lined with dark snow-capped boulders, as in the
 # picture of the wade up the frozen creek
 cnt["ice_banks"] = scatter(["Rock_Snow_1", "Rock_Snow_4", "Rock_2", "Rock_3", "Rock_Moss_1"], 14000,
-    lambda i, j: mI[j, i] & (DI[j, i] > IHW[j, i] - 1.5) & (DI[j, i] < IHW[j, i] + 9.0) & (trail_dist[j, i] > 3.0) & (slope[j, i] < 40),
+    lambda i, j: mI[j, i] & (DI[j, i] > IHW[j, i] + 0.3) & (DI[j, i] < IHW[j, i] + 9.0) & (trail_dist[j, i] > 3.0) & (slope[j, i] < 40),   # (build 175) off the shelf ice
     (0.9, 2.4), "rock", sink=0.45, min_gap=6.5, area=(-600, -920, -230, -380))
 # (build 172, polish round 2) Creek Road as in the pictures: the stream IS the road, so its bed is
 # cobbles and slabs to crawl over (the bed stones above keep off any trail, and the creek is one), with
@@ -1511,23 +1552,32 @@ cnt["creek_boulders"] = scatter(["Rock_Boulder_A", "Rock_Moss_1", "Rock_3", "Roc
 # (build 174, Jesse 20:50Z: "partially submerged boulders for alternate lines") boulders standing out of
 # the water down the creek road, a third to two thirds of a metre proud, never closer than 8 m: lines to
 # pick between them, or to crawl over one with a wheel
-_mrng = np.random.default_rng(1741)
-_mr_ok = _cr & (RIVER_D < RIVER_WHW - 0.7) & (WATER > H + 0.1)
-_mj, _mi = np.nonzero(_mr_ok)
-_taken = []
-cnt["creek_midrocks"] = 0
-for q_ in _mrng.permutation(len(_mi))[:4000]:
-    x = X0 + _mi[q_] * RES + _mrng.uniform(-0.9, 0.9)
-    z = X0 + _mj[q_] * RES + _mrng.uniform(-0.9, 0.9)
-    if any((x - a_) ** 2 + (z - b_) ** 2 < 64.0 for a_, b_ in _taken):
-        continue
-    nm = ["Rock_Boulder_A", "Rock_3", "Rock_6", "Rock_Moss_1"][_mrng.integers(4)]
-    sc_ = _mrng.uniform(0.9, 1.5)
-    top = float(WATER[_mj[q_], _mi[q_]]) + _mrng.uniform(0.3, 0.7)
-    yb = min(top - PMETA.get(nm, {"h": 1.2})["h"] * sc_, float(bilinear(H, x, z)) - 0.15)
-    rows.append([type_id(nm, "", 1.0), x, yb, z, _mrng.uniform(0, 6.283), sc_])
-    _taken.append((x, z))
-    cnt["creek_midrocks"] += 1
+def mid_rocks(key, ok, names, seed, gap=8.0, tries=4000):
+    rng_ = np.random.default_rng(seed)
+    mj_, mi_ = np.nonzero(ok)
+    taken_ = []
+    cnt[key] = 0
+    for q_ in rng_.permutation(len(mi_))[:tries]:
+        x = X0 + mi_[q_] * RES + rng_.uniform(-0.9, 0.9)
+        z = X0 + mj_[q_] * RES + rng_.uniform(-0.9, 0.9)
+        if any((x - a_) ** 2 + (z - b_) ** 2 < gap * gap for a_, b_ in taken_):
+            continue
+        nm = names[rng_.integers(len(names))]
+        sc_ = rng_.uniform(0.9, 1.5)
+        top = float(WATER[mj_[q_], mi_[q_]]) + rng_.uniform(0.3, 0.7)
+        yb = min(top - PMETA.get(nm, {"h": 1.2})["h"] * sc_, float(bilinear(H, x, z)) - 0.15)
+        rows.append([type_id(nm, "", 1.0), x, yb, z, rng_.uniform(0, 6.283), sc_])
+        taken_.append((x, z))
+        cnt[key] += 1
+
+
+mid_rocks("creek_midrocks", _cr & (RIVER_D < RIVER_WHW - 0.7) & (WATER > H + 0.1),
+          ["Rock_Boulder_A", "Rock_3", "Rock_6", "Rock_Moss_1"], 1741)
+# (build 175) the same in the Ice River (snow-capped) and down the Red Ford's deeper channel (red stone)
+mid_rocks("ice_midrocks", ICE_BED & (DI < IW - 0.8) & (WATER > H + 0.1),
+          ["Rock_Snow_1", "Rock_Snow_4", "Rock_3", "Rock_Boulder_A"], 1752, gap=9.0)
+mid_rocks("ford_midrocks", ford_bed & (RIVER_D < RIVER_WHW - 2.0) & (WATER > H + 0.25),
+          ["Rock_Desert_6", "Rock_Desert_2", "Rock_Desert_1"], 1753, gap=11.0)
 cnt["creek_brush"] = scatter(["Bush_Dry", "Bush_1", "Plant_2", "Bush_Dry"], 9000,   # cheap bushes (a fern is 1500 triangles)
     lambda i, j: _cr[j, i] & (RIVER_D[j, i] > RIVER_DHW[j, i] + 1.0) & (RIVER_D[j, i] < RIVER_DHW[j, i] + 18.0) & (slope[j, i] < 42),
     (0.8, 1.6), "", area=(-345, -240, -30, 270))
@@ -1683,6 +1733,8 @@ gz, gx = np.gradient(H, RES)
 slope = np.degrees(np.arctan(np.sqrt(gx * gx + gz * gz)))
 surf_fill((lower <= 0.05) & (lower_snow <= 0.05))
 SURF[creek_bed & (WATER > H + 0.05)] = 9   # (build 174) wet creek rock, again after the refill
+SURF[ICE_BED & (WATER > H + 0.05)] = 9
+SURF[ICE_SHELF & ~(WATER > H + 0.05)] = 10
 
 # ---------------------------------------------------------------------------------- places, areas
 def ground(x, z):
@@ -1737,7 +1789,7 @@ for t, x, y, z, yaw, sc in rows:
         prop_near[max(0, j - 3):j + 4, max(0, i - 3):i + 4] = True
 # the lookout: the highest flat, dry, open spot near the end of Snow Ridge that a crawler can reach
 from scipy.ndimage import label as _label, maximum_filter as _mxf
-_mu = np.array([1.0, 1.0, 0.94, 0.82, 0.95, 0.80, 0.76, 0.74, 0.70, 0.85])[np.clip(SURF, 0, 9)]
+_mu = np.array([1.0, 1.0, 0.94, 0.82, 0.95, 0.80, 0.76, 0.74, 0.70, 0.85, 0.45])[np.clip(SURF, 0, 10)]
 _seq = np.degrees(np.arctan(np.tan(np.radians(np.minimum(slope, 89.0))) / _mu))
 _lab, _ = _label((_seq < 33.0) & (WATER < -999) & (ring < 0.3))
 _home = _lab == _lab[int(round((CAMP[1] - X0) / RES)), int(round((CAMP[0] - X0) / RES))]
@@ -2095,6 +2147,22 @@ def bands_of(t):
     if col == "rock":
         return ["lo"] if h * 1.6 < 3.0 else ["lo", "far"]
     return []
+# (build 175) the view down Creek Road drew 1.5M triangles, 300k of them full-detail pines on the gorge
+# rims and the lake slopes above it: every other pine within 70 m of the creek road goes
+_thr = np.random.default_rng(1751)
+_cr_near = RIVER_M & (river_road > 0.5) & (RIVER_D < 70.0)
+_kept = []
+_thin_n = 0
+for r in rows:
+    if TYPES[int(r[0])][0].startswith("PineTree_") and not TYPES[int(r[0])][0].startswith("PineTree_Snow"):
+        _ri = min(N - 1, max(0, int(round((r[1] - X0) / RES))))
+        _rj = min(N - 1, max(0, int(round((r[3] - X0) / RES))))
+        if _cr_near[_rj, _ri] and _thr.random() < 0.5:
+            _thin_n += 1
+            continue
+    _kept.append(r)
+rows = _kept
+print("  %d pines thinned round the creek road" % _thin_n)
 R = np.array(rows, dtype=np.float64)
 # (build 174, Jesse 20:50Z: "leaning trees") the trees along the logging track lean, some well over, as in
 # a worked forest; everything else stands straight
