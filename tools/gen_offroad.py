@@ -307,6 +307,10 @@ SB = (-380.0, -760.0)
 rbw = dist2(*SB) + fbm(X, Z, 60.0, 3, 13) * 30.0
 bowl = ss(200.0, 115.0, rbw)
 H = H * (1 - bowl) + bowl * (147.0 + fbm(X, Z, 70.0, 3, 14) * 2.5 + ridged(X, Z, 30.0, 2, 15) * 1.6)
+# (build 172, polish round 2) wind drifts across the bowl's floor: long snow dunes 1 to 2.5 m high to
+# plough through and over, not a flat white field
+_drift = ss(0.05, 0.6, fbm(X * 0.9 + Z * 0.3, Z * 0.28 - X * 0.1, 26.0, 3, 103)) * (0.8 + 0.4 * fbm(X, Z, 60.0, 2, 104))
+H = H + bowl * _drift * 2.2
 # Snow Ridge: a long bouldered crest from the north road up to a lookout over the mountains
 RIDGE = [(-110.0, -600.0), (-20.0, -650.0), (70.0, -700.0), (150.0, -750.0), (220.0, -800.0)]
 RP, rs_ = resample(RIDGE, 2.0)
@@ -595,6 +599,7 @@ WID[rwet] = len(bodies)
 RIVER_P = P
 RIVER_L = lvl
 creek_bed = m & (RD > 0.5) & (D < DHW)
+RIVER_M, RIVER_WHW, RIVER_DHW = m, WHW, DHW   # (build 172) for the creek road's stones and brush
 ford_bed = m & (RD <= 0.5) & (D < DHW + 1.0)
 RIVER_D = D
 river_road = RD
@@ -921,7 +926,7 @@ red = np.maximum(np.maximum(np.maximum(south, se), bench), rockd)
 MAT[red > 0.5] = DESERT
 MAT[(red > 0.4) & ((slope > 16 + n2 * 5) | (mesa_any > 0.3) | (butte_any > 0.3))] = REDROCK
 MAT[(bench > 0.5) & (slope > 9)] = REDROCK
-MAT[gorge_wall & (slope > 24)] = ROCK
+MAT[gorge_wall & (slope > 12)] = ROCK   # (build 172) ledge tops too, granite all the way up
 snowline = 162.0 + n1 * 12.0 - north * 25.0
 snowy = ((north > 0.55) | ((H > snowline) & (north > 0.2))) & (red < 0.3) & (redw < 0.5)
 MAT[snowy] = SNOW
@@ -1119,7 +1124,7 @@ gz, gx = np.gradient(H, RES)
 slope = np.degrees(np.arctan(np.sqrt(gx * gx + gz * gz)))
 BASE = {
     GRASS: (0.34, 0.41, 0.21), FOREST: (0.25, 0.30, 0.17), MEADOW: (0.45, 0.48, 0.27), DIRT: (0.40, 0.31, 0.22),   # (build 171) muted, less lime
-    SAND: (0.80, 0.63, 0.44), DESERT: (0.80, 0.52, 0.33), REDROCK: (0.71, 0.37, 0.23), ROCK: (0.60, 0.60, 0.58),
+    SAND: (0.80, 0.63, 0.44), DESERT: (0.80, 0.52, 0.33), REDROCK: (0.71, 0.37, 0.23), ROCK: (0.50, 0.49, 0.46),   # (build 172) darker granite
     SNOW: (0.92, 0.94, 0.98), MUD: (0.29, 0.22, 0.15), GRAVEL: (0.50, 0.47, 0.42), DUNE: (0.88, 0.72, 0.50),
 }
 C = np.zeros((N, N, 3))
@@ -1129,6 +1134,8 @@ wet_bed = (WATER > -999) & (H < WATER - 0.05)
 C[wet_bed] = (0.36, 0.33, 0.27)
 C[wet_bed & (red > 0.4)] = (0.62, 0.41, 0.27)
 C[wet_bed & snowy] = (0.22, 0.22, 0.22)
+# (build 172) the creek road's shoulder: damp dark gravel, not a pale sandy road
+C[creek_bed & ~wet_bed] = (0.37, 0.34, 0.29)
 for _ in range(2):
     C = (C + np.roll(C, 1, 0) + np.roll(C, -1, 0) + np.roll(C, 1, 1) + np.roll(C, -1, 1)) / 5.0
 var = 0.86 + 0.14 * (n1 * 0.5 + 0.5) + n2 * 0.06
@@ -1158,6 +1165,9 @@ gr = (MAT == ROCK)
 lich = ss(0.1, 0.5, fbm(X, Z, 6.0, 2, 34))
 C[gr] *= (0.9 + 0.08 * np.sin(H[gr] * 0.7))[:, None]
 C[gr] = C[gr] * (1 - lich[gr][:, None] * 0.35) + np.array([0.33, 0.35, 0.3]) * lich[gr][:, None] * 0.35
+# (build 172) the creek road's gorge: darker, cooler granite like the picture, not a pale beige wall
+_gwr = gorge_wall & (MAT == ROCK)
+C[_gwr] = C[_gwr] * 0.55 + np.array([0.33, 0.33, 0.32]) * 0.45
 # autumn: ochre grass along the creek road, the pine flats and the ford's banks
 aut = (np.maximum(pinef, ss(60.0, 20.0, np.where(m, D, 1e9) - 0.0) * 1.0) * (MAT <= MEADOW)) * ss(-0.2, 0.3, fbm(X, Z, 90.0, 2, 35))
 C = C * (1 - aut[..., None] * 0.5) + np.array([0.56, 0.46, 0.25]) * aut[..., None] * 0.5   # (build 171) deeper ochre, it read lemon
@@ -1268,6 +1278,9 @@ nf = lambda i, j, sc, sd: fbm(X[j, i], Z[j, i], sc, 2, sd)
 snw = (MAT == SNOW) | ((north > 0.5) & (red < 0.3))
 cnt["snow_pines"] = scatter(["PineTree_Snow_1", "PineTree_Snow_3", "PineTree_Snow_1"], 28000,
     lambda i, j: clear[j, i] & snw[j, i] & (slope[j, i] < 34) & (bowl[j, i] < 0.6) & (H[j, i] < 230) & (nf(i, j, 50.0, 25) > -0.25), (0.9, 1.6), "trunk")
+cnt["bowl_outcrops"] = scatter(["Rock_Snow_1", "Rock_Snow_4", "Rock_Boulder_A", "Rock_3"], 4000,   # (build 172)
+    lambda i, j: clear[j, i] & (bowl[j, i] > 0.5) & (slope[j, i] < 30), (1.4, 3.4), "rock", sink=0.7, min_gap=16.0,
+    area=(SB[0] - 200, SB[1] - 200, SB[0] + 200, SB[1] + 200))
 cnt["bowl_pines"] = scatter(["PineTree_Snow_1", "PineTree_Snow_3"], 3000,
     lambda i, j: clear[j, i] & (bowl[j, i] > 0.6) & (nf(i, j, 40.0, 36) > 0.25), (0.9, 1.4), "trunk",
     area=(SB[0] - 200, SB[1] - 200, SB[0] + 200, SB[1] + 200))
@@ -1309,7 +1322,8 @@ cnt["mid_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 5000,
     lambda i, j: clear[j, i] & md[j, i] & (Z[j, i] < -150) & (nf(i, j, 80.0, 41) > -0.1), (0.9, 1.5), "trunk")
 cnt["flowers"] = scatter(["Flowers", "Flower_Daisy_A", "Clover_Patch_A"], 30000,
     lambda i, j: dry_land[j, i] & ~trail_mask[j, i] & md[j, i] & (MAT[j, i] == MEADOW), (0.8, 1.3), "")
-cnt["grass"] = scatter(["Grass", "Grass_Tuft_A", "Grass_Patch_A"], 95000,
+# (build 172) no Grass_Patch_A here: 980 triangles a clump made the thicker grass cost too much
+cnt["grass"] = scatter(["Grass", "Grass_Tuft_A", "Grass_2", "Grass_Short"], 110000,
     lambda i, j: dry_land[j, i] & ~trail_mask[j, i] & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST]) & (slope[j, i] < 34) & (red[j, i] < 0.4), (1.1, 2.0), "")
 cnt["mid_rocks"] = scatter(["Rock_1", "Rock_Medium_A", "Rock_Flat_A", "Rock_Moss_1"], 6000,
     lambda i, j: clear[j, i] & md[j, i], (0.8, 2.0), "rock", sink=0.25)
@@ -1391,10 +1405,32 @@ cnt["river_boulders"] = scatter(["Rock_Moss_1", "Rock_Boulder_A", "Rock_2", "Roc
     lambda i, j: bedm[j, i] & (trail_dist[j, i] > 5.5) & (nf(i, j, 14.0, 27) > 0.12), (0.9, 2.0), "rock", sink=0.45)
 cnt["ice_rocks"] = scatter(["Rock_2", "Rock_3", "Rock_Snow_1", "Rock_Snow_4"], 30000,
     lambda i, j: mI[j, i] & (DI[j, i] < IHW[j, i] + 6.0) & (trail_dist[j, i] > 4.0), (0.8, 2.2), "rock", sink=0.4,
-    area=(-600, -920, -230, -380))
+    area=(-600, -920, -230, -380), min_gap=4.0)   # (build 172) spaced out: it read as a solid wall of rubble
+# (build 172, polish round 2) the Ice River's banks lined with dark snow-capped boulders, as in the
+# picture of the wade up the frozen creek
+cnt["ice_banks"] = scatter(["Rock_Snow_1", "Rock_Snow_4", "Rock_2", "Rock_3", "Rock_Moss_1"], 14000,
+    lambda i, j: mI[j, i] & (DI[j, i] > IHW[j, i] - 1.5) & (DI[j, i] < IHW[j, i] + 9.0) & (trail_dist[j, i] > 3.0) & (slope[j, i] < 40),
+    (0.9, 2.4), "rock", sink=0.45, min_gap=6.5, area=(-600, -920, -230, -380))
+# (build 172, polish round 2) Creek Road as in the pictures: the stream IS the road, so its bed is
+# cobbles and slabs to crawl over (the bed stones above keep off any trail, and the creek is one), with
+# boulders along the shoulder and autumn brush up the banks under the granite
+_cr = RIVER_M & (river_road > 0.5)
+_crbed = _cr & (RIVER_D < RIVER_DHW - 0.5)
+cnt["creek_cobbles"] = scatter(["Rock_Flat_A", "Rock_1", "Rock_Medium_A", "Rock_2", "Rock_Moss_1"], 30000,
+    lambda i, j: _crbed[j, i] & (nf(i, j, 9.0, 101) > -0.35), (0.3, 0.8), "rock", sink=0.26,
+    area=(-345, -240, -30, 270))
+cnt["creek_slabs"] = scatter(["Rock_Flat_A", "Rock_Boulder_A", "Rock_3"], 9000,
+    lambda i, j: _crbed[j, i] & (nf(i, j, 22.0, 102) > 0.15), (0.9, 1.6), "rock", sink=0.55, min_gap=7.0,
+    area=(-345, -240, -30, 270))
+cnt["creek_boulders"] = scatter(["Rock_Boulder_A", "Rock_Moss_1", "Rock_3", "Rock_6"], 14000,
+    lambda i, j: _cr[j, i] & (RIVER_D[j, i] > RIVER_DHW[j, i] - 1.5) & (RIVER_D[j, i] < RIVER_DHW[j, i] + 5.0), (1.1, 2.6), "rock",
+    sink=0.4, min_gap=4.0, area=(-345, -240, -30, 270))
+cnt["creek_brush"] = scatter(["Bush_Dry", "Bush_1", "Plant_2", "Bush_Dry"], 9000,   # cheap bushes (a fern is 1500 triangles)
+    lambda i, j: _cr[j, i] & (RIVER_D[j, i] > RIVER_DHW[j, i] + 1.0) & (RIVER_D[j, i] < RIVER_DHW[j, i] + 18.0) & (slope[j, i] < 42),
+    (0.8, 1.6), "", area=(-345, -240, -30, 270))
 cnt["wet_reeds"] = scatter(["Grass_2", "Grass_Tuft_A", "Grass", "Plant_Leafy_A"], 60000,
     lambda i, j: (damp_lo[j, i] > 0.3) & (trail_dist[j, i] > 3.0) & (MAT[j, i] != SNOW), (0.9, 1.6), "")
-cnt["trail_brush"] = scatter(["Grass_Tuft_A", "Grass_Patch_A", "Grass", "Bush_1", "clump_fern", "Bush_Dry"], 130000,
+cnt["trail_brush"] = scatter(["Grass_Tuft_A", "Grass_2", "Grass", "Bush_1", "clump_fern", "Bush_Dry"], 130000,
     lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.8) & (trail_dist[j, i] < 9.0) & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, MUD]) & (slope[j, i] < 30), (1.1, 2.0), "")
 cnt["forest_brush"] = scatter(["Bush_1", "Bush_Dry", "clump_fern"], 27000,
     lambda i, j: clear[j, i] & (MAT[j, i] == FOREST) & (slope[j, i] < 34) & (nf(i, j, 26.0, 26) > -0.2), (0.9, 1.6), "")
@@ -1615,7 +1651,7 @@ PLACES = {
     "camp": pose(CAMP[0], CAMP[1], (CAMP[0] - 60.0, CAMP[1] - 20.0)),
     "bowl": pose(-366.0, -735.0, SB, reach=20),
     "ridge": pose(183.0, -781.0, (300.0, -860.0), flat=14.0, reach=8),
-    "ice": pose(-236.0, -652.0, (-300.0, -688.0), reach=20, flat=11.0),
+    "ice": pose(-276.0, -612.0, (-290.0, -642.0), reach=0, flat=99.0),   # (build 172) in the shallow river itself, facing up the wade (Jesse's picture)
     "lake": pose(-360.0, -318.0, LAKE, reach=15),
     "granite": pose(-712.0, -505.0, (-600.0, -400.0), reach=14, flat=12.0),
     "falls": pose(float(FALLS_VIEW[0]), float(FALLS_VIEW[1]), LIP, reach=4, flat=12.0),
@@ -1787,6 +1823,7 @@ WET[_dtr] = np.maximum(WET[_dtr], 0.34 * ss(3.2, 0.6, trail_dist[_dtr]))
 # (QA pass, build 165) no wet sheen on beds under the water: seen through the shallows at a low angle
 # it mirrored the sky and the creeks read as pale grey roads; the water itself carries the look
 WET[wet_bed] = 0.0
+WET[creek_bed & ~wet_bed] = np.maximum(WET[creek_bed & ~wet_bed], 0.42)   # (build 172) splashed shoulder
 for _ in range(2):
     WET = (WET + np.roll(WET, 1, 0) + np.roll(WET, -1, 0) + np.roll(WET, 1, 1) + np.roll(WET, -1, 1)) / 5.0
 NM = np.dstack([nx * 0.5 + 0.5, WET, nz * 0.5 + 0.5]) * 255.0
