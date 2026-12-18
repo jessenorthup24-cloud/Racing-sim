@@ -177,11 +177,14 @@ void vertex() {
 }
 """ + src.substr(v1)
 	src = src.replace("vec3 wn = normalize(vec3(n0.x, sqrt(max(1.0 - n0.x * n0.x - n0.z * n0.z, 0.0)), n0.z));", "vec3 wn = normalize(wnrm);")
-	src = src.replace("float pud = smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn);", "float pud = max(smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn), smoothstep(0.55, 0.9, rutw) * smoothstep(0.25, 0.45, pn));")
+	# (build 174, Jesse: "glossy puddles sitting inside the ruts") water lies along most of a rut's bottom
+	src = src.replace("float pud = smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn);", "float pud = max(smoothstep(0.7, 0.85, wet) * smoothstep(0.6, 0.66, pn), smoothstep(0.5, 0.8, rutw) * smoothstep(0.12, 0.32, pn));")
 	src = src.replace("float wet = n0.y * 0.5 + 0.5;", "float wet = max(n0.y * 0.5 + 0.5, 0.72);")
 	# the water in the ruts is shallow and churned: a dull brown sheen, no bright sky or sun glint in it
 	src = src.replace("vec3(0.11, 0.12, 0.13), pf * 0.5), pud * 0.92);", "vec3(0.07, 0.065, 0.055), pf * 0.5), pud * 0.85);")
-	src = src.replace("mix(0.34, 0.6, pfar), pud);", "mix(0.45, 0.6, pfar), pud);")
+	# (build 174) and it is glossy: dark and smooth against the matte ground, a sheen of sky in it
+	src = src.replace("mix(0.34, 0.6, pfar), pud);", "mix(0.14, 0.6, pfar), pud);")
+	src = src.replace("mix(0.16, 0.05, pfar), pud);", "mix(0.12, 0.05, pfar), pud);")
 	return src
 
 
@@ -249,64 +252,57 @@ void fragment() {
 const WATER := """
 shader_type spatial;
 render_mode cull_disabled, depth_draw_never, specular_disabled;
-uniform vec3 deep : source_color = vec3(0.07, 0.13, 0.1);
-uniform vec3 shallow : source_color = vec3(0.25, 0.24, 0.16);   // (QA pass) was 0.36, 0.33, 0.22: the fords read cream
+uniform vec3 deep : source_color = vec3(0.05, 0.11, 0.09);
+uniform vec3 shallow : source_color = vec3(0.30, 0.30, 0.21);   // (QA pass) was 0.36, 0.33, 0.22: the fords read cream
 uniform vec3 sky_tint : source_color = vec3(0.7, 0.82, 0.95);
 uniform sampler2D fx_noise : filter_linear_mipmap, repeat_enable;
 varying vec3 wpos;
 varying vec2 info;
+varying vec2 run;
+varying float foam_v;
 float noise(vec2 p) { return texture(fx_noise, p * 0.03125).r; }
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	info = UV;
+	run = UV2;
+	foam_v = COLOR.r;
 }
 void fragment() {
 	float depth = info.x;
 	float flow = info.y;
-	float t = TIME * (0.3 + flow * 1.6);
+	// (build 174) the ripples scroll the way the water runs (still water drifts a little)
+	vec2 dir = length(run) > 0.2 ? normalize(run) : vec2(0.8, 0.5);
+	float sp = 0.3 + flow * 1.6;
 	vec2 p = wpos.xz * 0.14;
-	float n1 = noise(p + vec2(t, t * 0.6));
-	float n2 = noise(p * 2.3 - vec2(t * 0.8, t));
-	float n3 = noise(p * 6.1 + vec2(-t * 1.7, t * 1.3));
+	vec2 dr = dir * TIME * sp;
+	vec2 side = vec2(-dir.y, dir.x);
+	float n1 = noise(p - dr);
+	float n2 = noise(p * 2.3 - dr * 1.6 + side * 0.3);
+	float n3 = noise(p * 6.1 - dr * 3.1);
 	vec3 wn = normalize(vec3((n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2 + (n3 - 0.5) * (0.12 + flow * 0.2), 1.0, (n2 - 0.5) * 0.35 + (n3 - 0.5) * 0.12));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	vec3 body = mix(shallow, deep, smoothstep(0.1, 2.6, depth));
+	// (build 174) light in the shallows, dark down the deep run: the tint turns over in the first metre
+	vec3 body = mix(shallow, deep, smoothstep(0.05, 1.1, depth));
 	body *= 0.85 + 0.3 * n1;
-	// foam where it laps the shore, and white water where the river runs fast
-	// (build 162) a thin line of scum at the shore, not a white sheet over every shallow pool
-	// (QA pass 165) the water's 4 m grid stretches that line into a wide stepped cream band along every
-	// creek bank (it read as a road's edge lines), so it is only a faint hint now
-	float foam = step(0.0, depth) * (1.0 - smoothstep(0.0, 0.06, depth)) * smoothstep(0.6, 0.75, n2 + n3 * 0.3) * 0.08;
-	// (QA pass) froth on the moving water: fewer, smaller and fainter patches (they covered the
-	// ford in pale blobs)
-	foam = max(foam, flow * smoothstep(0.86, 0.98, n3 + n1 * 0.2) * 0.18);   // (QA pass 165) the canyon creek read as a road with lane marks
-	// (build 162) only a hint of the sky: a strong mirror on a see-through surface read as milky
-	// white from the driver's height
-	// (QA pass) far off, the ripples fade into the noise's small mips and the surface turns into a
-	// flat mirror at a grazing angle: the shallow swamp pools read as pale grey-white sheets. Out
-	// there it goes darker and duller (body toward the deep colour, almost no sky, no sun glint)
+	// a faint hint of scum at the edge of still water
+	float foam = step(0.0, depth) * (1.0 - smoothstep(0.0, 0.06, depth)) * smoothstep(0.6, 0.75, n2 + n3 * 0.3) * 0.08 * (1.0 - flow);
+	// (build 174) white water: round the rocks standing in a creek and where it runs thin over the bed
+	// and the shore (worked out on the map), torn into streaks that run with the water
+	float streak = smoothstep(0.5, 0.8, n2 * 0.55 + n3 * 0.6 + foam_v * 0.2);
+	foam = max(foam, foam_v * streak * 0.55);
+	foam = max(foam, flow * smoothstep(0.86, 0.98, n3 + n1 * 0.2) * 0.18);
 	float far = smoothstep(35.0, 220.0, length(VERTEX));
 	body = mix(body, deep * 1.15, 0.8 * far);
-	// (QA pass 165) the sky tint sits in the albedo, so the sun lights it too: in a shallow creek seen
-	// at a low angle it outweighed the dark body and the creek read as a pale grey road. Shallow water
-	// takes only a little of it
 	vec3 c = mix(body, sky_tint * 0.55, clamp(fres * 0.3, 0.0, 0.22) * (1.0 - 0.8 * far) * mix(0.2, 1.0, smoothstep(0.3, 1.6, depth)));
 	foam *= 1.0 - 0.6 * far;
-	ALBEDO = mix(c, mix(vec3(0.5, 0.46, 0.38), vec3(0.66, 0.64, 0.56), flow), foam);
-	// (QA pass) a softer, weaker sun glint: looking toward the sun the sharp one washed the whole
-	// ford out into a pale cream sheet
-	ROUGHNESS = mix(mix(0.34, 0.6, foam), 0.55, far);
-	// (QA pass 165) shallow running water (creeks, fords) mirrors the bright sky at a low angle
-	// through the engine's own fresnel and read as a pale grey road: rougher where it is shallow
-	ROUGHNESS = max(ROUGHNESS, mix(0.82, 0.34, smoothstep(0.25, 1.4, depth)));
-	// (QA pass 165) the engine's own sky reflection at a grazing angle scales with SPECULAR, and on a
-	// shallow creek it painted the surface the pale grey of the sky: shallow water reflects almost none
+	ALBEDO = mix(c, mix(vec3(0.5, 0.46, 0.38), vec3(0.7, 0.72, 0.68), flow), foam);
+	ROUGHNESS = mix(mix(0.34, 0.7, foam), 0.55, far);
+	ROUGHNESS = max(ROUGHNESS, mix(0.82, 0.34, smoothstep(0.25, 1.4, depth)) * (1.0 - foam * 0.3));
 	SPECULAR = mix(0.06 + fres * 0.05, 0.03, far) * mix(0.05, 1.0, smoothstep(0.4, 1.6, depth));
-	// (build 162) see-through at the edges and in the shallows, so the stones on the bed show and
-	// a ford reads as a low muddy river; the deep pools still read dark
-	// (QA pass) a touch more body in the shallows (0.38 was mostly the pale bed showing through)
-	ALPHA = clamp(mix(0.66, 0.93, smoothstep(0.04, 1.5, depth)) + fres * 0.2 + foam + far * 0.3, 0.0, 1.0);
+	// (build 174, Jesse: "semi-transparent") the bed shows through the shallows; the deep run and
+	// the pools still read dark
+	ALPHA = clamp(mix(0.5, 0.93, smoothstep(0.04, 1.2, depth)) + fres * 0.2 + foam + far * 0.3, 0.0, 1.0);
 }
 """
 
@@ -808,19 +804,25 @@ func _water() -> void:
 		var cnt: int = int(ch[3])
 		var vs := PackedVector3Array()
 		var uv := PackedVector2Array()
+		var uv2 := PackedVector2Array()
+		var cs := PackedColorArray()
 		vs.resize(cnt)
 		uv.resize(cnt)
-		var lo := Vector3(INF, INF, INF)
-		var hi := -lo
+		uv2.resize(cnt)
+		cs.resize(cnt)
+		# (build 174) eight floats a corner: position, depth, running, foam, which way it runs
 		for k in cnt:
-			var b := (off + k) * 5
-			var v := Vector3(raw[b], raw[b + 1], raw[b + 2])
-			vs[k] = v
+			var b := (off + k) * 8
+			vs[k] = Vector3(raw[b], raw[b + 1], raw[b + 2])
 			uv[k] = Vector2(raw[b + 3], raw[b + 4])
+			cs[k] = Color(raw[b + 5], 0.0, 0.0)
+			uv2[k] = Vector2(raw[b + 6], raw[b + 7])
 		var arr := []
 		arr.resize(Mesh.ARRAY_MAX)
 		arr[Mesh.ARRAY_VERTEX] = vs
 		arr[Mesh.ARRAY_TEX_UV] = uv
+		arr[Mesh.ARRAY_TEX_UV2] = uv2
+		arr[Mesh.ARRAY_COLOR] = cs
 		var nn := PackedVector3Array()
 		nn.resize(cnt)
 		nn.fill(Vector3.UP)
@@ -3413,7 +3415,7 @@ func _poles() -> void:
 			d.y = 0.0
 			d = d.normalized() if d.length() > 0.1 else Vector3(0, 0, 1)
 			var side := Vector3(d.z, 0.0, -d.x)   # the arm runs across the line
-			var lean := Vector3(rng.randf_range(-0.03, 0.03), 1.0, rng.randf_range(-0.03, 0.03)).normalized()
+			var lean := Vector3(rng.randf_range(-0.09, 0.09), 1.0, rng.randf_range(-0.09, 0.09)).normalized()   # (build 174) old poles lean
 			var b := Basis(side, lean, side.cross(lean).normalized())
 			xfs.append(Transform3D(b, pts[i]))
 			tops.append([pts[i] + lean * (ph - 0.22) - side * 1.0, pts[i] + lean * (ph - 0.22) + side * 1.0])

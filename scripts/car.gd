@@ -628,7 +628,7 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 		var col: Object = hit.collider
 		# one body with mixed ground (the off-road playground, build 160) says what is under the wheel
 		w.surface = (col.surface_at(hit.position) if col.has_method("surface_at") else col.get_meta("surface", 0)) if col else 0
-		if w.surface >= 5 or w.surface == 3:
+		if (w.surface >= 5 and w.surface <= 8) or w.surface == 3:
 			# settles in slowly at rest, digs quickly while spinning, rides a little higher rolling
 			var sk: Vector2 = SINK_MUD
 			match w.surface:
@@ -670,6 +670,10 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 			8:
 				# (build 169) deep powder: little bite, the tyre has to dig down to find any
 				w.grip = 0.36 if not mud_tyres else 0.68
+				off_road += share
+			9:
+				# (build 174, Jesse: "grip loss") the creek road's bed under the water: wet, slimy rock
+				w.grip = 0.70 if not mud_tyres else 0.78
 				off_road += share
 			_:
 				w.grip = 1.0
@@ -790,7 +794,7 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 		var sy := tan_a / tan(a_peak)
 		var fx_acc := 0.0
 		var fy_acc := 0.0
-		var loose_w: bool = w.surface >= 3   # (build 169) sand slides like the other loose ground
+		var loose_w: bool = w.surface >= 3 and w.surface != 9   # (build 169) sand slides like the other loose ground
 		var slide_w := slide if not loose_w else (MUD_SLIDE if (w.surface == 5 or w.surface == 6) else GRAVEL_SLIDE)
 		var peak_g := GRAVEL_PEAK if loose_w else 1.0
 		sy /= peak_g
