@@ -16,10 +16,25 @@ PICKS = {
     "029": ("Off_Sixer", 1.36, 0.12, 0.10),    # 6x6 flatbed
 }
 
+# Build 161: Jesse's Cars.blend (same pack) has real lifted 4x4s on big tyres. They need no crawler
+# kit, only the same turn and naming: run with a 4th argument "cars" for these picks.
+CAR_PICKS = {
+    "001": ("Off_Warden", 1.0, 0.0, 0.0),     # white expedition rig, roof lights
+    "002": ("Off_Bullhorn", 1.0, 0.0, 0.0),   # black lifted pickup, horns on the roof
+    "004": ("Off_Bruiser", 1.0, 0.0, 0.0),      # blue lifted pickup
+    "005": ("Off_Prospector", 1.0, 0.0, 0.0),   # yellow lifted wagon, red stripe
+    "006": ("Off_Yellowjacket", 1.0, 0.0, 0.0),     # yellow and black rally-raid 4x4
+    "008": ("Off_Sunburst", 1.0, 0.0, 0.0),   # yellow lifted pickup, light bar
+    "014": ("Off_Outrider", 1.0, 0.0, 0.0),     # white 4x4, red stripe, bull bar
+}
+
 a = sys.argv[sys.argv.index('--') + 1:]
 src, out_dir, out_json = a[0], a[1], a[2]
+PREFIX = "Truck_"
+if len(a) > 3 and a[3] == "cars":
+    PICKS, PREFIX = CAR_PICKS, "Car_"
 os.makedirs(out_dir, exist_ok=True)
-meta = {}
+meta = json.load(open(out_json)) if os.path.exists(out_json) else {}
 
 
 def g(v):
@@ -40,7 +55,7 @@ def bounds(objs):
 for k, (cid, S, lift, widen) in PICKS.items():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
-    name = "Truck_" + k
+    name = PREFIX + k
     with bpy.data.libraries.load(src) as (df, dt):
         dt.objects = [n for n in df.objects if n == name or n.startswith(name + "_Wheel")]
     for o in dt.objects:
@@ -128,7 +143,7 @@ for k, (cid, S, lift, widen) in PICKS.items():
 # one texture folder for all of them, each file named by its content so trucks share what is the same
 import hashlib, shutil
 os.makedirs(os.path.join(out_dir, "tex"), exist_ok=True)
-for cid in meta:
+for cid in [v[0] for v in PICKS.values()]:
     p = os.path.join(out_dir, cid + ".gltf")
     gl = json.load(open(p))
     for im in gl.get("images", []):

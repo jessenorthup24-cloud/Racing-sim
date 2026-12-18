@@ -73,10 +73,12 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
 - data/drift_targets.json: tools/calib_drift.gd.
 - Routes: tools/gen_routes.py. Circuits: tools/gen_tracks.py. Music: tools/music.
 - Freeway Loop: tools/gen_freeway.py -> data/tracks/freeway.json.
-- Off-road crawlers: tools/offroad_export.py (Blender, from Jesse's Trucks Buses.blend) and
+- Off-road crawlers: tools/offroad_export.py (Blender, from Jesse's Trucks Buses.blend, and his
+  Cars.blend with the `cars` argument, build 161) and
   tools/offroad_cars.py (cars.json entries).
 - Off-Road Playground: tools/gen_offroad.py -> data/offroad (runs pack_offroad_bins.py at the
   end); plants and rocks: tools/bake_offroad_props.gd -> assets/props/offroad.
+- Playground flags: tools/gen_offroad_flags.py -> data/offroad/flags.json.
 
 ## Asset licences
 

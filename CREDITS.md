@@ -33,3 +33,7 @@ Lines written for the game, voiced with Kokoro TTS (kokoro-onnx, Apache 2.0) and
 ## Police cars (assets/police, build 152)
 
 From the Lowpoly Vehicle Mega Pack ("Emergency & Service"), exported by tools/police_export.py.
+
+## Off-road crawlers (assets/cars/offroad)
+
+Builds 159 and 161: from Jesse's vehicle packs (Trucks Buses.blend and Cars.blend, split out of the same pack because of file size; same licence as the other cars), exported by tools/offroad_export.py. Models renamed to original names.

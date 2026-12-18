@@ -50,35 +50,50 @@ void vertex() {
 	NORMAL = nrm(UV);
 }
 void fragment() {
-	vec4 c = texture(cmap, UV);
 	vec3 n0 = texture(nmap, UV).rgb * 2.0 - 1.0;
 	vec3 wn = normalize(vec3(n0.x, sqrt(max(1.0 - n0.x * n0.x - n0.z * n0.z, 0.0)), n0.z));
+	// (build 161) cliffs: the colour map is painted from above, so on a steep face one texel runs
+	// down the whole wall as a streak. There it is read blurred, and the grain comes from the
+	// face's own side (x-y or z-y plane) in place of the top, so walls show strata and cracks
+	float steep = smoothstep(0.18, 0.5, 1.0 - wn.y);
+	vec4 c = texture(cmap, UV, steep * 3.5);
 	float kind = c.a;
-	// on steep faces the height feeds the noise too, so cliffs get grain in place of long streaks
-	vec2 q = wpos.xz + vec2(wpos.y) * (1.0 - wn.y) * 0.8;
+	vec2 side = mix(wpos.xy, wpos.zy, step(abs(wn.z), abs(wn.x)));
+	vec2 q = mix(wpos.xz, side * vec2(1.0, 1.6), steep);
 	float n1 = noise(q * 0.9);
 	float n2 = noise(q * 3.7);
-	float n3 = noise(q * 0.12);
+	float n3 = noise(wpos.xz * 0.12);
 	vec3 col = c.rgb * (0.9 + 0.2 * n3);
 	// close-up detail by the kind of ground: blades in the grass, clods in the dirt, ripples in
-	// the sand, bands in the rock, a sparkle-free grain in the snow
+	// the sand, bands in the rock
 	float grass = 1.0 - smoothstep(0.1, 0.2, kind);
-	col *= mix(1.0, 0.8 + 0.4 * n2, grass);
+	col *= mix(1.0, 0.8 + 0.4 * n2, grass * (1.0 - steep));
 	float dirt = smoothstep(0.15, 0.3, kind) * (1.0 - smoothstep(0.38, 0.46, kind));
 	col *= mix(1.0, 0.84 + 0.32 * n1 * n2 * 1.6, dirt);
 	float sand = smoothstep(0.42, 0.48, kind) * (1.0 - smoothstep(0.62, 0.7, kind));
 	float rip = sin(wpos.x * 1.7 + wpos.z * 0.9 + n1 * 5.0) * 0.5 + 0.5;
-	col *= mix(1.0, 0.93 + 0.12 * rip * (0.6 + 0.4 * n2), sand);
+	col *= mix(1.0, 0.93 + 0.12 * rip * (0.6 + 0.4 * n2), sand * (1.0 - steep));
 	float rock = smoothstep(0.68, 0.74, kind) * (1.0 - smoothstep(0.93, 0.98, kind));
-	col *= mix(1.0, (0.8 + 0.34 * n2) * (0.9 + 0.1 * sin(wpos.y * 3.1 + n1 * 6.0)), rock);
+	float band = sin(wpos.y * 2.3 + n1 * 4.0) * 0.5 + 0.5;
+	col *= mix(1.0, (0.8 + 0.34 * n2) * (0.88 + 0.14 * band), max(rock, steep));
+	// cracks: dark seams down the faces
+	float crack = smoothstep(0.62, 0.7, n1) * steep;
+	col *= 1.0 - 0.35 * crack;
+	// snow lies on the flats and drifts, not on the faces: rock shows through where it's steep
 	float snow = smoothstep(0.95, 1.0, kind);
-	col = mix(col, vec3(0.92, 0.95, 0.99) * (0.94 + 0.08 * n2), snow * 0.5);
-	col *= 1.0 - 0.2 * snow;   // keeps the snow from glaring white in the sun
-	// a little relief in the light close up
-	wn = normalize(wn + vec3(n2 - 0.5, 0.0, n1 - 0.5) * (0.18 * (1.0 - snow * 0.6)));
+	float lie = snow * (1.0 - smoothstep(0.25, 0.55, 1.0 - wn.y + (n1 - 0.5) * 0.3));
+	vec3 rockcol = vec3(0.36, 0.35, 0.37) * (0.8 + 0.4 * n2) * (0.9 + 0.12 * band);
+	col = mix(col, rockcol, snow * (1.0 - lie));
+	// the snow itself: a cool blue-white kept well under white, so the sun models it and the
+	// bloom leaves it alone; wind-crust patches and soft hollows give it something to read
+	vec3 snowcol = vec3(0.3, 0.34, 0.41) * (0.86 + 0.2 * n2) * (0.92 + 0.12 * n3);
+	snowcol = mix(snowcol, vec3(0.22, 0.27, 0.36), smoothstep(0.5, 0.75, n1) * 0.6);
+	col = mix(col, snowcol, lie);
+	// a little relief in the light close up, more on the faces
+	wn = normalize(wn + vec3(n2 - 0.5, 0.0, n1 - 0.5) * (0.18 + 0.22 * steep));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	ALBEDO = col;
-	ROUGHNESS = mix(0.95, 0.8, snow);
+	ROUGHNESS = mix(0.95, 0.7, lie);
 }
 """
 
@@ -180,6 +195,8 @@ var WN := 513
 var places := {}          # name -> Transform3D
 var _prop_mats: Array = []
 var _terrain_mat: ShaderMaterial
+const GROUND_LAYER := 1 << 12   # render layer 13: the ground, for the player's shadow decal
+var _shadow: Decal
 var _colour_tex: Texture2D
 var _q := 2
 
@@ -193,6 +210,7 @@ var _in_water := false
 
 var _tour := OS.get_environment("APEX_OFFROAD_TOUR") != ""   # test hook: a stop at each place
 var _tour_k := -1
+var _tour_order: Array = PLACE_ORDER + ["alley"]
 var _tour_t := 12.0
 var _drive := _parse_drive(OS.get_environment("APEX_OFFROAD_DRIVE"))   # test hook: "x,z;x,z;..."
 var _drive_k := 0
@@ -220,6 +238,12 @@ static func _bin(name: String) -> PackedByteArray:
 ## Test hook: drive through the waypoints with a plain steer-at-it autopilot and log the run.
 func _drive_step(delta: float) -> void:
 	_drive_t += delta
+	if _drive_t <= delta and OS.get_environment("APEX_OFFROAD_LOW") != "":
+		player.low_range = true   # test hook: start in low range
+	var wt := float(OS.get_environment("APEX_OFFROAD_WINCH")) if OS.get_environment("APEX_OFFROAD_WINCH") != "" else -1.0
+	if wt > 0.0 and _drive_t - delta < wt and _drive_t >= wt:
+		winch_toggle()   # test hook: hook the winch at this time
+		print("DRIVE winch at t %.1f: %s" % [_drive_t, "hooked" if _winch_on else "nothing"])
 	var p: Vector3 = player.global_position
 	if _drive_k >= _drive.size():
 		player.in_throttle = 0.0
@@ -299,6 +323,9 @@ func build(r) -> void:
 		var pl: Dictionary = meta.places[k]
 		var p := Vector3(pl.p[0], pl.p[1], pl.p[2])
 		places[k] = _pose(p, Vector3(pl.f[0], 0, pl.f[1]))
+	_alley()
+	_flags_build()
+	_winch_build()
 	var at := OS.get_environment("APEX_OFFROAD")
 	start_xf = places.get(at, places.camp)
 	_last_dry = start_xf
@@ -412,6 +439,7 @@ func _terrain() -> void:
 				mi.visibility_range_begin = 0.0 if k == 0 else reach[k - 1]
 				mi.visibility_range_end = reach[k]
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.layers = 1 | GROUND_LAYER
 				add_child(mi)
 
 
@@ -798,6 +826,10 @@ func _near_refill(p: Vector3) -> void:
 
 
 func _process(_delta: float) -> void:
+	if player and _shadow == null:
+		_ground_shadow()
+	if _shadow:
+		_shadow.modulate.a = 0.62 * clampf(player._shadow_fade, 0.0, 1.0)
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		var p := cam.global_position
@@ -814,6 +846,37 @@ func _process(_delta: float) -> void:
 		if a != _area:
 			_area = a
 			_area_l.text = str(meta.areas.names[a])
+
+
+## The player's contact shadow out here (build 161): the flat quad every car carries is cut by
+## bumps and ruts into a hard-edged patch, so in the playground it gives way to a decal that
+## lies over the ground's shape, on the ground only (its own layer), tilting with the car.
+func _ground_shadow() -> void:
+	var cs: MeshInstance3D = player.contact_shadow
+	if cs == null:
+		return
+	var sz: Vector2 = (cs.mesh as PlaneMesh).size
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for j in 64:
+		for i in 64:
+			var p := Vector2((i + 0.5) / 32.0 - 1.0, (j + 0.5) / 32.0 - 1.0)
+			var qd := Vector2(absf(p.x) - 0.5, absf(p.y) - 0.66)
+			var d := Vector2(maxf(qd.x, 0.0), maxf(qd.y, 0.0)).length() + minf(maxf(qd.x, qd.y), 0.0)
+			var a := 1.0 - smoothstep(-0.3, 0.38, d)
+			img.set_pixel(i, j, Color(0, 0, 0, a * a * (3.0 - 2.0 * a)))
+	_shadow = Decal.new()
+	_shadow.name = "GroundShadow"
+	_shadow.texture_albedo = ImageTexture.create_from_image(img)
+	_shadow.size = Vector3(sz.x, 3.0, sz.y)
+	_shadow.cull_mask = GROUND_LAYER
+	_shadow.upper_fade = 0.15
+	_shadow.lower_fade = 0.4
+	_shadow.distance_fade_enabled = true
+	_shadow.distance_fade_begin = 60.0
+	_shadow.distance_fade_length = 20.0
+	cs.add_sibling(_shadow)
+	_shadow.position = cs.position
+	cs.visible = false
 
 
 ## Trunks and rocks the car hits: one body per 256 m square, shapes shared between like pieces.
@@ -866,6 +929,11 @@ func _colliders() -> void:
 				cv.points = pts
 				shapes[sk] = cv
 			shape = shapes[sk]
+		# winch anchors (build 161): every trunk, and rocks big enough to hold
+		if kind == "trunk":
+			_anchor_add(p + Vector3.UP * 1.0)
+		elif s >= 1.2:
+			_anchor_add(p + Vector3.UP * 0.6 * s)
 		# straight to the physics server, before the body is in the world (each shape added to a
 		# body already in the world rebuilds it)
 		PhysicsServer3D.body_add_shape(body.get_rid(), shape.get_rid(), xf)
@@ -976,7 +1044,7 @@ func step(delta: float) -> void:
 		_tour_t -= delta
 		if _tour_t <= 0.0:
 			if _tour_k >= 0:
-				print("OFFROAD tour %s fps %d draws %d prims %d" % [PLACE_ORDER[_tour_k], Engine.get_frames_per_second(),
+				print("OFFROAD tour %s fps %d draws %d prims %d" % [_tour_order[_tour_k], Engine.get_frames_per_second(),
 					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 					RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
 				var tally := {}
@@ -991,15 +1059,21 @@ func step(delta: float) -> void:
 						tally[k] = tally.get(k, 0) + tri * mi.multimesh.instance_count
 				print("OFFROAD near tris ", tally)
 				DirAccess.make_dir_recursive_absolute("/tmp/shots")
-				get_viewport().get_texture().get_image().save_png("/tmp/shots/or_%s.png" % PLACE_ORDER[_tour_k])
+				get_viewport().get_texture().get_image().save_png("/tmp/shots/or_%s.png" % _tour_order[_tour_k])
 			_tour_k += 1
-			if _tour_k >= PLACE_ORDER.size():
+			var only := OS.get_environment("APEX_OFFROAD_ONLY").split(",", false)
+			while not only.is_empty() and _tour_k < _tour_order.size() and not _tour_order[_tour_k] in only:
+				_tour_k += 1
+			if _tour_k >= _tour_order.size():
 				_tour = false
+				get_tree().quit()   # (build 161) the tour is a test run: done
 			else:
 				_tour_t = float(OS.get_environment("APEX_OFFROAD_TOUR"))
-				player.reset_to(places[PLACE_ORDER[_tour_k]])
+				player.reset_to(places[_tour_order[_tour_k]])
 	if _drive.size() > 0:
 		_drive_step(delta)
+	_winch_step(delta)
+	_flags_step(delta)
 	var p: Vector3 = player.global_position
 	var lv := water_at(p.x, p.z)
 	var gh := height_at(p.x, p.z)
@@ -1076,6 +1150,9 @@ func build_hud(root: Control) -> void:
 	v.add_child(_area_l)
 	_alt_l = UI.label("", 14, UI.MUTED, UI.body(500))
 	v.add_child(_alt_l)
+	_flag_l = UI.label("", 14, Color(1.0, 0.8, 0.3), UI.body(600))
+	v.add_child(_flag_l)
+	_flags_label()
 	v.add_child(UI.spacer(0, 4))
 	var go := _btn("Places", func(): _grid.visible = not _grid.visible)
 	v.add_child(go)
@@ -1092,6 +1169,22 @@ func build_hud(root: Control) -> void:
 		_grid.add_child(_btn(PLACE_NAMES[k], func():
 			_grid.visible = false
 			_teleport(places[key])))
+	if places.has("alley"):
+		_grid.add_child(_btn("Boulder Alley", func():
+			_grid.visible = false
+			_teleport(places.alley)))
+	# winch and low range (build 161): right side, under the map, above the handbrake
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	col.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	col.position = Vector2(-146, 268)
+	root.add_child(col)
+	_winch_b = _btn("WINCH", winch_toggle)
+	_low_b = _btn("4LO", low_toggle)
+	for b in [_winch_b, _low_b]:
+		b.custom_minimum_size = Vector2(118, 46)
+		col.add_child(b)
+	_winch_style()
 	# a map of the country round the car, top right, in place of the circuit map
 	_map = Control.new()
 	_map.custom_minimum_size = Vector2(176, 176)
@@ -1140,6 +1233,14 @@ func _draw_map() -> void:
 		var q := Vector2((pl.p[0] - p.x) / view + 0.5, (pl.p[2] - p.z) / view + 0.5) * s
 		if q.x > 4 and q.y > 4 and q.x < s.x - 4 and q.y < s.y - 4:
 			_map.draw_circle(q, 3.5, Color(1.0, 0.85, 0.3))
+	# flags still to take: little pennants
+	for f in _flags:
+		if f.back_at >= 0.0:
+			continue
+		var q := Vector2((f.p.x - p.x) / view + 0.5, (f.p.z - p.z) / view + 0.5) * s
+		if q.x > 6 and q.y > 10 and q.x < s.x - 6 and q.y < s.y - 4:
+			_map.draw_line(q, q - Vector2(0, 10), Color(1, 1, 1), 1.5)
+			_map.draw_colored_polygon(PackedVector2Array([q - Vector2(0, 10), q + Vector2(7, -7.5), q - Vector2(0, 5)]), Color(1.0, 0.75, 0.1))
 	# the car: an arrow pointing where it faces
 	var f: Vector3 = -player.global_transform.basis.z
 	var a := Vector2(f.x, f.z).normalized() if Vector2(f.x, f.z).length() > 0.01 else Vector2(0, -1)
@@ -1147,3 +1248,495 @@ func _draw_map() -> void:
 	var r := Vector2(-a.y, a.x)
 	_map.draw_colored_polygon(PackedVector2Array([c + a * 9.0, c - a * 6.0 + r * 6.0, c - a * 3.0, c - a * 6.0 - r * 6.0]), UI.ACCENT)
 	_map.draw_rect(Rect2(Vector2.ZERO, s), Color(1, 1, 1, 0.25), false, 2.0)
+
+
+# ------------------------------------------------------------------------ Boulder Alley (build 161)
+## Jesse: "I want some real rock crawler action". A crawl course west of the Rock Garden: 90 m of
+## boulders that the tyres have to climb, not dodge. Every boulder is a sphere half sunk in the
+## ground (a round collider the tyres can roll up, unlike the sharp hulls of the scattered rocks),
+## drawn as a lumpy low-poly rock of the same size. Small "baby heads" first, then big steps between
+## walls of boulders, then a staircase of three huge half-buried rocks up to a summit flag.
+const ALLEY_START := Vector3(404.0, 0.0, 2.0)
+const ALLEY_DIR := Vector3(-1.0, 0.0, 0.0)
+const ALLEY_LEN := 90.0
+var _alley_top := Vector3.ZERO
+
+
+func _rock_mesh(seed: int) -> ArrayMesh:
+	# an icosphere, two splits, pushed in and out a little, flat-shaded with a darker foot
+	var t := (1.0 + sqrt(5.0)) / 2.0
+	var vs: Array[Vector3] = [Vector3(-1, t, 0), Vector3(1, t, 0), Vector3(-1, -t, 0), Vector3(1, -t, 0),
+		Vector3(0, -1, t), Vector3(0, 1, t), Vector3(0, -1, -t), Vector3(0, 1, -t),
+		Vector3(t, 0, -1), Vector3(t, 0, 1), Vector3(-t, 0, -1), Vector3(-t, 0, 1)]
+	for i in vs.size():
+		vs[i] = vs[i].normalized()
+	var fs := [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2],
+		[10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11],
+		[6, 2, 10], [8, 6, 7], [9, 8, 1]]
+	for _s in 2:
+		var mid := {}
+		var nf := []
+		for f in fs:
+			var m := []
+			for e in 3:
+				var a: int = f[e]
+				var b: int = f[(e + 1) % 3]
+				var key := Vector2i(mini(a, b), maxi(a, b))
+				if not mid.has(key):
+					vs.append(((vs[a] + vs[b]) * 0.5).normalized())
+					mid[key] = vs.size() - 1
+				m.append(mid[key])
+			nf.append([f[0], m[0], m[2]])
+			nf.append([f[1], m[1], m[0]])
+			nf.append([f[2], m[2], m[1]])
+			nf.append([m[0], m[1], m[2]])
+		fs = nf
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7700 + seed
+	var squash := Vector3(rng.randf_range(0.9, 1.1), rng.randf_range(0.8, 0.95), rng.randf_range(0.9, 1.1))
+	var ph := Vector3(rng.randf() * 9.0, rng.randf() * 9.0, rng.randf() * 9.0)
+	for i in vs.size():
+		var v: Vector3 = vs[i]
+		var bump := 0.035 * sin(v.x * 5.0 + ph.x) * sin(v.y * 4.0 + ph.y) + 0.03 * sin(v.z * 7.0 + ph.z) + rng.randf_range(-0.012, 0.03)
+		vs[i] = v * (1.0 + bump) * squash
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := Color(0.62, 0.42, 0.29)
+	for f in fs:
+		var a: Vector3 = vs[f[0]]
+		var b: Vector3 = vs[f[1]]
+		var c: Vector3 = vs[f[2]]
+		var n := (b - a).cross(c - a).normalized()
+		var y := (a.y + b.y + c.y) / 3.0
+		var k := 0.82 + 0.22 * rng.randf() + 0.12 * clampf(y, -1.0, 1.0)
+		var col := Color(base.r * k, base.g * k, base.b * k)
+		if n.y > 0.6:
+			col = col.lerp(Color(0.74, 0.6, 0.45), 0.35)   # sun-bleached tops
+		st.set_color(col)
+		st.set_normal(n)
+		st.add_vertex(a)
+		st.set_normal(n)
+		st.add_vertex(c)
+		st.set_normal(n)
+		st.add_vertex(b)
+	return st.commit()
+
+
+func _alley() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 161
+	var fwd := ALLEY_DIR.normalized()
+	var side := Vector3(-fwd.z, 0.0, fwd.x)
+	var rocks := []   # [centre, radius]
+	var add := func(t: float, s: float, r: float, sink: float) -> void:
+		var p := ALLEY_START + fwd * t + side * s
+		var g := height_at(p.x, p.z)
+		rocks.append([Vector3(p.x, g - r * sink, p.z), r])
+	# walls of big boulders down both sides
+	var t := 4.0
+	while t < ALLEY_LEN - 4.0:
+		for sd in [-1.0, 1.0]:
+			var r := rng.randf_range(1.5, 2.6)
+			add.call(t + rng.randf_range(-1.0, 1.0), sd * (6.8 + r * 0.5 + rng.randf_range(-0.4, 0.6)), r, rng.randf_range(0.25, 0.45))
+		t += rng.randf_range(3.2, 4.6)
+	# baby heads: a field of small rocks, close enough that the wheels ride over them
+	t = 8.0
+	while t < 30.0:
+		var s := -4.8 + rng.randf_range(0.0, 1.4)
+		while s < 4.8:
+			var r := rng.randf_range(0.38, 0.72)
+			add.call(t + rng.randf_range(-0.6, 0.6), s, r, rng.randf_range(0.2, 0.4))
+			s += r * 2.0 + rng.randf_range(0.3, 1.3)
+		t += rng.randf_range(1.6, 2.4)
+	# big steps: boulders to climb over, a line to pick between them. Sunk past half so the faces
+	# are about 50 degrees: steep enough to need low range, not a wall
+	t = 33.0
+	while t < 54.0:
+		var n := rng.randi_range(2, 3)
+		for i in n:
+			var r := rng.randf_range(0.95, 1.6)
+			add.call(t + rng.randf_range(-0.8, 0.8), lerpf(-4.0, 4.0, (i + rng.randf_range(0.2, 0.8)) / n), r, rng.randf_range(0.56, 0.64))
+		t += rng.randf_range(3.6, 4.6)
+	# the staircase: four ledges, each 0.75 m above the last. Big rocks sunk deep and overlapping, so
+	# the top of one runs onto the face of the next; every face is about 35 degrees
+	var top := 0.0
+	var st_r := 4.2
+	var g0 := height_at(ALLEY_START.x + fwd.x * 58.0, ALLEY_START.z + fwd.z * 58.0)
+	for k in 4:
+		top += 0.75
+		var tt := 60.0 + k * 3.5
+		var p := ALLEY_START + fwd * tt + side * rng.randf_range(-0.4, 0.4)
+		rocks.append([Vector3(p.x, g0 + top - st_r, p.z), st_r])
+		if k == 0:
+			for i in 3:   # small rocks at the foot, a lip to catch the front wheels
+				add.call(tt - 3.6 - rng.randf_range(0.0, 0.6), -2.6 + i * 2.6 + rng.randf_range(-0.5, 0.5), rng.randf_range(0.5, 0.7), 0.45)
+	# close the sides of the staircase, so the ledges are the way up and not a lap round them
+	for k in 6:
+		for sd in [-1.0, 1.0]:
+			var r := rng.randf_range(1.9, 2.4)
+			var p: Vector3 = ALLEY_START + fwd * (57.0 + k * 3.4) + side * sd * (4.6 + r * 0.55)
+			rocks.append([Vector3(p.x, height_at(p.x, p.z) - r * 0.2, p.z), r])
+	# the top: one more flat-topped rock past the last ledge, where the summit flag stands
+	var tp := ALLEY_START + fwd * (60.0 + 4 * 3.5)
+	rocks.append([Vector3(tp.x, g0 + top - 4.2, tp.z), 4.2])
+	_alley_top = Vector3(tp.x, g0 + top + 0.1, tp.z)
+	# the way down: a lower slab behind the top, so it's a step down and not a three metre drop
+	var dn := ALLEY_START + fwd * (60.0 + 4 * 3.5 + 4.6)
+	rocks.append([Vector3(dn.x, g0 + 1.5 - 5.5, dn.z), 5.5])
+	# meshes: four rock shapes, one MultiMesh each
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.95
+	mat.vertex_color_is_srgb = true   # the colours are picked as sRGB; read as linear they bleached white
+	Toon.std(mat, false)
+	var sets := []
+	for k in 4:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = _rock_mesh(k)
+		sets.append([mm, []])
+	for i in rocks.size():
+		sets[i % 4][1].append(rocks[i])
+	for e in sets:
+		var mm: MultiMesh = e[0]
+		mm.instance_count = e[1].size()
+		for i in e[1].size():
+			var c: Vector3 = e[1][i][0]
+			var r: float = e[1][i][1]
+			var yaw := rng.randf() * TAU
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * r * 1.03), c))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _q >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 420.0
+		mi.layers = 1 | GROUND_LAYER   # the car's shadow lies on them too
+		add_child(mi)
+	# colliders: spheres, hard rock underfoot
+	var body := StaticBody3D.new()
+	body.name = "BoulderAlley"
+	body.set_meta("surface", 0)
+	for rk in rocks:
+		var sh := SphereShape3D.new()
+		sh.radius = rk[1]
+		_col_shapes["alley%d" % _col_shapes.size()] = sh
+		PhysicsServer3D.body_add_shape(body.get_rid(), sh.get_rid(), Transform3D(Basis(), rk[0]))
+		if float(rk[1]) > 1.4:
+			_anchor_add(rk[0] + Vector3.UP * float(rk[1]) * 0.6)
+	add_child(body)
+	# the way in: a sign and a place to start from
+	var gate := ALLEY_START - fwd * 4.0 + side * 6.0
+	_post(Vector3(gate.x, height_at(gate.x, gate.z), gate.z), "Boulder Alley")
+	var sp := ALLEY_START - fwd * 9.0
+	places["alley"] = _pose(Vector3(sp.x, 0.0, sp.z), fwd)
+	print("OFFROAD alley: %d rocks" % rocks.size())
+
+
+# ------------------------------------------------------------------------------ the winch (161)
+## Jesse: "add a winch". Tap WINCH (or D-pad left, or H): the line goes from the front bumper to
+## the nearest tree trunk or big rock within reach ahead of the truck, and reels in at a walking
+## pace, pulling the truck up whatever it is stuck on. Tap again to let go; it lets go by itself
+## once the truck is close to the anchor. The pull is capped near the truck's own weight.
+const WINCH_REACH := 32.0
+const WINCH_SPEED := 1.3     # m/s the line comes in
+const WINCH_MAX_G := 1.15    # strongest pull, in the truck's weight
+var _anchors := {}           # Vector2i 32 m cell -> [Vector3]
+var _winch_on := false
+var _winch_at := Vector3.ZERO
+var _winch_len := 0.0
+var _cable: MeshInstance3D
+var _hook: MeshInstance3D
+var _winch_b: Button
+var _low_b: Button
+
+
+func _anchor_add(p: Vector3) -> void:
+	var key := Vector2i(int(floor(p.x / 32.0)), int(floor(p.z / 32.0)))
+	if not _anchors.has(key):
+		_anchors[key] = []
+	_anchors[key].append(p)
+
+
+func _winch_point() -> Vector3:
+	var front: float = float(player.spec.dims.front)
+	return player.global_transform * Vector3(0.0, 0.75, -front + 0.15)
+
+
+func _winch_find() -> Vector3:
+	var h := _winch_point()
+	var f: Vector3 = -player.global_transform.basis.z
+	f = Vector3(f.x, 0.0, f.z).normalized()
+	var best := Vector3.INF
+	var best_s := INF
+	var ck := Vector2i(int(floor(h.x / 32.0)), int(floor(h.z / 32.0)))
+	for dj in range(-1, 2):
+		for di in range(-1, 2):
+			for a in _anchors.get(ck + Vector2i(di, dj), []):
+				var d: Vector3 = a - h
+				var dist := d.length()
+				if dist < 3.5 or dist > WINCH_REACH:
+					continue
+				var flat := Vector3(d.x, 0.0, d.z).normalized()
+				var c := flat.dot(f)
+				if c < 0.35:   # ahead of the truck, give or take 70 degrees
+					continue
+				var s := dist * (1.6 - c)
+				if s < best_s:
+					best_s = s
+					best = a
+	return best
+
+
+func winch_toggle() -> void:
+	if player == null or race.phase != "racing":
+		return
+	if _winch_on:
+		_winch_release()
+		return
+	var a := _winch_find()
+	if a == Vector3.INF:
+		if race.hud:
+			race.hud.show_message("Nothing to hook", "Face a tree or a big rock within 30 m", 2.0)
+		return
+	_winch_on = true
+	_winch_at = a
+	_winch_len = (a - _winch_point()).length() + 0.3
+	_cable.visible = true
+	_hook.visible = true
+	get_node("/root/Sfx").ui("others", "impact_wrench_01", -10.0, 0.8)
+	_winch_style()
+
+
+func _winch_release() -> void:
+	_winch_on = false
+	if _cable:
+		_cable.visible = false
+		_hook.visible = false
+	_winch_style()
+
+
+func _winch_build() -> void:
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color(0.16, 0.16, 0.17)
+	steel.metallic = 0.6
+	steel.roughness = 0.45
+	_cable = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.025
+	cm.bottom_radius = 0.025
+	cm.height = 1.0
+	cm.radial_segments = 6
+	cm.rings = 1
+	cm.material = steel
+	_cable.mesh = cm
+	_cable.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cable.visible = false
+	add_child(_cable)
+	_hook = MeshInstance3D.new()
+	var strap := TorusMesh.new()
+	strap.inner_radius = 0.32
+	strap.outer_radius = 0.42
+	var yellow := StandardMaterial3D.new()
+	yellow.albedo_color = Color(0.95, 0.72, 0.1)
+	Toon.std(yellow, false)
+	strap.material = yellow
+	_hook.mesh = strap
+	_hook.visible = false
+	add_child(_hook)
+
+
+func _winch_step(delta: float) -> void:
+	if not _winch_on:
+		return
+	var h := _winch_point()
+	var d := _winch_at - h
+	var dist := d.length()
+	if dist < 3.0:
+		_winch_release()
+		if race.hud:
+			race.hud.show_message("Winched up", "", 1.2)
+		return
+	_winch_len = maxf(_winch_len - WINCH_SPEED * delta, 2.5)
+	var dir := d / dist
+	if dist > _winch_len:
+		var m: float = player.mass
+		var along: float = player.linear_velocity.dot(dir)
+		var f := clampf((dist - _winch_len) * m * 22.0 - along * m * 2.5, 0.0, m * 9.8 * WINCH_MAX_G)
+		player.apply_force(dir * f, h - player.global_position)
+		if dist - _winch_len > 4.0:
+			# the truck is held fast: the line would part, so let it go
+			_winch_release()
+			if race.hud:
+				race.hud.show_message("Line slipped", "Try another anchor", 1.6)
+			return
+	# draw the line, bumper to anchor
+	var mid := (h + _winch_at) * 0.5
+	var up := dir
+	var x := up.cross(Vector3.UP if absf(up.y) < 0.95 else Vector3.RIGHT).normalized()
+	var z := x.cross(up)
+	_cable.global_transform = Transform3D(Basis(x, up * dist, z), mid)
+	_hook.global_transform = Transform3D(Basis(Vector3.UP, 0.0), _winch_at)
+
+
+func low_toggle() -> void:
+	if player == null:
+		return
+	player.low_range = not player.low_range
+	if race.hud:
+		race.hud.show_message("Low range" if player.low_range else "High range", "Crawl speed, first gear, hill hold" if player.low_range else "", 1.4)
+	_winch_style()
+
+
+func _winch_style() -> void:
+	for e in [[_winch_b, _winch_on], [_low_b, player != null and player.low_range]]:
+		var b: Button = e[0]
+		if b == null:
+			continue
+		b.modulate = Color(1.0, 0.82, 0.3) if e[1] else Color(1, 1, 1)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventJoypadButton and event.pressed:
+		if event.button_index == JOY_BUTTON_DPAD_LEFT:
+			winch_toggle()
+		elif event.button_index == JOY_BUTTON_DPAD_RIGHT:
+			low_toggle()
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_H:
+			winch_toggle()
+		elif event.physical_keycode == KEY_L:
+			low_toggle()
+
+
+# ------------------------------------------------------------------------------ the flags (161)
+## Jesse: "flags around the map for players to collect in specifically difficult-to-reach places.
+## Each flag awards them money. These respawn every session or every 10 minutes." Spots come from
+## data/offroad/flags.json (tools/gen_offroad_flags.py: summits and ledges whose easiest way up is
+## 21 to 37 degrees) plus the top of Boulder Alley. Each is a pole with a waving pennant and a soft
+## light beam above it to spot from afar; drive within 4.5 m to take it. Worth $1,500 to $3,000 by
+## how hard it is to get to; back 10 minutes after it is taken, and all back on the next visit.
+const FLAG_RESPAWN := 600.0
+const FLAG_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 col : source_color = vec4(1.0, 0.75, 0.1, 1.0);
+void vertex() {
+	float k = UV.x;
+	VERTEX.z += sin(TIME * 5.0 - k * 6.0) * 0.16 * k;
+	VERTEX.y += sin(TIME * 3.3 - k * 4.0) * 0.05 * k;
+}
+void fragment() {
+	ALBEDO = col.rgb * (0.85 + 0.15 * UV.y);
+}
+"""
+const BEAM_SHADER := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform vec4 col : source_color = vec4(1.0, 0.8, 0.25, 1.0);
+void fragment() {
+	float up = 1.0 - UV.y;
+	float d = length(VERTEX);
+	float near = smoothstep(14.0, 45.0, d);
+	ALBEDO = col.rgb * 0.5 * (1.0 - up) * near * (0.75 + 0.25 * sin(TIME * 2.0));
+}
+"""
+var _flags: Array = []        # {p, pay, node, back_at}
+var _flag_l: Label
+var _flag_t := 0.0
+
+
+func _flags_build() -> void:
+	var list: Array = []
+	if FileAccess.file_exists("res://data/offroad/flags.json"):
+		list = JSON.parse_string(FileAccess.get_file_as_string("res://data/offroad/flags.json"))
+	var spots := []
+	for f in list:
+		var p := Vector3(f.p[0], f.p[1], f.p[2])
+		var hard := clampf((float(f.get("slope", 25.0)) - 12.0) / 25.0, 0.0, 1.0)
+		spots.append([p, int(round((1500.0 + 1500.0 * hard) / 100.0) * 100)])
+	if _alley_top != Vector3.ZERO:
+		spots.append([_alley_top, 3000])
+	var pole_m := CylinderMesh.new()
+	pole_m.top_radius = 0.05
+	pole_m.bottom_radius = 0.06
+	pole_m.height = 4.2
+	pole_m.radial_segments = 8
+	var white := StandardMaterial3D.new()
+	white.albedo_color = Color(0.92, 0.92, 0.9)
+	Toon.std(white, false)
+	pole_m.material = white
+	var cloth := PlaneMesh.new()
+	cloth.size = Vector2(1.6, 1.0)
+	cloth.subdivide_width = 8
+	cloth.orientation = PlaneMesh.FACE_Z
+	var csh := Shader.new()
+	csh.code = FLAG_SHADER
+	var cm := ShaderMaterial.new()
+	cm.shader = csh
+	cloth.material = cm
+	var beam := CylinderMesh.new()
+	beam.top_radius = 0.9
+	beam.bottom_radius = 0.35
+	beam.height = 46.0
+	beam.radial_segments = 10
+	beam.cap_top = false
+	beam.cap_bottom = false
+	var bsh := Shader.new()
+	bsh.code = BEAM_SHADER
+	var bm := ShaderMaterial.new()
+	bm.shader = bsh
+	beam.material = bm
+	for s in spots:
+		var p: Vector3 = s[0]
+		p.y = height_at(p.x, p.z) if s[1] != 3000 else p.y
+		var n := Node3D.new()
+		n.position = p
+		var pole := MeshInstance3D.new()
+		pole.mesh = pole_m
+		pole.position = Vector3.UP * 2.1
+		n.add_child(pole)
+		var c := MeshInstance3D.new()
+		c.mesh = cloth
+		c.position = Vector3(0.82, 3.55, 0.0)
+		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(c)
+		var b := MeshInstance3D.new()
+		b.mesh = beam
+		b.position = Vector3.UP * 27.0
+		b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		b.visibility_range_end = 900.0
+		n.add_child(b)
+		add_child(n)
+		_flags.append({"p": p, "pay": s[1], "node": n, "back_at": -1.0})
+	print("OFFROAD flags: %d" % _flags.size())
+
+
+func _flags_step(delta: float) -> void:
+	_flag_t += delta
+	var p: Vector3 = player.global_position
+	for f in _flags:
+		if f.back_at >= 0.0:
+			if _flag_t >= f.back_at:
+				f.back_at = -1.0
+				f.node.visible = true
+			continue
+		if p.distance_to(f.p + Vector3.UP * 0.8) < 4.5:
+			f.back_at = _flag_t + FLAG_RESPAWN
+			f.node.visible = false
+			var game = race.game if race.get("game") != null else null
+			if game:
+				game.add_money(int(f.pay))
+			get_node("/root/Sfx").ui("racing", "cash_in", -4.0)
+			if race.hud:
+				race.hud.show_message("Flag  +$" + preload("res://scripts/game.gd").fmt_money(int(f.pay)), "Back in 10 minutes", 2.2, UI.ACCENT)
+	_flags_label()
+
+
+func _flags_label() -> void:
+	if _flag_l == null:
+		return
+	var got := 0
+	for f in _flags:
+		if f.back_at >= 0.0:
+			got += 1
+	_flag_l.text = "Flags %d / %d" % [got, _flags.size()]

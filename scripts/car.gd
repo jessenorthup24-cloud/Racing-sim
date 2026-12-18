@@ -548,6 +548,8 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 		var wl: Wheel = wheels[axle * 2]
 		var wr: Wheel = wheels[axle * 2 + 1]
 		var arb: float = spec.arb_f if axle == 0 else spec.arb_r * _rear_roll_trim
+		if low_range:
+			arb *= 0.25   # low range disconnects the sway bars, so the axles twist and every tyre keeps its weight
 		var roll := (wl.comp - wr.comp) * wl.k * arb * 1.2
 		for side in 2:
 			var w: Wheel = wl if side == 0 else wr
@@ -896,6 +898,12 @@ func _drift_update(st: PhysicsDirectBodyState3D, dt: float, lv: Vector3, av: Vec
 var _driven_cache: Array = []
 var _rear_axles := 1          # 2 on a six-wheeler (build 159)
 var mud_tyres := false        # crawlers' tyres keep their bite on grass, sand and gravel
+## Low range (build 161, the Off-Road Playground's 4LO button): every ratio 2.7 times shorter,
+## held in first, the throttle sets a walking crawl speed, and the brakes hold the truck still on a
+## slope when both pedals are off, so it can be inched up a rock without rolling back.
+const LOW_RANGE := 4.0
+const CRAWL_SPEED := 3.2   # m/s with the throttle flat in low range
+var low_range := false
 
 
 ## The wheels the engine drives (made once; the drive layout doesn't change in a race).
@@ -914,9 +922,10 @@ func _driven_wheels() -> Array:
 func _ratio() -> float:
 	if gear == 0 or shift_timer > 0.0:
 		return 0.0
+	var lr := LOW_RANGE if low_range else 1.0
 	if gear < 0:
-		return -3.2 if not spec.electric else -1.0 * spec.gears[0]
-	return spec.gears[clampi(gear - 1, 0, spec.gears.size() - 1)]
+		return (-3.2 if not spec.electric else -1.0 * spec.gears[0]) * lr
+	return spec.gears[clampi(gear - 1, 0, spec.gears.size() - 1)] * lr
 
 
 func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
@@ -984,7 +993,7 @@ func _engine(dt: float, wheel_rpm: float, ratio: float) -> float:
 	if thr < 0.05 and not cut and ratio != 0.0 and coupled > idle * 1.3 + 200.0:
 		t -= t_peak * (0.10 + 0.18 * x) * (0.4 if spec.electric else 1.0)
 	# automatic gearbox, judged on the revs the wheels give in each gear
-	if auto_gears and gear > 0 and not spec.electric and _since_shift > 0.35:
+	if auto_gears and gear > 0 and not spec.electric and _since_shift > 0.35 and not low_range:
 		var n: int = spec.gears.size()
 		var up_rpm := red * lerpf(0.72, 0.965, clampf(throttle_eff * 1.3, 0.0, 1.0))
 		var road_rpm := absf(speed) / _drive_radius() * 60.0 / TAU
@@ -1007,11 +1016,12 @@ func _drive_radius() -> float:
 
 
 func _gear_ratio(g: int) -> float:
+	var lr := LOW_RANGE if low_range else 1.0
 	if g < 0:
-		return -3.2 if not spec.electric else -float(spec.gears[0])
+		return (-3.2 if not spec.electric else -float(spec.gears[0])) * lr
 	if g == 0:
 		return 0.0
-	return spec.gears[clampi(g - 1, 0, spec.gears.size() - 1)]
+	return spec.gears[clampi(g - 1, 0, spec.gears.size() - 1)] * lr
 
 
 func _shift(g: int) -> void:
@@ -1050,7 +1060,7 @@ func _split_torque(t_axle: float) -> void:
 			for ax in _rear_axles:
 				_axle_torque(1 + ax, t_axle / _rear_axles, lsd)
 		_:
-			if mud_tyres:
+			if mud_tyres or low_range:
 				# crawler: locked centre and transfer case, so each axle pulls with the weight it carries
 				var loads := []
 				var tot := 0.0
@@ -1081,6 +1091,15 @@ func _axle_torque(axle: int, t: float, lsd: float) -> void:
 	var wr: Wheel = wheels[axle * 2 + 1]
 	var diffw := wl.omega - wr.omega
 	# open diff splits evenly; the LSD moves torque toward the slower wheel
+	if low_range:
+		# low range locks the axle: the torque goes with the weight, so a wheel in the air can't
+		# spin away with it (build 161)
+		var fl := maxf(wl.fz, 0.0)
+		var fr := maxf(wr.fz, 0.0)
+		var sh := fl / (fl + fr) if fl + fr > 100.0 else 0.5
+		wl.drive_t = t * sh
+		wr.drive_t = t * (1.0 - sh)
+		return
 	var lock := clampf(diffw * lsd * 120.0, -absf(t) * 0.45, absf(t) * 0.45)
 	wl.drive_t = t * 0.5 - lock
 	wr.drive_t = t * 0.5 + lock
@@ -1186,6 +1205,17 @@ func _update_controls(dt: float) -> void:
 		else:
 			thr = in_brake
 			brk = 0.0
+	if low_range:
+		# low range: first only, the pedal asks for a crawl speed, the brakes hold on a slope
+		if gear > 1:
+			gear = 1
+			pending_gear = 1
+			shift_timer = 0.0
+		var want := CRAWL_SPEED * thr
+		if thr > 0.02 and absf(speed) > want:
+			thr *= clampf(1.0 - (absf(speed) - want) * 1.5, 0.0, 1.0)
+		if thr < 0.03 and brk < 0.03 and absf(speed) < 1.2 and not frozen_input:
+			brk = 0.55
 	in_brake = brk
 	# traction control: trims engine torque when the driven tyres' combined slip passes the peak
 	tc_active = false

@@ -662,7 +662,9 @@ func _build() -> void:
 		if hud.map:
 			hud.map.visible = false
 		hud.fps_l.position.y = 150
-	if not cfg.mode in ["drift", "drag", "freeway"]:
+	# (build 161) no style points in the Off-Road Playground: no one to pass out there, and the
+	# counter popped up for nothing while crawling
+	if not cfg.mode in ["drift", "drag", "freeway"] and cfg.track != "offroad":
 		skill = preload("res://scripts/skill_chain.gd").new()
 		skill.name = "Skill"
 		hud.root.add_child(skill)

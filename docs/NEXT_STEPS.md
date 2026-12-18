@@ -2,7 +2,7 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 160 is 161. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
+Next free build after 161 is 162. Builds 133 to 141 are shipped and merged into main (merge later builds when Jesse says) (OTA packs need no signing key:
 export the 0.2.0 base pack from 72828f0 with --export-pack, then --export-patch against it).
 
 ## OTA packs are close to GitHub's 100 MB file limit
@@ -17,6 +17,10 @@ Each OTA pack holds every file changed since the 0.2.0 base, so it only grows: b
 ## Freeway fixes (builds 156-157): check on the phone
 
 The Escaped banner now sits on the left under the score, and police damage only marks the paint. All 16 exits are drivable and the barrier has no gaps. The car's collision box is 90% of the body width in every mode (left as is).
+
+## Crawling, winch and flags (build 161): check on the phone
+
+Whether Boulder Alley's staircase feels right in low range with a thumb on the throttle (the autopilot gets up it tilted steeply; the ledges are four rocks of radius 4.2 in offroad_park.gd _alley), how strong the winch feels (WINCH_MAX_G), and whether $1,500 to $3,000 a flag is right for the economy. Snowcap Peak still reads pale and hazy on the test box; darker snow albedo barely changed it, so it is likely the glow or sky light at that height rather than the snow colour.
 
 ## Off-Road Playground (build 160): check on the phone
 

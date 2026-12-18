@@ -16,6 +16,14 @@ CARS = {
     'Off_Hauler':     ('Ironwood Hauler 4x4', 'Ironwood', 3900, 300, 4200, 0.55, 1.00, 1.10, 1.20, 0.33, 33.0, 0.36),
     'Off_Sixer':      ('Krag Sixer 6x6', 'Krag', 3700, 310, 4300, 0.46, 0.96, 1.15, 1.25, 0.34, 34.0, 0.48),
     'Off_Timberline': ('Krag Timberline 6x6', 'Krag', 4300, 330, 4100, 0.45, 1.04, 1.10, 1.20, 0.34, 33.0, 0.62),
+    # build 161: real lifted 4x4s from Jesse's Cars.blend (the same pack), already on big tyres
+    'Off_Warden':       ('Ridgeback Warden XL', 'Ridgeback', 3000, 300, 4800, 0.52, 1.10, 1.15, 1.25, 0.36, 34.0, 0.58),
+    'Off_Bullhorn':     ('Mesa Bullhorn', 'Mesa', 2600, 280, 5200, 0.56, 0.98, 1.20, 1.30, 0.32, 35.0, 0.60),
+    'Off_Bruiser':      ('Ironwood Bruiser', 'Ironwood', 2500, 260, 5400, 0.55, 0.96, 1.20, 1.30, 0.32, 36.0, 0.50),
+    'Off_Prospector':   ('Ridgeback Prospector', 'Ridgeback', 2300, 230, 5400, 0.54, 0.94, 1.25, 1.35, 0.30, 36.0, 0.46),
+    'Off_Yellowjacket': ('Krag Yellowjacket', 'Krag', 2200, 320, 6200, 0.50, 0.90, 1.40, 1.50, 0.34, 34.0, 0.70),
+    'Off_Sunburst':     ('Mesa Sunburst', 'Mesa', 2550, 270, 5200, 0.56, 1.00, 1.20, 1.30, 0.32, 35.0, 0.52),
+    'Off_Outrider':     ('Ironwood Outrider', 'Ironwood', 2250, 220, 5600, 0.53, 0.90, 1.25, 1.35, 0.30, 37.0, 0.48),
 }
 
 cars = [c for c in json.load(open('data/cars.json')) if not c['id'].startswith('Off_')]
