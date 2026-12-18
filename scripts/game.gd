@@ -12,7 +12,7 @@ const CarRims = preload("res://scripts/car_rims.gd")
 const Toon = preload("res://scripts/toon.gd")
 const Trophies = preload("res://scripts/trophies.gd")
 const SAVE_PATH := "user://save.json"
-const VERSION := "0.3.0"
+const VERSION := "0.4.0"
 const FPS := 30   # locked, evenly paced (update 77: not a setting any more)
 ## Layout revision of the circuits. Build 10 moved apart road sections that overlapped on these
 ## layouts, so lap records and ghosts set on the old shapes are dropped once.
