@@ -1,4 +1,5 @@
 extends Camera3D
+const Prof := preload("res://scripts/prof.gd")
 ## Chase, close chase, hood, bumper and cockpit cameras with speed-sensitive field of view and shake.
 
 const Cockpit = preload("res://scripts/cockpit.gd")
@@ -180,6 +181,15 @@ func _desired() -> Vector3:
 
 
 func _physics_process(delta: float) -> void:
+	if Prof.on:
+		var _p0 := Time.get_ticks_usec()
+		_physics_process_body(delta)
+		Prof.add("cam", Time.get_ticks_usec() - _p0)
+		return
+	_physics_process_body(delta)
+
+
+func _physics_process_body(delta: float) -> void:
 	if target == null:
 		return
 	var car = target

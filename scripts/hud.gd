@@ -49,6 +49,8 @@ var _msg_t := 0.0
 var _lights_on := 0
 var _lights_green := false
 var _tick := 0.0
+var _dial_sig := []        # what the dial last drew (perf pass, build 164)
+var _tags_drawn := false   # a name tag was drawn last frame
 
 # touch
 var pads := {}        # name -> Control
@@ -1258,7 +1260,17 @@ func _process(delta: float) -> void:
 	if car == null or race == null:
 		return
 	if tags:
-		tags.queue_redraw()
+		# (perf pass, build 164) the name tags redraw only while a rival is in reach or one was
+		# drawn last frame (to clear it): a lone run (Freeway Loop, time trial) never draws any
+		var tag_near := false
+		var cp: Vector3 = race.cam.global_position if race.cam else car.global_position
+		for c in race.cars:
+			if c != car and is_instance_valid(c) and c.global_position.distance_squared_to(cp) < (TAG_FAR + 4.0) * (TAG_FAR + 4.0):
+				tag_near = true
+				break
+		if tag_near or _tags_drawn:
+			tags.queue_redraw()
+		_tags_drawn = tag_near
 	if fps_l and fps_l.visible:
 		_fps_t -= delta
 		# pacing (update 75): the spread of frame times over the last half second, so an even 30
@@ -1274,6 +1286,9 @@ func _process(delta: float) -> void:
 			_pace_hi = 0.0
 			if race.cpu_ms > 0.0:
 				fps_l.text += "  ·  CPU %.0f ms" % race.cpu_ms
+				# (build 164) the parts that are real work: the physics steps and preparing the drawing.
+				# A big CPU figure with small parts means the frame is waiting on the screen, not working
+				fps_l.text += " (physics %.0f, drawing %.0f)" % [race.pace_phys_ms, race.pace_draw_ms]
 			if race.gpu_ms > 0.0:
 				fps_l.text += "  ·  GPU %.0f ms" % race.gpu_ms
 			if race.cpu_ms > 0.0 or race.gpu_ms > 0.0:
@@ -1282,6 +1297,8 @@ func _process(delta: float) -> void:
 				var det: int = race.builder.detail if race.builder else 0
 				if det > 0:
 					fps_l.text += "  ·  detail -%d" % det
+				if race.pace_resets > 0:
+					fps_l.text += "  ·  screen reset x%d" % race.pace_resets
 	if _msg_t > 0.0:
 		_msg_t -= delta
 		if _msg_t < 0.4:
@@ -1292,7 +1309,16 @@ func _process(delta: float) -> void:
 			msg_sub.text = ""
 	_tick -= delta
 	if dial.visible:
-		dial.queue_redraw()
+		# (perf pass, build 164) the dial redraws only when what it shows changes: the needle to
+		# a third of a degree, the numbers, the gear and the camera. Before the start and in the
+		# shift band it redraws every frame, for the blinking lights and badge
+		var red: float = maxf(car.spec.redline, 1.0)
+		var xr: float = car.rpm_needle / red
+		var ck: bool = race.cam != null and race.cam.has_method("in_cockpit") and race.cam.in_cockpit()
+		var sig := [int(xr * 800.0), speed_l.text, unit_l.text, gear_l.text, ck, manual]
+		if car.prestart or (manual and xr >= SHIFT_AT * 0.97) or sig != _dial_sig:
+			_dial_sig = sig
+			dial.queue_redraw()
 	if pads.has("nos") and car:
 		# redraw the nitrous button only when what it shows changes
 		var ns := [mini(car.nos_left, 1), snappedf(car.nos_t / car.NOS_TIME, 0.02), snappedf(car.nos_charge, 0.02) if car.nos_spare > 0 else -1.0]

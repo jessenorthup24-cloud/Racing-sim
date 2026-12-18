@@ -509,6 +509,22 @@ func _bot_drive(delta: float) -> void:
 	var fw: Dictionary = track.fw
 	var w: float = (p - track.pts[i]).dot(track.right[i])
 	var bs := 1.0 if w >= 0.0 else -1.0   # the carriageway the bot is on
+	if OS.get_environment("APEX_FWWRONG") != "":
+		# test hook: drive the wrong way down this carriageway (into the oncoming traffic) at
+		# APEX_BOTV (default 8 m/s, about 18 mph), holding lane 1; turns round from the start
+		var wv := float(OS.get_environment("APEX_BOTV")) if OS.get_environment("APEX_BOTV") != "" else 8.0
+		var ti: int = track.idx(i - int(bs) * int(14.0 / track.step))
+		var tgt2: Vector3 = track.pts[ti] + track.right[ti] * float(fw.lane_c[1]) * bs
+		var to2 := tgt2 - p
+		to2.y = 0.0
+		var f2: Vector3 = -player.global_transform.basis.z
+		f2.y = 0.0
+		var ang2 := f2.normalized().signed_angle_to(to2.normalized(), Vector3.UP)
+		player.in_steer = clampf(-ang2 * 2.2, -1.0, 1.0)
+		player.in_throttle = 1.0 if player.speed_abs < wv - 1.0 else (0.3 if player.speed_abs < wv else 0.0)
+		player.in_brake = clampf((player.speed_abs - wv - 2.0) / 6.0, 0.0, 1.0)
+		player.in_handbrake = 0.0
+		return
 	_bot_t -= delta
 	var target_v := float(OS.get_environment("APEX_BOTV")) if OS.get_environment("APEX_BOTV") != "" else 52.0
 	# traffic ahead in my lane: pick the lane with the most room
@@ -634,9 +650,18 @@ func _popup(title: String, sub: String, col: Color) -> void:
 	tw.tween_callback(h.queue_free)
 
 
+var _hud_frame := -1
+var _hud_dt := 0.0
 func _update_hud(delta: float) -> void:
 	if _score_l == null:
 		return
+	# once per drawn frame, not on every physics step (a changed label is re-shaped each time)
+	_hud_dt += delta
+	if Engine.get_process_frames() == _hud_frame:
+		return
+	_hud_frame = Engine.get_process_frames()
+	delta = _hud_dt
+	_hud_dt = 0.0
 	_score_l.text = GameS.fmt_money(int(total))
 	_sub_l.text = "Clean %s  ·  %d near misses" % [race.game.dist_text(streak), near_misses]
 	_cash_l.text = "$" + GameS.fmt_money(cash())

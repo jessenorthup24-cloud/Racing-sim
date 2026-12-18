@@ -163,12 +163,12 @@ func setup(r, m) -> void:
 	# the first patrol car a little way up the road, so a chase is never far away
 	var pc: Array = traffic._player_ci()
 	var at_m := 520.0
-	if _test == "chase":
+	if _test in ["chase", "hold"]:
 		at_m = 90.0
 	elif _test == "behind":
 		at_m = -70.0
 	traffic._spawn(cops[0], int(pc[0]) + int(at_m / track.step), false)
-	if _test in ["chase", "behind"]:
+	if _test in ["chase", "behind", "hold"]:
 		await get_tree().create_timer(1.0).timeout
 		var u = cops[0]
 		if u.mode == 0:
@@ -229,6 +229,14 @@ func step(delta: float) -> void:
 	if _scan <= 0.0:
 		_scan = 0.12
 		_look()
+		if _test == "hold" and state == IDLE and _wait <= 0.0:
+			# test hook (APEX_COPS=hold): a new chase as soon as one ends, from the nearest patrol car
+			var best = null
+			for c in cops:
+				if c.mode == 0 and not c.pursuit and (best == null or c.dist_cam < best.dist_cam):
+					best = c
+			if best != null:
+				_start(best, "test")
 	match state:
 		PURSUIT:
 			chase_t += delta
@@ -678,6 +686,8 @@ func _recover(c, dt: float) -> void:
 	c.fwd = track.fwd[int(off[0])] * float(c.side)
 	b.gravity_scale = 0.0
 	b.collision_mask = 2
+	b.can_sleep = false
+	b.sleeping = false
 	b.angular_damp = 0.0
 	b.linear_damp = 0.0
 	c.hazard = false
@@ -887,9 +897,19 @@ func _dist_text(m: float) -> String:
 	return "%d ft" % int(m * 3.281)
 
 
+var _hud_frame := -1
+var _hud_dt := 0.0
+var _state_col := -1
 func _hud(delta: float) -> void:
 	if _edge == null:
 		return
+	# once per drawn frame, not on every physics step
+	_hud_dt += delta
+	if Engine.get_process_frames() == _hud_frame:
+		return
+	_hud_frame = Engine.get_process_frames()
+	delta = _hud_dt
+	_hud_dt = 0.0
 	var want := 0.0 if state == IDLE else (0.8 if state == PURSUIT else 0.55)
 	_edge_a = move_toward(_edge_a, want, delta * 3.0)
 	_edge_mat.set_shader_parameter("alpha", _edge_a)
@@ -902,7 +922,9 @@ func _hud(delta: float) -> void:
 		_banner.modulate.a = move_toward(_banner.modulate.a, 0.0, delta * 4.0)
 	if state == PURSUIT:
 		_state_l.text = "HEAT %d" % heat
-		_state_l.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
+		if _state_col != PURSUIT:
+			_state_col = PURSUIT   # a theme override change re-lays the label out: only when it changes
+			_state_l.add_theme_color_override("font_color", Color(1.0, 0.4, 0.4))
 		_mult_l.text = "x%.1f CHASE" % mult()
 		_mult_l.visible = true
 		_dist_l.text = ("%s  ·  %s" % [_dist_text(nearest), "%d unit%s" % [units.size(), "" if units.size() == 1 else "s"]]) if nearest < 9000.0 else ""
@@ -910,7 +932,9 @@ func _hud(delta: float) -> void:
 			_dist_l.text = "PULL AWAY!  %.1f s" % maxf(busted_time - _bust_t, 0.0)
 	elif state == COOLDOWN:
 		_state_l.text = "ESCAPING  %.1f s" % maxf(cool_left, 0.0)
-		_state_l.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
+		if _state_col != COOLDOWN:
+			_state_col = COOLDOWN
+			_state_l.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
 		_mult_l.visible = false
 		_dist_l.text = "Heat %d  ·  stay out of sight" % heat
 

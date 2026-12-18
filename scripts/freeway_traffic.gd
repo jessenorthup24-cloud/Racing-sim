@@ -1,4 +1,5 @@
 extends Node3D
+const Prof := preload("res://scripts/prof.gd")
 ## Freeway Loop traffic (build 151). Everyday cars, pickups, box trucks and semis driving both
 ## carriageways and the interchange ramps around the player.
 ##
@@ -195,6 +196,7 @@ class Veh:
 	var lat_v := 0.0
 	var roll := 0.0
 	var pitch := 0.0
+	var roll_dist := 0.0          # wheel travel since the last drawn frame (the wheels turn at draw time)
 	var near_scored := false
 	var near_gap := 99.0
 	var passed_side := 0
@@ -378,9 +380,7 @@ func _build_car(veh: Veh, id: String) -> void:
 	var hex: String = paints[rng.randi() % paints.size()]
 	if hex != "":
 		CarPaint.repaint(model, id, {"c": hex, "f": "metal" if rng.randf() < 0.6 else "gloss"})
-	veh.vis = Node3D.new()
-	veh.vis.name = "Vis"
-	veh.body.add_child(veh.vis)
+	veh.vis = _make_vis(veh)
 	veh.vis.add_child(model)
 	# the car's own length and nose: centre the body on its wheelbase so it turns about the middle
 	var fz := float(dims.front)
@@ -537,16 +537,41 @@ func _make_flares(heads: Array, tails: Array, fwd: Vector3, parent: Node3D) -> M
 	return mi
 
 
+## (perf pass, build 164) everything that is only looks hangs off its own node that follows the body
+## once per drawn frame (30 a second), not under the physics body, where every one of the 120
+## physics steps a second moved each mesh, lamp and shadow of every car in the traffic again
+func _make_vis(veh: Veh) -> Node3D:
+	var vis := Node3D.new()
+	vis.name = "Vis"
+	vis.top_level = true
+	veh.body.add_child(vis)
+	return vis
+
+
+func _process(_delta: float) -> void:
+	for veh: Veh in vehicles:
+		if veh.mode == -1:
+			continue
+		var xf: Transform3D = veh.body.global_transform
+		if veh.roll != 0.0 or veh.pitch != 0.0:
+			xf.basis = xf.basis * Basis.from_euler(Vector3(veh.pitch, 0, veh.roll))
+		veh.vis.global_transform = xf
+		if veh.roll_dist != 0.0:
+			for wh in veh.wheels:
+				(wh[0] as Node3D).rotate_x(-veh.roll_dist / maxf(float(wh[1]), 0.2))
+			veh.roll_dist = 0.0
+
+
 func _shadow(veh: Veh) -> void:
 	var sh := CarShadow.make(veh.width, veh.length)
 	sh.position = Vector3(0, 0.03, 0)
 	sh.visibility_range_end = 120.0
-	veh.body.add_child(sh)
+	veh.vis.add_child(sh)
 	if night:
 		var bm := CarShadow.beam(veh.width)
 		bm.position = Vector3(0, 0.05, -veh.front - 8.0)
 		bm.visibility_range_end = 170.0
-		veh.body.add_child(bm)
+		veh.vis.add_child(bm)
 
 
 # ---------------------------------------------------------------- police cars
@@ -629,9 +654,7 @@ func _build_police(veh: Veh, pid: String) -> void:
 	var src: Node3D = _police_lib.get_node(pid)
 	var model: Node3D = src.duplicate()
 	model.position = Vector3.ZERO
-	veh.vis = Node3D.new()
-	veh.vis.name = "Vis"
-	veh.body.add_child(veh.vis)
+	veh.vis = _make_vis(veh)
 	veh.vis.add_child(model)
 	veh.length = float(d.length)
 	veh.front = veh.length * 0.5
@@ -730,7 +753,7 @@ func make_cop(id: String, _hex := "") -> Veh:
 	fl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	fl.visibility_range_end = 260.0
 	fl.visible = false
-	body.add_child(fl)
+	veh.vis.add_child(fl)
 	veh.flash = fl
 	var sp := AudioStreamPlayer3D.new()
 	var st: AudioStream = load("res://assets/sfx/traffic/siren_wail.ogg")
@@ -772,9 +795,7 @@ func _build_truck(veh: Veh) -> void:
 	var semi := veh.kind == "semi"
 	var variant := rng.randi() % 4
 	var key := "%s%d" % [veh.kind, variant]
-	veh.vis = Node3D.new()
-	veh.vis.name = "Vis"
-	veh.body.add_child(veh.vis)
+	veh.vis = _make_vis(veh)
 	if not _truck_cache.has(key):
 		_truck_cache[key] = _truck_mesh(semi, variant)
 	var td: Dictionary = _truck_cache[key]
@@ -1140,6 +1161,8 @@ func _activate(veh: Veh, pose: Array) -> void:
 	veh.body.freeze = false
 	veh.body.gravity_scale = 0.0
 	veh.body.collision_mask = 2
+	veh.body.can_sleep = false
+	veh.body.sleeping = false
 	veh.body.visible = true
 	veh.body.global_transform = Transform3D(_basis(f, up), p)
 	veh.body.linear_velocity = f * veh.v
@@ -1232,9 +1255,13 @@ func _physics_process(delta: float) -> void:
 	if think:
 		_recycle()
 		_update_audio()
+		if _force_wreck > 0.0:
+			_force_wreck_tick()
 	if _log:
 		prof_us += Time.get_ticks_usec() - _t0
 		prof_n += 1
+	if Prof.on:
+		Prof.add("traffic", Time.get_ticks_usec() - _t0)
 
 
 func _track_player() -> void:
@@ -1641,11 +1668,9 @@ func steer_body(veh: Veh, pose: Array, dt: float) -> void:
 	body.angular_velocity = axis * ang * 9.0
 	# looks: wheels turn, the body leans into a lane change and dips under braking (only where it shows)
 	if veh.dist_cam < 140.0:
-		for wh in veh.wheels:
-			(wh[0] as Node3D).rotate_x(-veh.v * dt / maxf(float(wh[1]), 0.2))
+		veh.roll_dist += veh.v * dt
 		veh.roll = lerpf(veh.roll, clampf(veh.lat_v * float(veh.side) * 0.018, -0.03, 0.03), dt * 3.0)
 		veh.pitch = lerpf(veh.pitch, clampf(-veh.acc * 0.006, -0.02, 0.035), dt * 4.0)
-		veh.vis.rotation = Vector3(veh.pitch, 0, veh.roll)
 	_lamp_state(veh)
 
 
@@ -1726,6 +1751,8 @@ func _wreck(veh: Veh, strength: float, by_player := true) -> void:
 	veh.wreck_t = 0.0
 	veh.body.gravity_scale = 1.0
 	veh.body.collision_mask = 1 | 2
+	# a wreck that has come to rest goes to sleep (no contacts, no solving) until something hits it
+	veh.body.can_sleep = true
 	veh.body.angular_damp = 2.5
 	veh.body.linear_damp = 0.35
 	# keep what the hit gave it, but not a launch
@@ -1744,12 +1771,12 @@ func _wreck_step(veh: Veh, dt: float) -> void:
 	veh.pos = veh.body.global_position
 	veh.v = veh.body.linear_velocity.length()
 	# tyres scrub it down; it comes to rest with its hazards on
+	# (not once it has gone to sleep at rest: setting a velocity would wake it)
 	var lv := veh.body.linear_velocity
 	var hv := Vector3(lv.x, 0, lv.z)
-	if hv.length() > 0.1:
+	if hv.length() > 0.1 and not veh.body.sleeping:
 		veh.body.linear_velocity = lv - hv.normalized() * minf(hv.length(), 4.5 * dt)
-	for wh in veh.wheels:
-		(wh[0] as Node3D).rotate_x(-veh.v * dt / maxf(float(wh[1]), 0.2) * 0.3)
+	veh.roll_dist += veh.v * dt * 0.3
 	veh.brake = 1.0
 	_lamp_state(veh)
 	if veh.pos.y < -50.0:
@@ -1769,6 +1796,29 @@ func _honk(veh: Veh) -> void:
 	veh.body.add_child(p)
 	p.play()
 	p.finished.connect(p.queue_free)
+
+
+## test hook (APEX_FWWRECK=<secs>): every <secs> the nearest moving car within 90 m of the player
+## is turned loose as a wreck with a shove, to pile wrecks up round the player
+var _force_wreck := float(OS.get_environment("APEX_FWWRECK")) if OS.get_environment("APEX_FWWRECK") != "" else 0.0
+var _force_t := 0.0
+func _force_wreck_tick() -> void:
+	_force_t += 0.05
+	if _force_t < _force_wreck:
+		return
+	_force_t = 0.0
+	var best: Veh = null
+	var bd := 90.0
+	for veh: Veh in vehicles:
+		if veh.mode == 0 and not veh.cop:
+			var d := veh.pos.distance_to(player.global_position)
+			if d < bd:
+				bd = d
+				best = veh
+	if best:
+		_wreck(best, 0.5, false)
+		best.body.angular_velocity += Vector3(0, rng.randf_range(-2.0, 2.0), 0)
+		print("FWWRECK forced (%.0f m) wrecks now %d" % [bd, vehicles.filter(func(o): return o.mode == 2).size()])
 
 
 # ---------------------------------------------------------------- recycling

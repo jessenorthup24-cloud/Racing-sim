@@ -1,4 +1,5 @@
 extends Node3D
+const Prof := preload("res://scripts/prof.gd")
 ## A race weekend in one scene: builds the circuit, grids the field, runs the start lights,
 ## counts laps and positions, drives the AI, and hands the result back to the career.
 
@@ -131,6 +132,16 @@ var _rw_test := float(OS.get_environment("APEX_REWIND_AT")) if OS.get_environmen
 
 
 func _ready() -> void:
+	if Prof.on:
+		# test hook (APEX_PERFLOG): time the physics server's own step (Jolt, contacts, callbacks)
+		# as the gap between the last script and the first script of the next step in one frame
+		var m0 := _StepMark.new()
+		m0.first = true
+		m0.process_physics_priority = -1000000
+		add_child(m0)
+		var m1 := _StepMark.new()
+		m1.process_physics_priority = 1000000
+		add_child(m1)
 	game = get_node("/root/Game")
 	cfg = game.pending
 	if cfg.is_empty():
@@ -1053,6 +1064,15 @@ var _hiccup := float(OS.get_environment("APEX_HICCUP")) if OS.get_environment("A
 
 
 func _physics_process(delta: float) -> void:
+	if Prof.on:
+		var _p0 := Time.get_ticks_usec()
+		_physics_process_body(delta)
+		Prof.add("race", Time.get_ticks_usec() - _p0)
+		return
+	_physics_process_body(delta)
+
+
+func _physics_process_body(delta: float) -> void:
 	if phase == "loading":
 		return
 	if _flip_at >= 0.0 and phase == "racing":
@@ -2304,7 +2324,80 @@ func _dyn_res(delta: float) -> void:
 var _vsync_us := int(float(OS.get_environment("APEX_VSYNC")) * 1000.0) if OS.get_environment("APEX_VSYNC") != "" else 0
 
 
+class _StepMark extends Node:
+	static var end_us := 0
+	static var end_frame := -1
+	var first := false
+	func _physics_process(_d: float) -> void:
+		var now := Time.get_ticks_usec()
+		if first:
+			if end_frame == Engine.get_process_frames():
+				Prof.add("server", now - end_us)
+		else:
+			end_us = now
+			end_frame = Engine.get_process_frames()
+
+
+## test hook: APEX_PERFLOG=<secs> prints how busy each frame was and what the scene holds, every <secs>,
+## to find what builds up over a long session (Jesse's slow-down that a trip out of the app cleared)
+var _plog_t := 0.0
+var _plog_n := 0
+var _plog_f0 := 0
+var _plog_every := float(OS.get_environment("APEX_PERFLOG")) if OS.get_environment("APEX_PERFLOG") != "" else 0.0
+func _perf_log(delta: float) -> void:
+	_plog_t += delta
+	_plog_n += 1
+	if _plog_t < _plog_every:
+		return
+	print("PERF t %.0f fps %.1f proc %.2f ms phys %.2f ms nodes %d objs %d orphans %d bodies %d pairs %d draws %d" % [race_time,
+		_plog_n / _plog_t, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+		Performance.get_monitor(Performance.OBJECT_NODE_COUNT), Performance.get_monitor(Performance.OBJECT_COUNT),
+		Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT), Performance.get_monitor(Performance.PHYSICS_3D_ACTIVE_OBJECTS),
+		Performance.get_monitor(Performance.PHYSICS_3D_COLLISION_PAIRS), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+	print("PERFRND rcpu %.2f rgpu %.2f objs %d prims %d draws %d shadow_objs %d shadow_draws %d" % [
+		RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()),
+		RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		RenderingServer.viewport_get_render_info(get_viewport().get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME),
+		RenderingServer.viewport_get_render_info(get_viewport().get_viewport_rid(), RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)])
+	print("PERFSTEP ms per physics step:" + Prof.dump(Engine.get_physics_frames() - _plog_f0))
+	if _plog_f0 == 0 or OS.get_environment("APEX_PERFCLS") != "" and race_time > 20.0 and race_time < 31.0:
+		var cls := {}
+		var stack: Array = [get_tree().root]
+		while not stack.is_empty():
+			var nd: Node = stack.pop_back()
+			var c := nd.get_class()
+			if nd is CollisionObject3D or nd is Area3D or nd is AudioStreamPlayer3D or nd is VisibleOnScreenNotifier3D or nd is Light3D or nd is GPUParticles3D or nd is CPUParticles3D or nd is RayCast3D or nd is ShapeCast3D:
+				cls[c] = cls.get(c, 0) + 1
+			if nd is AudioStreamPlayer3D and (nd as AudioStreamPlayer3D).playing:
+				var key := "playing3d:" + (str(nd.get_parent().get_parent().name) + "/" + str(nd.get_parent().name) + "/" + str(nd.name)).left(60)
+				cls[key] = cls.get(key, 0) + 1
+			if nd is AudioStreamPlayer and (nd as AudioStreamPlayer).playing:
+				cls["playing2d"] = cls.get("playing2d", 0) + 1
+			if nd.is_physics_processing():
+				cls["pp:" + c] = cls.get("pp:" + c, 0) + 1
+			if nd.is_processing():
+				var scr = nd.get_script()
+				var pk: String = "p:" + (scr.resource_path.get_file() if scr else c)
+				cls[pk] = cls.get(pk, 0) + 1
+			if nd is VisualInstance3D and (nd as Node3D).is_visible_in_tree():
+				cls["vis:" + c] = cls.get("vis:" + c, 0) + 1
+				if nd is GeometryInstance3D and (nd as GeometryInstance3D).cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+					cls["shadowcast"] = cls.get("shadowcast", 0) + 1
+			if nd is Light3D and (nd as Light3D).shadow_enabled and (nd as Node3D).is_visible_in_tree():
+				cls["shadowlight:" + c] = cls.get("shadowlight:" + c, 0) + 1
+			stack.append_array(nd.get_children())
+		print("PERFCLS ", cls)
+	_plog_f0 = Engine.get_physics_frames()
+	_plog_t = 0.0
+	_plog_n = 0
+
+
 func _process(delta: float) -> void:
+	if _plog_every > 0.0:
+		_perf_log(delta)
 	if _vsync_us > 0:
 		# test hook (APEX_VSYNC=ms): hold each frame to the next refresh, as a phone's screen does
 		var now := Time.get_ticks_usec()
@@ -2315,6 +2408,7 @@ func _process(delta: float) -> void:
 		return
 	_fps_log(delta)
 	_dyn_res(delta)
+	_pace_watch(delta)
 	if cam and hud and hud.mirror_b and hud.mirror_b.get_meta("on", false) != cam.looking_back():
 		hud.mirror_b.set_meta("on", cam.looking_back())   # lit for as long as the view is turned round
 		hud.mirror_b.queue_redraw()
@@ -3885,3 +3979,71 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and phase in ["racing", "rewind"]:
 		_pause()
+
+
+## (build 164) frame pacing watch. Jesse's report: the game sometimes sits at 11 fps with the GPU
+## idle most of the frame (GPU 24 ms, pace ±8 ms) until a trip out of the app and back puts it at a
+## clean 30. The physics and scripts measure far under budget, so the frame is waiting on the
+## screen, not working; coming back to the app rebuilds the screen's swap chain (and its frame
+## pacer), which clears it. This does the same rebuild in place: when the frame rate stays well
+## under the cap for 4 s while the measured work (physics, preparing the drawing, the GPU) is small,
+## it asks for the swap chain again. At most once every 30 s. APEX_PACETEST=<sec> forces one then.
+var pace_resets := 0
+var pace_phys_ms := 0.0
+var pace_draw_ms := 0.0
+var _pw_t := 0.0
+var _pw_n := 0
+var _pw_phys := 0.0
+var _pw_draw := 0.0
+var _pw_gpu := 0.0
+var _pw_bad := 0
+var _pw_cool := 8.0
+var _pw_refps := false
+var _pw_test := float(OS.get_environment("APEX_PACETEST")) if OS.get_environment("APEX_PACETEST") != "" else -1.0
+func _pace_watch(delta: float) -> void:
+	if _pw_refps:
+		# the new swap chain starts at the screen's own rate: hand it the cap again
+		_pw_refps = false
+		Engine.max_fps = Engine.max_fps
+	var vp := get_viewport()
+	var rid := vp.get_viewport_rid()
+	if _pw_n == 0 and _pw_t == 0.0:
+		RenderingServer.viewport_set_measure_render_time(rid, true)
+	var ticks := minf(float(Engine.physics_ticks_per_second) * delta, float(Engine.max_physics_steps_per_frame))
+	_pw_phys += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * ticks * 1000.0
+	_pw_draw += RenderingServer.viewport_get_measured_render_time_cpu(rid)
+	_pw_gpu += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	_pw_n += 1
+	_pw_t += delta
+	_pw_cool -= delta
+	if _pw_test > 0.0 and race_time > _pw_test:
+		_pw_test = -1.0
+		_pace_reset("test")
+	if _pw_t < 2.0:
+		return
+	var fps := _pw_n / _pw_t
+	pace_phys_ms = _pw_phys / _pw_n
+	pace_draw_ms = _pw_draw / _pw_n
+	var gpu := _pw_gpu / _pw_n
+	_pw_t = 0.0001
+	_pw_n = 0
+	_pw_phys = 0.0
+	_pw_draw = 0.0
+	_pw_gpu = 0.0
+	var cap := float(Engine.max_fps if Engine.max_fps > 0 else 60)
+	var budget := 1000.0 / cap
+	if get_tree().paused or fps >= cap * 0.7 or pace_phys_ms + pace_draw_ms > budget * 0.6 or gpu > budget * 0.75:
+		_pw_bad = 0
+		return
+	_pw_bad += 1
+	if _pw_bad >= 2 and _pw_cool <= 0.0:
+		_pace_reset("fps %.1f phys %.1f draw %.1f gpu %.1f" % [fps, pace_phys_ms, pace_draw_ms, gpu])
+
+
+func _pace_reset(why: String) -> void:
+	_pw_bad = 0
+	_pw_cool = 30.0
+	pace_resets += 1
+	print("PACE reset %d (%s)" % [pace_resets, why])
+	DisplayServer.window_set_vsync_mode(DisplayServer.window_get_vsync_mode())
+	_pw_refps = true

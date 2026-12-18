@@ -67,6 +67,7 @@ The point to point routes were planned in docs/POINT_TO_POINT_PLAN.md.
   tools/test_crawl.gd drives a crawler up
   a ramp or over rocks. Under xvfb the fps is meaningless (software Vulkan); compare draws/prims.
 - Race board shot: APEX_MENU_SHOTS=race.
+- Performance: APEX_PERFLOG=<secs> prints PERF (fps, process, physics, nodes, draws), PERFSTEP (ms per physics step by script and "server") and PERFRND (render CPU/GPU, objects, draw calls, shadow pass); APEX_PERFCLS=1 adds node class counts. Use APEX_FIELD=0 on Freeway (otherwise 7 AI cars spawn). APEX_FWWRONG=1 drives the freeway bot against traffic, APEX_COPS=hold restarts chases, APEX_FWWRECK=<sec> forces wrecks, APEX_PACETEST=<sec> forces one screen reset. Rendered runs use the saved quality (APEX_SET only works from the menu); APEX_TIME=night.
 
 ## Data made by tools (rerun after changing cars or scripts/perf.gd)
 

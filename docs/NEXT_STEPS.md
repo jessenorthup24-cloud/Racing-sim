@@ -2,7 +2,7 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 163 is 164. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 and 163 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
+Next free build after 164 is 165. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 164 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
 
 ## OTA packs start small again (APK 0.4.0)
 
@@ -142,3 +142,7 @@ deleted if he wants it gone from the code too; it was left in to keep the circui
 - Head look strength (camera_rig.gd, hy = travel * 0.6 + yaw rate * 0.25) may want tuning by feel.
 - Small leftovers: Car_236 shows a thin sliver at the front of the door top; Car_230 shows its
   own body interior through the windscreen (older issue).
+
+## Performance pass (build 164): check on the phone
+- If the frame rate drops again, a screenshot of the overlay now shows "(physics N, drawing N)" and "screen reset xN". Small parts with a big CPU figure mean waiting on the screen; if resets happen and it stays slow, the next suspect is Android's frame pacer (Swappy, project setting display/window/frame_pacing/android/enable_frame_pacing, only changeable in a new APK).
+- Not done: pooling or stopping far 3D audio players (79 in a street race with 7 AI), capping wrecks near the player.
