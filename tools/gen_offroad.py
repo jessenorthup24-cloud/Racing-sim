@@ -356,7 +356,9 @@ side = np.array([-FDIR[1], FDIR[0]])
 tl = (X - LIP[0]) * FDIR[0] + (Z - LIP[1]) * FDIR[1]
 wl = np.abs((X - LIP[0]) * side[0] + (Z - LIP[1]) * side[1])
 face = (tl > 2.0) & (tl < 30.0) & (wl < 15.0 + (tl - 2.0) * 0.4)
-H = np.where(face, np.minimum(H, np.maximum(LAKE_Y + 1.6 - (tl - 2.0) * 2.6, POOL_Y - 2.4)), H)
+# (build 169) a sheer face, not a slope: the old 2.6 m drop per metre ran 9 m out from the lip and the
+# water landed on the slope's foot, short of the pool (Jesse: "the waterfall goes into nothing")
+H = np.where(face, np.minimum(H, np.maximum(LAKE_Y + 1.6 - (tl - 2.0) * 7.0, POOL_Y - 3.2)), H)
 # the outlet: a notch from the lake to the lip, the lake's own water running into it
 notch = (tl > -14.0) & (tl < 2.0) & (wl < 5.0)
 H = np.where(notch, np.minimum(H, LAKE_Y - 0.55 - ss(4.0, 5.0, wl) * 0.0), H)
@@ -367,6 +369,14 @@ WID[wet] = 2
 FALLS_VIEW = LIP + FDIR * 40.0 - side * 30.0
 _bd = np.hypot(X - FALLS_VIEW[0], Z - FALLS_VIEW[1])
 H = np.where(_bd < 14.0, H + (POOL_Y + 3.4 - H) * (1.0 - ss(6.0, 14.0, _bd)), H)
+# the plunge pool reaches right in under the falls: a deep basin at the cliff's foot that runs on into
+# the round pool, its water at the pool's level (it used to start 12 m out, past where the water landed)
+_pb = (tl > 3.0) & (tl < 40.0) & (wl < 9.0 + (tl - 3.0) * 0.45)
+_pin = np.clip(1.0 - np.abs(tl - 11.0) / 16.0, 0.0, 1.0) * np.clip(1.0 - wl / (9.0 + (tl - 3.0) * 0.45), 0.0, 1.0)
+H = np.where(_pb, np.minimum(H, POOL_Y - 0.5 - 3.0 * np.sqrt(_pin)), H)
+_pw = _pb & (H < POOL_Y - 0.05)
+WATER[_pw] = POOL_Y
+WID[_pw] = 1
 fall = {"top": [float(LIP[0]), LAKE_Y, float(LIP[1])], "dir": [float(FDIR[0]), float(FDIR[1])], "bottom_y": POOL_Y, "width": 8.0}
 # the end of the river: a broad shallow lake among the mesas
 SHALLOWS = (372.0, 800.0)
@@ -395,12 +405,21 @@ TRAILS = {
     "mesa_climb": [(322, 424), (424, 410)],
     "plateau_top": [(424, 410), (520, 452), (610, 532), (690, 630), (752, 712)],
     "hoodoo_loop": [(520, 452), (582, 332), (700, 296), (788, 420), (764, 560), (690, 630)],
+    # (build 169, Jesse: "mud bogs and skinny mud trails to cross") two narrow tracks through the bog
+    # and the woods round it, deep in mud and rutted end to end
+    "bog_skinny": [(540, 38), (548, 6), (562, -26), (580, -62), (598, -104), (622, -140)],
+    "wood_skinny": [(640, -60), (628, -98), (596, -126), (552, -122), (512, -96), (478, -58), (446, -16), (420, 18)],
+    # (build 169, "snowy mountains and trails with small trails and deep snow") a narrow track cut
+    # into the deep snow from the ridge over to the bowl, and a short loop round the bowl's floor
+    "snow_narrow": [(60, -705), (12, -742), (-56, -766), (-136, -776), (-216, -768), (-292, -756), (-346, -744)],
+    "bowl_loop": [(-346, -744), (-392, -716), (-440, -722), (-452, -764), (-420, -800), (-372, -798), (-346, -770), (-346, -744)],
 }
+SKINNY = ("bog_skinny", "wood_skinny", "snow_narrow", "bowl_loop")
 # stretches of these trails cross bare rock: ledges and steps in place of smooth dirt
 ROCKY = {"ridge": 0.85, "granite": 0.95, "lake_shore": 0.55, "falls_climb": 0.6, "north_road": 0.35, "west": 0.4,
          "hoodoo_loop": 0.7, "plateau_top": 0.5, "bench": 0.5, "mesa_climb": 1.0}
 trail_rock = np.zeros((N, N))
-TRAIL_W = {"mesa_climb": 4.5, "north_road": 3.8, "logging": 4.2}
+TRAIL_W = {"mesa_climb": 4.5, "north_road": 3.8, "logging": 4.2, "bog_skinny": 1.6, "wood_skinny": 1.6, "snow_narrow": 1.8, "bowl_loop": 1.8}
 TRAIL_MAX = {"granite": 30.0, "ridge": 26.0, "falls_climb": 22.0, "hoodoo_loop": 24.0}
 trail_mask = np.zeros((N, N), dtype=bool)
 trail_dist = np.full((N, N), 1e9)
@@ -414,7 +433,8 @@ for name, pts in TRAILS.items():
         y1 = float(bilinear(H, P[-1, 0], P[-1, 1]))
         yt = smooth1d(np.linspace(y0, y1, len(P)), 8)
     else:
-        yt = smooth1d(bilinear(H, P[:, 0], P[:, 1]), 30)
+        # a narrow track keeps to the lie of the land (a short smoothing), a road is levelled
+        yt = smooth1d(bilinear(H, P[:, 0], P[:, 1]), 6 if name in SKINNY else 30)
         g = math.tan(math.radians(TRAIL_MAX.get(name, 20.0))) * (s[1] - s[0])
         for _ in range(3):
             for k in range(1, len(yt)):
@@ -435,7 +455,7 @@ for name, pts in TRAILS.items():
         bump = ledges(fbm(X, Z, 7.0, 2, 18) * 0.7 + fbm(X, Z, 23.0, 2, 19) * 0.5 + 1.2, 0.42) - 0.6
         prof = prof + RK * bump
         trail_rock = np.maximum(trail_rock, RK * (D < hw + 2.0))
-    b = ss(hw + 14.0, hw, D)
+    b = ss(hw + (5.0 if name in SKINNY else 14.0), hw, D)
     H = np.where(m, H * (1 - b) + prof * b, H)
     trail_mask |= m & (D < hw + 0.6)
     trail_dist = np.minimum(trail_dist, D)
@@ -493,6 +513,7 @@ RIVER = [tuple(np.array(POOL) + np.array([0.6, 0.8]) * 20.0), (-305.0, -150.0), 
          (-185.0, 145.0), (-120.0, 195.0), (-60.0, 240.0), (-5.0, 320.0), (35.0, 410.0), (45.0, 505.0), (95.0, 585.0),
          (190.0, 640.0), (280.0, 700.0), (335.0, 760.0)]
 P, s = resample(RIVER, 2.0)
+_H_pool = H.copy()
 k_mouth = int(np.argmin(np.hypot(P[:, 0] + 60.0, P[:, 1] - 240.0)))
 s_mouth = s[k_mouth]
 # the level: down the creek road from the pool to the mouth of the gorge, then gently to the shallows
@@ -533,6 +554,14 @@ behind = LV + wall_h - np.maximum(D - DHW - wall_h / 1.35 - 4.0, 0.0) * 0.38
 gw = np.where(D < DHW + 1.0, 0.0, np.minimum(wall, behind))
 H = np.where(m & (GG > 0.0) & (D >= DHW + 1.0), np.maximum(H, H * (1 - GG) + gw * GG), H)
 gorge_wall = m & (GG > 0.3) & (D > DHW + 1.0) & (D < DHW + 26.0)
+# (build 169) the creek's banks were lifted to 60 cm over its water for 140 m round its start, and that
+# filled the plunge pool back in under the falls: the pool and its basin keep the ground they had
+_dpool = np.hypot(X - POOL[0], Z - POOL[1])
+_keep = np.maximum(ss(42.0, 26.0, _dpool), _pb.astype(np.float64))
+H = H * (1.0 - _keep) + _H_pool * _keep
+_pw2 = (_keep > 0.5) & (H < POOL_Y - 0.05)
+WATER[_pw2] = np.maximum(WATER[_pw2], POOL_Y)
+WID[_pw2] = 1
 rwet = m & (D < WHW + 2.0) & (H < LV)
 bodies.append({"kind": "river", "level": float(SH_Y)})
 WATER[rwet] = LV[rwet]
@@ -631,6 +660,19 @@ MAT[near_shore & (WATER > -999) & ford_bed] = SAND
 MAT[trail_mask & (MAT != SNOW) & (MAT != MUD)] = DIRT
 MAT[trail_mask & (trail_rock > 0.45) & (MAT != SNOW)] = np.where(red[trail_mask & (trail_rock > 0.45) & (MAT != SNOW)] > 0.4, REDROCK, ROCK)
 MAT[trail_mask & (red > 0.5) & (trail_rock <= 0.45)] = DESERT
+# (build 169, Jesse: "more terrain variation like soft grass, sand, rocks, mud, snow") the green
+# country broken up: sandy clearings, bare rock slabs to crawl over, gravel washes, soft meadow grass
+_gv = np.isin(MAT, [GRASS, FOREST, MEADOW]) & ~trail_mask
+_n5 = fbm(X, Z, 34.0, 3, 51)
+_n6 = fbm(X, Z, 22.0, 3, 52)
+_n7 = fbm(X, Z, 48.0, 2, 53)
+MAT[_gv & (_n7 > 0.3)] = MEADOW
+MAT[_gv & (_n5 > 0.42) & (slope < 16)] = SAND
+MAT[_gv & (_n6 > 0.44) & (slope > 7) & (slope < 34)] = ROCK
+MAT[_gv & (_n6 < -0.5) & (slope < 12)] = GRAVEL
+# the red country: bare slickrock wherever the desert tilts, to crawl over, not dirt
+MAT[(MAT == DESERT) & (slope > 10 + n2 * 4) & ~trail_mask] = REDROCK
+MAT[(MAT == DESERT) & (fbm(X, Z, 40.0, 2, 54) > 0.38) & ~trail_mask] = REDROCK
 # mud where water lies: the soft stretches of the tracks through the woods, the damp hollows
 wetn = fbm(X, Z, 38.0, 3, 9)
 mud_trail = trail_mask & (MAT == DIRT) & (red < 0.3) & (wetn > 0.12) & ((east > 0.3) | (pinef > 0.3) | (mid > 0.5))
@@ -638,16 +680,23 @@ MAT[mud_trail] = MUD
 damp_lo = ss(3.0, 0.6, np.abs(H - np.maximum(WATER, -1000))) * (WATER > -999)
 MAT[(damp_lo > 0.5) & np.isin(MAT, [GRASS, FOREST, MEADOW]) & (wetn > 0.05)] = MUD
 # the logging track is mud from end to end, and so is the mud loop
-for _nm in ("logging", "mud_loop"):
+for _nm in ("logging", "mud_loop", "bog_skinny", "wood_skinny"):
     _lp, _ = trail_pts[_nm]
     _lm, _ld, _ = line_field(_lp, 9.0)
-    MAT[_lm & (_ld < 4.8) & (MAT != SNOW)] = MUD
+    MAT[_lm & (_ld < (4.8 if _nm in ("logging", "mud_loop") else 3.0)) & (MAT != SNOW)] = MUD
+# (build 169) the bog itself: a wide wallow of mud round the bog track with soft dishes of standing water
+_bgd = dist2(565.0, -28.0) + fbm(X, Z, 20.0, 2, 55) * 14.0
+MAT[(_bgd < 62.0) & (MAT != SNOW) & (WATER < -999)] = MUD
 LOG_P = trail_pts["logging"][0]
 _lm, LD, _ = line_field(LOG_P, 9.0)
 # puddles: shallow dishes along the mud tracks; the terrain shader shows them as standing water
 pud = np.zeros((N, N))
 prng = np.random.default_rng(11)
-for _nm in ("logging", "mud_loop"):
+_bgp = prng.uniform(-55.0, 55.0, (26, 2)) + np.array([565.0, -28.0])
+for c in _bgp:
+    r0 = prng.uniform(3.0, 7.5)
+    pud = np.maximum(pud, ss(r0, r0 * 0.3, dist2(*c) + fbm(X, Z, 3.0, 2, 33) * 1.6) * (_bgd < 60.0))
+for _nm in ("logging", "mud_loop", "bog_skinny", "wood_skinny"):
     _lp, _ = trail_pts[_nm]
     for k in range(20, len(_lp) - 20, 9):
         if prng.random() < 0.42:
@@ -661,10 +710,18 @@ MAT[pud > 0.15] = MUD
 
 # what the car's tyres feel (car.gd surfaces): 0 hard, 2 grass, 3 loose sand, 4 gravel/dirt, 5 mud,
 # 6 deep mud (the wheels sink: the ruts), 7 snow (the wheels sink a little)
-SURF_OF = {GRASS: 2, FOREST: 2, MEADOW: 2, DIRT: 4, SAND: 3, DESERT: 4, REDROCK: 0, ROCK: 0, SNOW: 7, MUD: 5, GRAVEL: 4, DUNE: 3}
+# (build 169) 8 deep snow: off the trails the wheels sink well in and it drags; 7 is packed snow
+SURF_OF = {GRASS: 2, FOREST: 2, MEADOW: 2, DIRT: 4, SAND: 3, DESERT: 4, REDROCK: 0, ROCK: 0, SNOW: 8, MUD: 5, GRAVEL: 4, DUNE: 3}
 SURF = np.zeros((N, N), dtype=np.uint8)
-for k, v in SURF_OF.items():
-    SURF[MAT == k] = v
+
+
+def surf_fill(keep):
+    for k, v in SURF_OF.items():
+        SURF[(MAT == k) & keep] = v
+    SURF[(MAT == SNOW) & keep & (trail_dist < 6.5)] = 7
+
+
+surf_fill(np.ones((N, N), dtype=bool))
 
 print("ruts")
 RW = 5.5
@@ -674,36 +731,49 @@ ruts_data = []
 lower = np.zeros((N, N))
 
 
-def rut_run(Pc, sc):
-    au = np.abs(RUT_U)[None, :]
+def rut_run(Pc, sc, rw=RW, kind=0, trench=0.0, rdep=1.0):
+    """A run of deep ruts along Pc: a fine mesh (0.5 m across) laid over the ground. rw is its half
+    width; kind 0 is mud (wet, water in the rut bottoms), 1 snow (dry, packed); trench sinks the
+    whole track below its banks (the narrow snow trails: walls of deep snow either side)."""
+    U = np.arange(-rw, rw + 0.01, 0.5)
+    au = np.abs(U)[None, :]
     t = np.gradient(Pc, axis=0)
     t /= np.linalg.norm(t, axis=1)[:, None]
     nr = np.stack([-t[:, 1], t[:, 0]], 1)
-    Xr = Pc[:, None, 0] + nr[:, None, 0] * RUT_U[None, :]
-    Zr = Pc[:, None, 1] + nr[:, None, 1] * RUT_U[None, :]
+    Xr = Pc[:, None, 0] + nr[:, None, 0] * U[None, :]
+    Zr = Pc[:, None, 1] + nr[:, None, 1] * U[None, :]
     base = bilinear(H, Xr, Zr)
     L = len(Pc)
     taper = np.minimum(1.0, np.minimum(np.arange(L), np.arange(L)[::-1]) / 12.0)
-    dep = (0.21 + 0.1 * NOISES[6](sc / 17.0, np.full_like(sc, 0.7))) * taper
+    dep = (0.21 + 0.1 * NOISES[6](sc / 17.0, np.full_like(sc, 0.7))) * taper * rdep
     rut = -dep[:, None] * np.clip(1.0 - ((au - 1.0) / 0.72) ** 2, 0.0, 1.0) ** 1.2
     hump = 0.04 * np.clip(1.0 - (au / 0.4) ** 2, 0.0, 1.0) * taper[:, None]
-    berm = (0.1 + 0.05 * fbm(Xr, Zr, 6.0, 2, 24)) * np.clip(1.0 - ((au - 2.25) / 0.5) ** 2, 0.0, 1.0) * taper[:, None]
+    bc = min(2.25, rw - 0.55)
+    berm = (0.1 + 0.05 * fbm(Xr, Zr, 6.0, 2, 24)) * np.clip(1.0 - ((au - bc) / 0.5) ** 2, 0.0, 1.0) * taper[:, None]
     lump = fbm(Xr, Zr, 1.6, 2, 23) * 0.05
-    edge = ss(3.6, RW, au)
-    off = (rut + hump + berm + lump) * (1.0 - edge) - 0.14 * edge
+    edge = ss(min(3.6, rw - 0.35), rw, au)
+    tr = -trench * ss(bc + 0.2, bc - 0.6, au) * taper[:, None]
+    off = (rut + hump + berm + lump + tr) * (1.0 - edge) - 0.14 * edge
     Y = base + off + 0.05 * taper[:, None] - 0.04 * (1.0 - taper[:, None])
     dy_u = np.gradient(Y, 0.5, axis=1)
     dy_s = np.gradient(Y, axis=0) / np.maximum(np.linalg.norm(np.gradient(Pc, axis=0), axis=1), 1e-3)[:, None]
     nx = -(dy_s * t[:, None, 0] + dy_u * nr[:, None, 0])
     nz = -(dy_s * t[:, None, 1] + dy_u * nr[:, None, 1])
     nl = np.sqrt(nx * nx + nz * nz + 1.0)
-    wet = np.clip(-rut / 0.12, 0.0, 1.0) * (1.0 - edge)
+    wet = np.clip(-rut / 0.12, 0.0, 1.0) * (1.0 - edge) * (1.0 if kind == 0 else 0.0)
     v = np.stack([Xr, Y, Zr, nx / nl, 1.0 / nl, nz / nl, wet], -1).reshape(-1, 7)
-    ruts_meta.append([L, len(RUT_U), int(sum(len(d) for d in ruts_data))])
+    ruts_meta.append([L, len(U), int(sum(len(d) for d in ruts_data)), kind])
     ruts_data.append(v.astype("<f4"))
-    m_, D_, K_ = line_field(Pc, 6.0)
-    global lower
-    lower = np.maximum(lower, m_ * ss(5.0, 3.4, D_) * taper[np.clip(K_, 0, L - 1)])
+    m_, D_, K_ = line_field(Pc, rw + 1.0)
+    lw = ss(rw - 0.5, rw - 2.1, D_) * taper[np.clip(K_, 0, L - 1)] * m_
+    global lower, lower_snow
+    if kind == 0:
+        lower = np.maximum(lower, lw)
+    else:
+        lower_snow = np.maximum(lower_snow, lw * (1.0 + trench / 0.6))
+
+
+lower_snow = np.zeros((N, N))
 
 
 Pl, sl = resample(LOG_P, 1.0)
@@ -724,9 +794,34 @@ while k < len(Pl):
 BOG = (565.0, -28.0)
 Pb, sb = resample([(500.0, -6.0), (532.0, -20.0), (566.0, -28.0), (600.0, -42.0), (632.0, -66.0)], 1.0)
 rut_run(Pb, sb)
-H -= lower * 0.6
+# (build 169) the mud loop's soft stretches rutted too, and the two skinny mud tracks end to end
+_ml_p, _ = trail_pts["mud_loop"]
+_mlP, _mls = resample(_ml_p, 1.0)
+_on = NOISES[7](_mls / 45.0, np.full_like(_mls, 4.3)) > 0.05
+_on[:20] = False
+_on[-20:] = False
+k = 0
+while k < len(_mlP):
+    if _on[k]:
+        e = k
+        while e < len(_mlP) and _on[e]:
+            e += 1
+        if e - k >= 30:
+            rut_run(_mlP[k:e], _mls[k:e])
+        k = e
+    else:
+        k += 1
+for _nm in ("bog_skinny", "wood_skinny"):
+    _P, _s = resample(trail_pts[_nm][0], 1.0)
+    rut_run(_P, _s, rw=2.6, rdep=1.25)
+# the narrow snow trails: a trench in the deep snow, packed ruts down it
+for _nm in ("snow_narrow", "bowl_loop"):
+    _P, _s = resample(trail_pts[_nm][0], 1.0)
+    rut_run(_P, _s, rw=3.2, kind=1, trench=0.45, rdep=0.7)
+H -= lower * 0.6 + lower_snow * 0.6
 SURF[lower > 0.05] = 6
 MAT[lower > 0.05] = MUD
+SURF[lower_snow > 0.05] = 7
 print("  %d rut runs, %.0f m" % (len(ruts_meta), sum(r[0] for r in ruts_meta)))
 
 # --------------------------------------------------------------------------------------- colours
@@ -783,13 +878,26 @@ rows = []
 TRUNKS = ("PineTree", "BirchTree", "CommonTree", "Willow", "PalmTree", "Cactus")
 
 
+BRUSH = ("Bush_1", "Bush_Dry", "BushBerries", "clump_fern", "Plant_2", "Plant_Leafy_A", "Fern_A")
+
+
 def kind_of(name):
     # what a prop is to the car decides by its name, never by which scatter put it down first
     if name.startswith(TRUNKS):
         return "trunk"
     if name.startswith("Rock"):
         return "rock"
+    # (build 169) logs and stumps are solid; brush is soft (the park pushes back and flattens it)
+    if name.startswith("WoodLog"):
+        return "log"
+    if name.startswith("clump_stump"):
+        return "stump"
+    if name.startswith(BRUSH):
+        return "brush"
     return ""
+
+
+SOLID = ("trunk", "rock", "log", "stump")
 
 
 TREE_CELL = 10.0
@@ -815,7 +923,7 @@ def type_id(name, col, sc):
     return len(TYPES) - 1
 
 
-def scatter(names, count, mask_fn, scale=(0.8, 1.3), col="", min_gap=0.0, sink=0.0, on_water=False, area=None, tree_gap=8.0):
+def scatter(names, count, mask_fn, scale=(0.8, 1.3), col="", min_gap=0.0, sink=0.0, on_water=False, area=None, tree_gap=10.0):
     """Drop `count` tries over `area` (x0, z0, x1, z1); keep those where mask_fn(i, j) holds."""
     a = area or (-900.0, -900.0, 900.0, 900.0)
     xs_ = rng.uniform(a[0], a[2], count)
@@ -850,9 +958,9 @@ cnt = {}
 nf = lambda i, j, sc, sd: fbm(X[j, i], Z[j, i], sc, 2, sd)
 # -- snow: dense spruce under snow, deep snowfield in the bowl, snowy rocks, dry grass through it
 snw = (MAT == SNOW) | ((north > 0.5) & (red < 0.3))
-cnt["snow_pines"] = scatter(["PineTree_Snow_1", "PineTree_Snow_3", "PineTree_Snow_1"], 60000,
+cnt["snow_pines"] = scatter(["PineTree_Snow_1", "PineTree_Snow_3", "PineTree_Snow_1"], 28000,
     lambda i, j: clear[j, i] & snw[j, i] & (slope[j, i] < 34) & (bowl[j, i] < 0.6) & (H[j, i] < 230) & (nf(i, j, 50.0, 25) > -0.25), (0.9, 1.6), "trunk")
-cnt["bowl_pines"] = scatter(["PineTree_Snow_1", "PineTree_Snow_3"], 6000,
+cnt["bowl_pines"] = scatter(["PineTree_Snow_1", "PineTree_Snow_3"], 3000,
     lambda i, j: clear[j, i] & (bowl[j, i] > 0.6) & (nf(i, j, 40.0, 36) > 0.25), (0.9, 1.4), "trunk",
     area=(SB[0] - 200, SB[1] - 200, SB[0] + 200, SB[1] + 200))
 cnt["snow_rocks"] = scatter(["Rock_Snow_1", "Rock_Snow_4"], 9000,
@@ -864,7 +972,7 @@ cnt["snow_grass"] = scatter(["Grass_Short", "Bush_Dry", "Grass_Tuft_A"], 40000,
     lambda i, j: clear[j, i] & (MAT[j, i] == SNOW) & (slope[j, i] < 28) & ((outc[j, i] > 0.05) | (nf(i, j, 24.0, 38) > 0.2)), (0.7, 1.2), "")
 # -- the lake country: pines, granite boulders, grass and brush in the cracks
 gc = (gran > 0.45) & (snw == 0)
-cnt["gran_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 22000,
+cnt["gran_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 11000,
     lambda i, j: clear[j, i] & gc[j, i] & (slope[j, i] < 32) & (MAT[j, i] != ROCK) & (nf(i, j, 70.0, 4) > -0.2), (0.9, 1.5), "trunk")
 cnt["gran_rocks"] = scatter(["Rock_2", "Rock_3", "Rock_6", "Rock_Boulder_A", "Rock_4"], 14000,
     lambda i, j: clear[j, i] & gc[j, i] & ((MAT[j, i] == ROCK) | (nf(i, j, 25.0, 39) > 0.35)), (1.0, 3.4), "rock", sink=0.45)
@@ -872,24 +980,24 @@ cnt["gran_grass"] = scatter(["Grass", "Grass_Tuft_A", "Bush_1", "Grass_Short"], 
     lambda i, j: dry_land[j, i] & gc[j, i] & (trail_dist[j, i] > 2.8) & (slope[j, i] < 36), (0.8, 1.4), "")
 # -- the pine flats and the gorge's rims
 pf = (pinef > 0.45) & (red < 0.4)
-cnt["pf_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5", "PineTree_2"], 26000,
+cnt["pf_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5", "PineTree_2"], 12000,
     lambda i, j: clear[j, i] & pf[j, i] & (slope[j, i] < 34) & (nf(i, j, 60.0, 40) > -0.3), (0.9, 1.5), "trunk")
 cnt["pf_floor"] = scatter(["clump_fern", "WoodLog_Moss", "clump_stump", "Rock_Moss_1", "Bush_Dry"], 9000,
     lambda i, j: clear[j, i] & pf[j, i], (0.8, 1.3), "")
 gzn = m & (GG > 0.2) & (D > DHW + 6.0) & (D < 70.0)
-cnt["gorge_pines"] = scatter(["PineTree_2", "PineTree_5", "PineTree_3"], 16000,
+cnt["gorge_pines"] = scatter(["PineTree_2", "PineTree_5", "PineTree_3"], 8000,
     lambda i, j: gzn[j, i] & dry_land[j, i] & (slope[j, i] < 30) & (trail_dist[j, i] > 6.0), (0.9, 1.5), "trunk",
     area=(-420, -260, 40, 320))
 cnt["gorge_rocks"] = scatter(["Rock_3", "Rock_6", "Rock_4", "Rock_2"], 16000,
     lambda i, j: gzn[j, i] & (slope[j, i] > 18) & (D[j, i] < 40.0), (0.9, 2.6), "rock", sink=0.4, area=(-420, -260, 40, 320))
-cnt["autumn"] = scatter(["BirchTree_Autumn_1", "CommonTree_Autumn_1", "Bush_Dry", "Bush_Dry", "Grass_Short"], 30000,
+cnt["autumn"] = scatter(["BirchTree_Autumn_1", "CommonTree_Autumn_1", "Bush_Dry", "Grass_Short", "Grass_Short"], 20000,
     lambda i, j: m[j, i] & (D[j, i] > DHW[j, i] + 1.0) & (D[j, i] < 46.0) & dry_land[j, i] & (slope[j, i] < 26) & (RD[j, i] > 0.3) & (trail_dist[j, i] > 3.0),
     (0.8, 1.3), "", area=(-420, -260, 40, 320))
 # -- the middle meadows and woods
 md = (mid > 0.5)
-cnt["mid_trees"] = scatter(["CommonTree_1", "CommonTree_2", "BirchTree_1", "PineTree_2", "CommonTree_Autumn_1"], 14000,
+cnt["mid_trees"] = scatter(["CommonTree_1", "CommonTree_2", "BirchTree_1", "PineTree_2", "CommonTree_Autumn_1"], 7000,
     lambda i, j: clear[j, i] & md[j, i] & (nf(i, j, 90.0, 6) > 0.0) & (np.hypot(X[j, i] - CAMP[0], Z[j, i] - CAMP[1]) > 70), (0.9, 1.4), "trunk")
-cnt["mid_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 10000,
+cnt["mid_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 5000,
     lambda i, j: clear[j, i] & md[j, i] & (Z[j, i] < -150) & (nf(i, j, 80.0, 41) > -0.1), (0.9, 1.5), "trunk")
 cnt["flowers"] = scatter(["Flowers", "Flower_Daisy_A", "Clover_Patch_A"], 16000,
     lambda i, j: dry_land[j, i] & ~trail_mask[j, i] & md[j, i] & (MAT[j, i] == MEADOW), (0.8, 1.3), "")
@@ -899,9 +1007,9 @@ cnt["mid_rocks"] = scatter(["Rock_1", "Rock_Medium_A", "Rock_Flat_A", "Rock_Moss
     lambda i, j: clear[j, i] & md[j, i], (0.8, 2.0), "rock", sink=0.25)
 # -- Mudwood: birch and aspen with pines, logs and stumps, brush along the tracks
 mw = (east > 0.45)
-cnt["mw_birch"] = scatter(["BirchTree_1", "BirchTree_Autumn_1", "BirchTree_1", "BirchTree_Dead_1"], 22000,
+cnt["mw_birch"] = scatter(["BirchTree_1", "BirchTree_Autumn_1", "BirchTree_1", "BirchTree_Dead_1"], 11000,
     lambda i, j: clear[j, i] & mw[j, i] & (slope[j, i] < 30) & (nf(i, j, 50.0, 42) > -0.25), (0.9, 1.4), "trunk")
-cnt["mw_pines"] = scatter(["PineTree_3", "PineTree_2", "PineTree_5"], 12000,
+cnt["mw_pines"] = scatter(["PineTree_3", "PineTree_2", "PineTree_5"], 6000,
     lambda i, j: clear[j, i] & mw[j, i] & (slope[j, i] < 30) & (nf(i, j, 70.0, 43) > 0.05), (1.0, 1.6), "trunk")
 cnt["mw_floor"] = scatter(["WoodLog_Moss", "clump_stump", "clump_fern", "Mushroom_Red_A", "Bush_1"], 14000,
     lambda i, j: clear[j, i] & mw[j, i], (0.8, 1.3), "")
@@ -949,9 +1057,9 @@ cnt["ice_rocks"] = scatter(["Rock_2", "Rock_3", "Rock_Snow_1", "Rock_Snow_4"], 3
     area=(-600, -920, -230, -380))
 cnt["wet_reeds"] = scatter(["Grass_2", "Grass_Tuft_A", "Grass", "Plant_Leafy_A"], 60000,
     lambda i, j: (damp_lo[j, i] > 0.3) & (trail_dist[j, i] > 3.0) & (MAT[j, i] != SNOW), (0.9, 1.6), "")
-cnt["trail_brush"] = scatter(["Bush_1", "clump_fern", "Grass_Tuft_A", "Grass_Patch_A", "Bush_Dry"], 160000,
+cnt["trail_brush"] = scatter(["Grass_Tuft_A", "Grass_Patch_A", "Grass", "Bush_1", "clump_fern", "Bush_Dry"], 60000,
     lambda i, j: dry_land[j, i] & (trail_dist[j, i] > 2.8) & (trail_dist[j, i] < 9.0) & np.isin(MAT[j, i], [GRASS, MEADOW, FOREST, MUD]) & (slope[j, i] < 30), (0.8, 1.4), "")
-cnt["forest_brush"] = scatter(["Bush_1", "Bush_1", "Bush_Dry"], 60000,
+cnt["forest_brush"] = scatter(["Bush_1", "Bush_Dry", "clump_fern"], 18000,
     lambda i, j: clear[j, i] & (MAT[j, i] == FOREST) & (slope[j, i] < 34) & (nf(i, j, 26.0, 26) > -0.2), (0.9, 1.6), "")
 # -- the mountains round the edge (looks only, mostly out of reach)
 cnt["edge_rocks"] = scatter(["Rock_4", "Rock_5", "Rock_Desert_7"], 16000,
@@ -1097,8 +1205,7 @@ print("  %d lines, %d poles" % (len(poles), sum(len(l) for l in poles)))
 # the slopes again, now that the hoodoos' feet are in
 gz, gx = np.gradient(H, RES)
 slope = np.degrees(np.arctan(np.sqrt(gx * gx + gz * gz)))
-for k, v in SURF_OF.items():
-    SURF[(MAT == k) & (lower <= 0.05)] = v
+surf_fill((lower <= 0.05) & (lower_snow <= 0.05))
 
 # ---------------------------------------------------------------------------------- places, areas
 def ground(x, z):
@@ -1135,13 +1242,13 @@ def pose(x, z, toward, high=False, mats=None, reach=25, flat=9.0):
 
 prop_near = hmask.copy()
 for t, x, y, z, yaw, sc in rows:
-    if TYPES[int(t)][1]:
+    if TYPES[int(t)][1] in SOLID:
         i = int((x - X0) / RES)
         j = int((z - X0) / RES)
         prop_near[max(0, j - 3):j + 4, max(0, i - 3):i + 4] = True
 # the lookout: the highest flat, dry, open spot near the end of Snow Ridge that a crawler can reach
 from scipy.ndimage import label as _label, maximum_filter as _mxf
-_mu = np.array([1.0, 1.0, 0.94, 0.82, 0.95, 0.80, 0.76, 0.74])[np.clip(SURF, 0, 7)]
+_mu = np.array([1.0, 1.0, 0.94, 0.82, 0.95, 0.80, 0.76, 0.74, 0.70])[np.clip(SURF, 0, 8)]
 _seq = np.degrees(np.arctan(np.tan(np.radians(np.minimum(slope, 89.0))) / _mu))
 _lab, _ = _label((_seq < 33.0) & (WATER < -999) & (ring < 0.3))
 _home = _lab == _lab[int(round((CAMP[1] - X0) / RES)), int(round((CAMP[0] - X0) / RES))]

@@ -2,11 +2,18 @@
 
 Open work to pick up in a new session. Check data/build.json and the racing-sim-updates
 manifest for the next free build number before shipping, since several threads ship.
-Next free build after 168 is 169. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 166 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
+Next free build after 169 is 170. APK 0.4.0 (version code 161, boot.gd BUILD 161) is the new base, signed with a new key (alias atr-release, keystore and password in the project files folder .signing/, never in the repo or a message). New OTA packs: export the base pack from commit 941380e with --export-pack, then --export-patch against it, and set min_apk 161 in the manifest. That base pack is cached at /mnt/project-files/racing-sim/base-0.4.0.pck (builds 162 to 166 were patched against it). Re-export the APK with build tools present (an Android SDK dir with build-tools/*/apksigner and platform-tools/adb in the editor settings path), then zipalign -p 4 and apksigner sign with that key.
 
 ## OTA packs start small again (APK 0.4.0)
 
 Packs up to build 160 were patches against the 0.2.0 base and reached 97 MB, at GitHub's 100 MB file limit. APK 0.4.0 holds everything through build 161, so patches against it start small. Phones still on the old APK need the new one (uninstall first, the signing key changed; the in-game save code carries progress).
+
+## Mud, falls pool, winch picker, solid logs (build 169): check on the phone
+
+- How the mud feels: SINK_MUD / SINK_SOFT_MUD / SINK_DEEP_SNOW in car.gd and the bog's _bgd radius in gen_offroad.py are the knobs. The truck's mud coat builds at 0.06 a second in mud (_dirt_step).
+- The winch picker bar sits just above the speedometer; check it clears the touch buttons on the phone's wider screen.
+- Brush pushes back by speed (_brush_step); if crawling through ferns feels sticky, lower its k.
+- The snow trench trails and deep snow are new: a stock crawler in 4LO should get through; deep snow off the trail should be hard going.
 
 ## Still open from earlier
 

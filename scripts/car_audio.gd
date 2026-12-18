@@ -22,6 +22,11 @@ var electric := false
 var wet := false
 var roll: Node       # tyre noise on the road (player)
 var offroad: Node
+## (build 169) the off-road ground under the tyres: mud sucking and slapping, snow crunching,
+## sand hissing; each as loud as the share of wheels on it and the speed or wheelspin
+var mud_l: Node
+var snow_l: Node
+var sand_l: Node
 var slip: Node       # slipstream rush (player)
 var absnd: Node
 var _scrape_g := 0.0
@@ -117,6 +122,7 @@ func setup(c, is_player: bool, volume_db: float) -> void:
 		# rally (update 112): on a gravel stage the off-road loop is stones crunching under the tyres
 		offroad = _loop("tyres", "gravel_roll_loop" if car.stage_gravel else "grass_roll_loop")
 		slip = _loop("racing", "slipstream_loop")
+
 		absnd = _loop("tyres", "abs_brake")
 		# the engine firing up on the grid
 		_shot("driving", "electric_car_start" if electric else START.get(engine, "car_start"), -6.0)
@@ -318,7 +324,28 @@ func _process(delta: float) -> void:
 			# louder and higher as the car slides or spins its wheels on the stones
 			og = maxf(og, clampf(spd / 34.0, 0.15, 0.85) * car.on_gravel + clampf(car.skid, 0.0, 1.0) * 0.5)
 			_pitch(offroad, 0.8 + spd / 70.0 + car.skid * 0.25, 0.8, 1.6)
-		_setv(offroad, vol - 8.0 + maxf(linear_to_db(minf(og, 1.0)), -80.0))
+		var soft := 0.0
+		var sh := _ground_shares()
+		if mud_l == null and sh != Vector3.ZERO:
+			# made the first time the tyres touch soft ground, so cars on tarmac never carry them
+			mud_l = _loop("tyres", "mud_roll_loop")
+			snow_l = _loop("tyres", "snow_roll_loop")
+			sand_l = _loop("tyres", "sand_roll_loop")
+		if mud_l:
+			soft = sh.x + sh.y + sh.z
+			var spin := 0.0
+			for w in car.wheels:
+				if w.contact:
+					spin = maxf(spin, absf(w.kappa))
+			var drive := clampf(spd / 18.0, 0.0, 1.0) * 0.8 + clampf(spin * 0.8, 0.0, 0.7)
+			drive = minf(drive, 1.0) if car.grounded > 0 else 0.0
+			_setv(mud_l, vol - 7.0 + maxf(linear_to_db(sh.x * drive), -80.0))
+			_pitch(mud_l, 0.85 + spd / 60.0 + spin * 0.1, 0.7, 1.5)
+			_setv(snow_l, vol - 4.0 + maxf(linear_to_db(sh.y * drive), -80.0))
+			_pitch(snow_l, 0.85 + spd / 50.0, 0.7, 1.6)
+			_setv(sand_l, vol - 9.0 + maxf(linear_to_db(sh.z * drive), -80.0))
+			_pitch(sand_l, 0.8 + spd / 45.0 + spin * 0.1, 0.7, 1.6)
+		_setv(offroad, vol - 8.0 + maxf(linear_to_db(minf(og, 1.0) * (1.0 - minf(soft, 1.0) * 0.8)), -80.0))
 		_setv(slip, vol - 16.0 + maxf(linear_to_db(clampf((car.draft - 0.2) * 1.5, 0.0, 1.0)), -80.0))
 		_setv(absnd, vol - 12.0 if (car.abs_active and spd > 5.0) else -80.0)
 	# kerbs
@@ -418,3 +445,21 @@ func _shot(folder: String, nm: String, db: float, at: Vector3 = Vector3.INF) -> 
 	p.stream = s
 	p.volume_db = vol + db if is_finite(db) else -80.0
 	p.play()
+
+
+## The share of wheels touching mud (x), snow (y) and sand (z)
+func _ground_shares() -> Vector3:
+	var v := Vector3.ZERO
+	var n := 0
+	for w in car.wheels:
+		n += 1
+		if not w.contact:
+			continue
+		match w.surface:
+			5, 6:
+				v.x += 1.0
+			7, 8:
+				v.y += 1.0
+			3:
+				v.z += 1.0
+	return v / maxf(float(n), 1.0)

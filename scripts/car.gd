@@ -138,8 +138,13 @@ const GRAVEL_ROLL := 0.016   # extra rolling drag on loose stones, a share of th
 const MUD_ROLL := 0.045      # extra drag in deep mud, a share of the wheel load (build 162)
 # (build 163) deep mud (surface 6, the ruts) and snow (7): the tyre sinks in, more the more it spins
 # and the slower it rolls, and ploughing through costs drag in proportion to how deep it sits
-const SINK_MUD := Vector2(0.09, 0.17)    # resting sink, extra when spinning hard (m)
-const SINK_SNOW := Vector2(0.07, 0.11)
+const SINK_MUD := Vector2(0.14, 0.18)    # resting sink, extra when spinning hard (m); (build 169) deeper
+const SINK_SNOW := Vector2(0.05, 0.08)   # packed snow on the trails
+# (build 169, Jesse: "the mud isn't mud", "deep snow"): every soft ground takes the tyre in now,
+# each by its own amount: soft mud, loose sand, and deep powder off the trails
+const SINK_SOFT_MUD := Vector2(0.08, 0.12)
+const SINK_SAND := Vector2(0.04, 0.07)
+const SINK_DEEP_SNOW := Vector2(0.2, 0.14)
 const SINK_DRAG := 0.32                  # extra rolling drag per metre sunk, a share of the load
 # dirt feel (Jesse, Dec 13: "the dirt needs to feel like dirt, more slidey and bumpy than asphalt"):
 # on gravel the tyre reaches its peak at a bigger slip angle, so the car drifts wider and a slide
@@ -619,9 +624,14 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 		var col: Object = hit.collider
 		# one body with mixed ground (the off-road playground, build 160) says what is under the wheel
 		w.surface = (col.surface_at(hit.position) if col.has_method("surface_at") else col.get_meta("surface", 0)) if col else 0
-		if w.surface >= 6:
+		if w.surface >= 5 or w.surface == 3:
 			# settles in slowly at rest, digs quickly while spinning, rides a little higher rolling
-			var sk: Vector2 = SINK_MUD if w.surface == 6 else SINK_SNOW
+			var sk: Vector2 = SINK_MUD
+			match w.surface:
+				3: sk = SINK_SAND
+				5: sk = SINK_SOFT_MUD
+				7: sk = SINK_SNOW
+				8: sk = SINK_DEEP_SNOW
 			var tgt := sk.x * (1.0 - 0.35 * clampf(absf(speed) / 8.0, 0.0, 1.0)) + sk.y * clampf((absf(w.kappa) - 0.12) * 1.6, 0.0, 1.0)
 			w.sink = move_toward(w.sink, tgt, (0.5 if tgt > w.sink else 0.22) * dt)
 		else:
@@ -652,6 +662,10 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 				off_road += share
 			7:
 				w.grip = 0.42 if not mud_tyres else 0.74
+				off_road += share
+			8:
+				# (build 169) deep powder: little bite, the tyre has to dig down to find any
+				w.grip = 0.36 if not mud_tyres else 0.68
 				off_road += share
 			_:
 				w.grip = 1.0
@@ -772,7 +786,7 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 		var sy := tan_a / tan(a_peak)
 		var fx_acc := 0.0
 		var fy_acc := 0.0
-		var loose_w: bool = w.surface >= 4
+		var loose_w: bool = w.surface >= 3   # (build 169) sand slides like the other loose ground
 		var slide_w := slide if not loose_w else GRAVEL_SLIDE
 		var peak_g := GRAVEL_PEAK if loose_w else 1.0
 		sy /= peak_g
@@ -783,6 +797,10 @@ func _integrate_forces_body(st: PhysicsDirectBodyState3D) -> void:
 			roll_k = 0.011 + MUD_ROLL + w.sink * SINK_DRAG
 		elif w.surface == 7:
 			roll_k = 0.011 + 0.02 + w.sink * SINK_DRAG
+		elif w.surface == 8:
+			roll_k = 0.011 + 0.03 + w.sink * SINK_DRAG
+		elif w.surface == 3:
+			roll_k = 0.011 + 0.012 + w.sink * SINK_DRAG
 		for s in sub:
 			var kap = (w.omega * w.radius - vx) / denom
 			var sx = kap / (k_peak * peak_g)
