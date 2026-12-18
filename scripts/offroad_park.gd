@@ -1,4 +1,5 @@
 extends Node3D
+const Prof := preload("res://scripts/prof.gd")
 ## Off-Road Playground (build 160): a 2 km square of wild country for the crawlers, with no clock
 ## and no goal. Jesse (Dec 17): "an ultra offroad crawler map with different biomes,
 ## lakes/waterfalls, desert rocks, hills, dunes, etc. Theres no objective, just an ultra fun and
@@ -342,8 +343,8 @@ func _drive_step(delta: float) -> void:
 	_drop_test(delta)
 	for st in OS.get_environment("APEX_OFFROAD_SHOTS").split(",", false):
 		if _drive_t - delta < float(st) and _drive_t >= float(st):
-			DirAccess.make_dir_recursive_absolute("/tmp/shots")
-			get_viewport().get_texture().get_image().save_png("/tmp/shots/drive_%03d.png" % int(float(st)))
+			DirAccess.make_dir_recursive_absolute(Prof.shot_dir())
+			get_viewport().get_texture().get_image().save_png(Prof.shot_dir() + "/drive_%03d.png" % int(float(st)))
 	var p: Vector3 = player.global_position
 	if _drive_k >= _drive.size():
 		player.in_throttle = 0.0
@@ -1390,8 +1391,8 @@ func step(delta: float) -> void:
 						var k := "%s-%d" % [mi.material_override.get_shader_parameter("far_cut"), int(mi.cast_shadow)]
 						tally[k] = tally.get(k, 0) + tri * mi.multimesh.instance_count
 				print("OFFROAD near tris ", tally)
-				DirAccess.make_dir_recursive_absolute("/tmp/shots")
-				get_viewport().get_texture().get_image().save_png("/tmp/shots/or_%s.png" % _tour_order[_tour_k])
+				DirAccess.make_dir_recursive_absolute(Prof.shot_dir())
+				get_viewport().get_texture().get_image().save_png(Prof.shot_dir() + "/or_%s.png" % _tour_order[_tour_k])
 			_tour_k += 1
 			var only := OS.get_environment("APEX_OFFROAD_ONLY").split(",", false)
 			while not only.is_empty() and _tour_k < _tour_order.size() and not _tour_order[_tour_k] in only:

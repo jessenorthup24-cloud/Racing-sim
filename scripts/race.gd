@@ -2107,7 +2107,7 @@ func _shots(delta: float) -> void:
 		_shot_cfg = [float(a[0]), float(a[1]), float(a[2])]
 		_shot_next = _shot_cfg[0]
 		Engine.max_physics_steps_per_frame = 16
-		DirAccess.make_dir_recursive_absolute("/tmp/shots")
+		DirAccess.make_dir_recursive_absolute(Prof.shot_dir())
 		var f := OS.get_environment("APEX_FOLLOW")
 		if f != "":
 			for c in cars:
@@ -2120,7 +2120,7 @@ func _shots(delta: float) -> void:
 		if OS.get_environment("APEX_NOHUD") != "":   # test hook (build 151): pictures without the HUD
 			hud.visible = false
 		await RenderingServer.frame_post_draw
-		vp.get_texture().get_image().save_png("/tmp/shots/shot_%04d.png" % _shot_n)
+		vp.get_texture().get_image().save_png(Prof.shot_dir() + "/shot_%04d.png" % _shot_n)
 		print("SHOT ", _shot_n, " t ", snappedf(race_time, 0.1), "  draws ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			" objects ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME),
 			" prims ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),

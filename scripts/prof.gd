@@ -15,3 +15,9 @@ static func dump(steps: int) -> String:
 	us.clear()
 	n.clear()
 	return out
+
+
+## test shots folder: APEX_SHOTDIR, or /tmp/shots
+static func shot_dir() -> String:
+	var d := OS.get_environment("APEX_SHOTDIR")
+	return d if d != "" else "/tmp/shots"
