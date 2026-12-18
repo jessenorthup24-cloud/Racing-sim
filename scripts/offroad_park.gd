@@ -274,11 +274,18 @@ void fragment() {
 	vec2 dir = length(run) > 0.2 ? normalize(run) : vec2(0.8, 0.5);
 	float sp = 0.3 + flow * 1.6;
 	vec2 p = wpos.xz * 0.14;
-	vec2 dr = dir * TIME * sp;
 	vec2 side = vec2(-dir.y, dir.x);
-	float n1 = noise(p - dr);
-	float n2 = noise(p * 2.3 - dr * 1.6 + side * 0.3);
-	float n3 = noise(p * 6.1 - dr * 3.1);
+	// (build 175 QA) the scroll restarts every 4 s in two staggered phases cross-faded, so the offset
+	// never grows: scrolled by dir * TIME the noise sheared into zig-zag chevrons wherever the way the
+	// water runs bends (the slot creek's mouth within seconds, every creek after minutes of play)
+	float ph0 = fract(TIME * 0.25);
+	float ph1 = fract(TIME * 0.25 + 0.5);
+	float wph = abs(ph0 - 0.5) * 2.0;
+	vec2 dr0 = dir * ph0 * 4.0 * sp;
+	vec2 dr1 = dir * ph1 * 4.0 * sp;
+	float n1 = mix(noise(p - dr0), noise(p - dr1 + vec2(13.7, 7.1)), wph);
+	float n2 = mix(noise(p * 2.3 - dr0 * 1.6 + side * 0.3), noise(p * 2.3 - dr1 * 1.6 + side * 0.3 + vec2(5.3, 11.9)), wph);
+	float n3 = mix(noise(p * 6.1 - dr0 * 3.1), noise(p * 6.1 - dr1 * 3.1 + vec2(9.2, 3.8)), wph);
 	vec3 wn = normalize(vec3((n1 - 0.5) * 0.35 + (n2 - 0.5) * 0.2 + (n3 - 0.5) * (0.12 + flow * 0.2), 1.0, (n2 - 0.5) * 0.35 + (n3 - 0.5) * 0.12));
 	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
@@ -1855,12 +1862,17 @@ render_mode blend_mix, depth_draw_opaque, cull_disabled;
 varying float rr;
 void vertex() {
 	rr = UV.x;
+	// (175 QA) lit as flat ground (the mesh had no normals, and it shone pale lavender like a halo);
+	// the lip is drawn in the colour: dark in the tyre's shadow at the foot, a lighter crest, then
+	// fading into the ground
+	NORMAL = vec3(0.0, 1.0, 0.0);
 }
 void fragment() {
-	ALBEDO = COLOR.rgb * (0.8 + 0.2 * smoothstep(0.55, 0.75, rr));
-	ROUGHNESS = mix(0.95, 0.2, COLOR.a);
-	SPECULAR = mix(0.2, 0.5, COLOR.a);
-	ALPHA = 1.0 - smoothstep(0.78, 1.0, rr);
+	float crest = smoothstep(0.5, 0.64, rr) * (1.0 - smoothstep(0.66, 0.95, rr));
+	ALBEDO = COLOR.rgb * (0.62 + 0.5 * crest);
+	ROUGHNESS = mix(0.95, 0.5, COLOR.a);
+	SPECULAR = mix(0.08, 0.3, COLOR.a);
+	ALPHA = 1.0 - smoothstep(0.8, 1.0, rr);
 }
 """
 var _rings: MultiMesh
@@ -1926,10 +1938,12 @@ func _rings_step() -> void:
 		var hgt := clampf(w.sink * 0.8, 0.02, 0.12)
 		var b := Basis(sx * (w.width * 0.5 + 0.1) * 1.9, up * hgt, zz * maxf(half * 1.9, w.width))
 		var col: Color
+		# (175 QA) matched to the terrain shader's own mud and snow (the map's colours aren't what it
+		# draws there): the first ones were several times lighter and stood out as pale discs
 		if s == 5 or s == 6:
-			col = Color(0.15, 0.105, 0.07, 0.85)
+			col = Color(0.085, 0.062, 0.042, 0.45)
 		elif s == 7 or s == 8:
-			col = Color(0.88, 0.91, 0.97, 0.1)
+			col = Color(0.33, 0.37, 0.44, 0.05)
 		else:
 			var g := _ground_col(w.hit)
 			col = Color(g.r * 0.92, g.g * 0.92, g.b * 0.92, 0.0)

@@ -535,7 +535,7 @@ _itg = np.gradient(IP, axis=0)
 _ik = np.clip(KI, 0, len(IP) - 1)
 ISD = np.where(_itg[_ik, 0] * (Z - IP[_ik, 1]) - _itg[_ik, 1] * (X - IP[_ik, 0]) > 0.0, DI, -DI)
 ISA = along(IP, is_, KI)
-ISH = along(IP, 1.2 + 1.0 * (NOISES[10](is_ / 26.0, np.full_like(is_, 0.7)) * 0.5 + 0.5), KI)
+ISH = along(IP, 1.8 + 1.2 * (NOISES[10](is_ / 26.0, np.full_like(is_, 0.7)) * 0.5 + 0.5), KI)   # (175 QA) 1.8 to 3 m: at 1.2 m it was under one 2 m sample and never showed
 IW = IHW - ISH
 IOF = along(IP, 1.6 * NOISES[8](is_ / 48.0, np.full_like(is_, 5.3)), KI)
 IRN = np.maximum(IDP - 0.22, 0.05)
@@ -1194,19 +1194,29 @@ wet_bed = (WATER > -999) & (H < WATER - 0.05)
 C[wet_bed] = (0.36, 0.33, 0.27)
 C[wet_bed & (red > 0.4)] = (0.62, 0.41, 0.27)
 C[wet_bed & snowy] = (0.22, 0.22, 0.22)
+# (build 175 QA) the Ice River's bed: cool slate stones (it was the snowy bed's flat dark grey, which under
+# the water's tint read as an olive pond)
+_ibw = wet_bed & ICE_BED
+C[_ibw] = np.array([0.34, 0.37, 0.40]) * (0.78 + 0.4 * (fbm(X, Z, 2.5, 2, 128)[_ibw] * 0.5 + 0.5))[:, None]
 # (build 174) the bed darkens with depth, so through the clearer water the shallows read light and the
 # deep run dark (the water's own tint does the rest)
 _wd = np.clip(WATER - H, 0.0, 2.0)
 C[wet_bed] *= (1.0 - 0.5 * ss(0.12, 1.0, _wd[wet_bed]))[:, None]
-# (build 175) the Ice River's shelf ice: pale blue-white, a little streaked
-_ish = ICE_SHELF & ~wet_bed
-C[_ish] = np.array([0.74, 0.83, 0.91]) * (0.94 + 0.1 * fbm(X, Z, 4.0, 2, 125)[_ish])[:, None]
 # (build 172) the creek road's shoulder: damp dark gravel, not a pale sandy road
 C[creek_bed & ~wet_bed] = (0.37, 0.34, 0.29)
 for _ in range(2):
     C = (C + np.roll(C, 1, 0) + np.roll(C, -1, 0) + np.roll(C, 1, 1) + np.roll(C, -1, 1)) / 5.0
 var = 0.86 + 0.14 * (n1 * 0.5 + 0.5) + n2 * 0.06
 C *= var[..., None]
+# (build 175) the Ice River's shelf ice: glassy blue-grey, a little streaked, laid after the blur so the band
+# stays crisp (blurred into the snow either side it vanished). Snow's albedo in the map is ignored (the
+# shader draws snow), so the ice sits at about the shader's snow brightness, bluer and a shade darker
+_ish = ICE_SHELF & ~wet_bed
+C[_ish] = np.array([0.27, 0.36, 0.45]) * (0.9 + 0.14 * fbm(X, Z, 4.0, 2, 125)[_ish])[:, None]
+# and its raised shoulder: dark rock breaking through the snow in patches, so it reads as a rocky bank
+ISHOULDER = mI & ISL_ok & (DI >= IHW) & (DI < IHW + ISW) & ~wet_bed
+ISH_ROCK = ISHOULDER & (fbm(X, Z, 3.5, 2, 127) > 0.12)
+C[ISH_ROCK] = np.array([0.36, 0.36, 0.38]) * (0.8 + 0.3 * (fbm(X, Z, 1.5, 2, 129)[ISH_ROCK] * 0.5 + 0.5))[:, None]
 # sandstone in thin layers, cream and deep red bands
 strata = 0.86 + 0.09 * np.sin(H * 0.9 + fbm(X, Z, 50.0, 2, 3) * 1.5) + 0.05 * np.sin(H * 0.27 + 1.3)
 rr = (MAT == REDROCK)
@@ -1383,8 +1393,14 @@ gzn = m & (GG > 0.2) & (D > DHW + 6.0) & (D < 70.0)
 cnt["gorge_pines"] = scatter(["PineTree_2", "PineTree_5", "PineTree_3"], 5000,
     lambda i, j: gzn[j, i] & (D[j, i] > DHW[j, i] + 13.0) & dry_land[j, i] & (slope[j, i] < 30) & (trail_dist[j, i] > 6.0), (0.9, 1.5), "trunk",
     area=(-420, -260, 40, 320))
+_g0 = len(rows)
 cnt["gorge_rocks"] = scatter(["Rock_3", "Rock_6", "Rock_4", "Rock_2"], 10000,   # (build 174) was 16000
     lambda i, j: gzn[j, i] & (slope[j, i] > 18) & (D[j, i] < 40.0), (0.9, 2.6), "rock", sink=0.4, area=(-420, -260, 40, 320))
+# (175 QA) one in five dropped, for the creek view's triangles; with its own dice, so every scatter after
+# this one (the rivers' rocks the drive tests went through) stays where it was
+_gk = np.random.default_rng(1754).random(len(rows) - _g0) >= 0.2
+rows[_g0:] = [r_ for r_, k_ in zip(rows[_g0:], _gk) if k_]
+cnt["gorge_rocks"] = int(_gk.sum())
 cnt["autumn"] = scatter(["BirchTree_Autumn_1", "CommonTree_Autumn_1", "Bush_Dry", "Grass_Short", "Grass_Short"], 20000,
     lambda i, j: m[j, i] & (D[j, i] > DHW[j, i] + 1.0) & (D[j, i] < 46.0) & dry_land[j, i] & (slope[j, i] < 26) & (RD[j, i] > 0.3) & (trail_dist[j, i] > 3.0),
     (0.8, 1.3), "", area=(-420, -260, 40, 320))
@@ -1524,9 +1540,9 @@ bedm = (WATER > -999) & (H < WATER - 0.05) & (H > WATER - 1.0)
 cnt["bed_stones"] = scatter(["Rock_Flat_A", "Rock_Medium_A", "Rock_1", "Rock_2"], 200000,
     lambda i, j: bedm[j, i] & (trail_dist[j, i] > 2.2), (0.35, 0.85), "rock", sink=0.22)
 cnt["river_boulders"] = scatter(["Rock_Moss_1", "Rock_Boulder_A", "Rock_2", "Rock_3"], 70000,
-    lambda i, j: bedm[j, i] & (trail_dist[j, i] > 5.5) & (nf(i, j, 14.0, 27) > 0.12), (0.9, 2.0), "rock", sink=0.45)
+    lambda i, j: bedm[j, i] & ~(mI[j, i] & (DI[j, i] < IHW[j, i])) & (trail_dist[j, i] > 5.5) & (nf(i, j, 14.0, 27) > 0.12), (0.9, 2.0), "rock", sink=0.45)   # (175 QA) not in the Ice River: its own mid-rocks are the lines
 cnt["ice_rocks"] = scatter(["Rock_2", "Rock_3", "Rock_Snow_1", "Rock_Snow_4"], 30000,
-    lambda i, j: mI[j, i] & (DI[j, i] < IHW[j, i] + 6.0) & ~ICE_SHELF[j, i] & (trail_dist[j, i] > 4.0), (0.8, 2.2), "rock", sink=0.4,
+    lambda i, j: mI[j, i] & (DI[j, i] > IHW[j, i] + 0.3) & (DI[j, i] < IHW[j, i] + 6.0) & (trail_dist[j, i] > 4.0), (0.8, 2.2), "rock", sink=0.4,   # (175 QA) on the shoulders only: in the 8 m bed with the river boulders they walled the wade off (a drive stuck at 30 m)
     area=(-600, -920, -230, -380), min_gap=4.0)   # (build 172) spaced out: it read as a solid wall of rubble
 # (build 172, polish round 2) the Ice River's banks lined with dark snow-capped boulders, as in the
 # picture of the wade up the frozen creek
@@ -1575,7 +1591,7 @@ mid_rocks("creek_midrocks", _cr & (RIVER_D < RIVER_WHW - 0.7) & (WATER > H + 0.1
           ["Rock_Boulder_A", "Rock_3", "Rock_6", "Rock_Moss_1"], 1741)
 # (build 175) the same in the Ice River (snow-capped) and down the Red Ford's deeper channel (red stone)
 mid_rocks("ice_midrocks", ICE_BED & (DI < IW - 0.8) & (WATER > H + 0.1),
-          ["Rock_Snow_1", "Rock_Snow_4", "Rock_3", "Rock_Boulder_A"], 1752, gap=9.0)
+          ["Rock_Snow_1", "Rock_Snow_4", "Rock_3", "Rock_Boulder_A"], 1752, gap=12.0)
 mid_rocks("ford_midrocks", ford_bed & (RIVER_D < RIVER_WHW - 2.0) & (WATER > H + 0.25),
           ["Rock_Desert_6", "Rock_Desert_2", "Rock_Desert_1"], 1753, gap=11.0)
 cnt["creek_brush"] = scatter(["Bush_Dry", "Bush_1", "Plant_2", "Bush_Dry"], 9000,   # cheap bushes (a fern is 1500 triangles)
@@ -1964,6 +1980,12 @@ KIND = {GRASS: 0, FOREST: 0, MEADOW: 0, DIRT: 64, MUD: 64, GRAVEL: 64, SAND: 128
 KA = np.zeros((N, N), dtype=np.float64)
 for k, v in KIND.items():
     KA[MAT == k] = v
+# (build 175) the Ice River: its bed under the water and the rock patches on its shoulders read as rock
+# (as snow the shader painted them white, and the bed showed through the water as an olive pond); its
+# shelf ice as a kind of its own between sand and rock (173: smooth, faint streaks, no snow or strata)
+KA[ICE_BED & wet_bed] = 192
+KA[ISH_ROCK] = 192
+KA[ICE_SHELF & ~wet_bed] = 173
 C4 = np.dstack([np.clip(C, 0, 1) * 255.0, KA[..., None]])
 C4 = (C4[:-1:, :-1] + C4[1:, :-1] + C4[:-1, 1:] + C4[1:, 1:]) / 4.0
 Image.fromarray(C4.round().astype(np.uint8), "RGBA").save(os.path.join(ROOT, "assets/offroad/colour.png"), optimize=True)
@@ -2148,16 +2170,18 @@ def bands_of(t):
         return ["lo"] if h * 1.6 < 3.0 else ["lo", "far"]
     return []
 # (build 175) the view down Creek Road drew 1.5M triangles, 300k of them full-detail pines on the gorge
-# rims and the lake slopes above it: every other pine within 70 m of the creek road goes
+# rims and the lake slopes above it: pines within 100 m of the creek road are thinned
 _thr = np.random.default_rng(1751)
-_cr_near = RIVER_M & (river_road > 0.5) & (RIVER_D < 70.0)
+_cr_near = RIVER_M & (river_road > 0.5) & (RIVER_D < 100.0)
+# (175 QA) the creek tour still drew 1.39M (budget 1.3M): two in three go within 70 m, one in three to 100 m
+_cr_drop = np.where(RIVER_D < 70.0, 0.65, 0.35)
 _kept = []
 _thin_n = 0
 for r in rows:
     if TYPES[int(r[0])][0].startswith("PineTree_") and not TYPES[int(r[0])][0].startswith("PineTree_Snow"):
         _ri = min(N - 1, max(0, int(round((r[1] - X0) / RES))))
         _rj = min(N - 1, max(0, int(round((r[3] - X0) / RES))))
-        if _cr_near[_rj, _ri] and _thr.random() < 0.5:
+        if _cr_near[_rj, _ri] and _thr.random() < _cr_drop[_rj, _ri]:
             _thin_n += 1
             continue
     _kept.append(r)
