@@ -3126,7 +3126,7 @@ const MODE_TILES := [
 	["drift", "Drift", "Timed slide runs, scored for medals.", Color("b06cff")],
 	["quick", "Quick race", "Any track, any time, your rules.", Color("3ddc84")],
 	["freeway", "Freeway", "Cut through traffic on an 11-mile loop. Clean driving pays.", Color("f2c94c")],
-	["offroad", "Off-Road", "Free roam: forests, rivers, mesas and dunes.", Color("2fd3a0")],
+	["offroad", "Off-Road", "Free roam: snow, granite, mud and red canyons.", Color("2fd3a0")],
 ]
 
 

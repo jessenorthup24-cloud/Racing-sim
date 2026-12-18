@@ -120,6 +120,7 @@ var assist_peak := 0.2
 # --- telemetry for HUD, audio, AI
 var speed := 0.0         # m/s along the car's forward
 var speed_abs := 0.0
+var _spring_vis := []   # (build 167) [spring mesh, rest transform, wheel index, rest length]
 var lat_g := 0.0
 var long_g := 0.0
 var slip_max := 0.0
@@ -342,6 +343,11 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 	var W: float = dims.width
 	var H: float = dims.height
 	inertia = Vector3(mass * (H * H + L * L) / 12.0 * 0.85, mass * (W * W + L * L) / 12.0 * 0.85, mass * (W * W + H * H) / 12.0 * 0.9)
+	if spec.type == "crawler":
+		# (build 167, Jesse: "weighty but powerful") a crawler's weight sits in its axles, frame and
+		# tyres, far out from the middle: slower to pitch and roll, so it rocks over obstacles
+		# instead of bouncing off them, and feels heavy to turn
+		inertia *= Vector3(1.4, 1.2, 1.4)
 	# suspension: rates from ride frequency, travel deep enough for the static sag
 	for w in wheels:
 		var share: float = wf * 0.5 if w.front else (1.0 - wf) * 0.5 / _rear_axles
@@ -418,6 +424,12 @@ func setup(car_spec: Dictionary, scene: PackedScene) -> void:
 			add_child(an)
 			an.transform = model.transform * at
 			_axle_vis.append([an, an.transform, ax_d[1], ax_d[2]])
+	# (build 167) coil springs (the Lo-Fi Crawler): each hangs from the body and stretches and
+	# squashes with its wheel; its mesh runs down from its node to the axle
+	for wi in wheels.size():
+		var sp := model.find_child("Spring_" + wheels[wi].name.trim_prefix("Wheel_"), true, false) as MeshInstance3D
+		if sp:
+			_spring_vis.append([sp, sp.transform, wi, maxf(sp.mesh.get_aabb().size.y, 0.1)])
 	_body_mesh = model.find_child("Body*", true, false) as MeshInstance3D
 	# contact shadow (build 143): a soft dark patch where the car meets the ground
 	contact_shadow = CarShadow.make(W, L)
@@ -1554,15 +1566,25 @@ func _process(delta: float) -> void:
 		var base: Transform3D = a[1]
 		var tilt := atan2(yr - yl, maxf(wr.pos.x - wl.pos.x, 0.5))
 		a[0].transform = Transform3D(Basis(Vector3(0, 0, 1), tilt) * base.basis, base.origin + Vector3(0, (yl + yr) * 0.5, 0))
+	for sv in _spring_vis:
+		var sw: Wheel = wheels[sv[2]]
+		if sw.pivot == null:
+			continue
+		var l0: float = sv[3]
+		var b0: Transform3D = sv[1]
+		var k := clampf((l0 - (sw.pivot.position.y - sw.pos.y)) / l0, 0.35, 1.9)
+		sv[0].transform = Transform3D(b0.basis * Basis.from_scale(Vector3(1.0, k, 1.0)), b0.origin)
 	# the body leans on its springs: soft road cars roll and dive, race cars barely move
 	if model:
 		var soft := 1.0 if not spec.race else 0.35
-		var k_roll := deg_to_rad(2.6) * soft * (1.75 / clampf(spec.spring_f, 1.2, 3.5))
-		var k_pitch := deg_to_rad(1.5) * soft * (1.75 / clampf(spec.spring_f, 1.2, 3.5))
+		var crawl: bool = spec.type == "crawler"
+		var k_roll := deg_to_rad(2.6) * soft * (1.75 / clampf(spec.spring_f, 0.9 if crawl else 1.2, 3.5))
+		var k_pitch := deg_to_rad(1.5) * soft * (1.75 / clampf(spec.spring_f, 0.9 if crawl else 1.2, 3.5))
 		var air := grounded < 2
 		var want_r := 0.0 if air else clampf(lat_g, -1.6, 1.6) * k_roll
 		var want_p := 0.0 if air else clampf(long_g, -1.6, 1.2) * k_pitch
-		var kk := 1.0 - exp(-delta * 9.0)
+		# (build 167) a crawler's heavy body sways into a lean and back, it doesn't snap
+		var kk := 1.0 - exp(-delta * (3.5 if crawl else 9.0))
 		_roll = lerpf(_roll, want_r, kk)
 		_pitch = lerpf(_pitch, want_p, kk)
 		var rb := Basis.from_euler(Vector3(_pitch, 0.0, _roll))

@@ -11591,6 +11591,56 @@
 "effect":"Top speed 172 km/h (+1)."
 }
 },
+"Off_LoFi":{
+"1":{
+"tune":{
+"arb_f":0.0,
+"arb_r":0.09,
+"bias":0.56,
+"steer":38.0,
+"diff":0.92,
+"final":1.0
+},
+"note":"On this car: front bar 6 to 0%, rear bar 5 to 9%. Turns 7% further in bends.",
+"effect":"Turns 7% further in bends."
+},
+"2":{
+"tune":{
+"arb_f":0.2,
+"arb_r":0.0,
+"bias":0.56,
+"steer":36.0,
+"diff":1.0,
+"final":1.0
+},
+"note":"On this car: front bar 6 to 20%, rear bar 5 to 0%, diff lock 92 to 100%, steering lock 38 to 36\u00b0. Slides 12% less when you lift, brake or power out of a bend, and pulls 11% harder out of slow corners.",
+"effect":"Slides 12% less when you lift, brake or power out of a bend, and pulls 11% harder out of slow corners."
+},
+"3":{
+"tune":{
+"arb_f":0.05,
+"arb_r":0.95,
+"bias":0.55,
+"steer":38.0,
+"diff":1.0,
+"final":1.06
+},
+"note":"On this car: rear bar 5 to 95%, diff lock 92 to 100%, brake bias 56 to 55% front, final drive x1.06. Scores 33% more drift points than stock.",
+"effect":"Scores 33% more drift points than stock."
+},
+"4":{
+"tune":{
+"arb_f":0.06,
+"arb_r":0.05,
+"bias":0.56,
+"steer":38.0,
+"diff":0.92,
+"final":1.015
+},
+"note":"On this car: final drive x1.01. Top speed 166 km/h, already geared for it.",
+"effect":"Top speed 166 km/h, already geared for it."
+}
+},
 "Off_Outrider":{
 "1":{
 "tune":{

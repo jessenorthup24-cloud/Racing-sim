@@ -3,6 +3,8 @@ extends SceneTree
 const CarScript = preload("res://scripts/car.gd")
 const Perf = preload("res://scripts/perf.gd")
 var car
+var vis_k := Vector2(9, 0)
+var vis_a := 0.0
 var t := 0.0
 var log_t := 0.0
 var max_h := 0.0
@@ -19,6 +21,10 @@ func _box(size: Vector3, xf: Transform3D, surface := 0) -> void:
 	sb.transform = xf
 	sb.set_meta("surface", surface)
 	root.add_child(sb)
+
+var g_sum := 0.0
+var g_n := 0.0
+
 
 func _init() -> void:
 	var cars: Array = JSON.parse_string(FileAccess.get_file_as_string("res://data/cars.json"))
@@ -51,16 +57,27 @@ func _init() -> void:
 	root.add_child(car)
 	car.global_position = Vector3(0, 0.4, 0)
 	car.steer_assist = false
+	if OS.get_environment("LOW") != "":
+		car.low_range = true
 	print("CAR ", base.id, " wheels ", car.wheels.size(), " mass ", base.mass, " slope ", slope, " surf ", surf)
 	physics_frame.connect(_tick)
 
 func _tick() -> void:
 	var dt := 1.0 / 120.0
 	t += dt
-	car.in_throttle = 1.0 if slope > 0.0 else 0.55
+	car.in_throttle = 1.0 if slope > 0.0 else (0.45 if car.low_range else 0.55)
+	g_sum += car.grounded
+	g_n += 1
 	car.in_brake = 0.0
 	car.in_steer = 0.0
 	max_h = maxf(max_h, car.global_position.y)
+	if OS.get_environment("VIS") != "":
+		for sv in car._spring_vis:
+			var k: float = sv[0].transform.basis.y.length()
+			vis_k = Vector2(minf(vis_k.x, k), maxf(vis_k.y, k))
+		for a in car._axle_vis:
+			var ang: float = rad_to_deg(Vector3(1, 0, 0).angle_to(a[0].transform.basis.x))
+			vis_a = maxf(vis_a, ang)
 	min_up = minf(min_up, car.global_transform.basis.y.y)
 	if OS.get_environment("CLOG") != "" and car.global_transform.basis.y.y < 0.5 and log_t > 0.25:
 		print("  tilt t %.2f z %.1f v %.1f up %.2f fwd.y %.2f" % [t, car.global_position.z, car.speed * 3.6, car.global_transform.basis.y.y, car.global_transform.basis.z.y])
@@ -73,5 +90,7 @@ func _tick() -> void:
 			print("     tc %.2f thr %.2f" % [car.tc_cut, car.throttle_eff])
 		print("  t %.0f  z %.1f  y %.1f  v %.1f km/h  gear %d  rpm %d  grounded %d  up %.2f" % [t, car.global_position.z, car.global_position.y, car.speed * 3.6, car.gear, car.rpm, car.grounded, car.global_transform.basis.y.y])
 	if t > float(OS.get_environment("TLEN") if OS.get_environment("TLEN") != "" else "20"):
-		print("RESULT max_h %.1f  min_up %.2f  final_z %.1f  flipped %s" % [max_h, min_up, car.global_position.z, str(min_up < 0.2)])
+		if OS.get_environment("VIS") != "":
+			print("VIS springs %d axles %d spring stretch %.2f..%.2f axle tilt max %.1f deg" % [car._spring_vis.size(), car._axle_vis.size(), vis_k.x, vis_k.y, vis_a])
+		print("RESULT max_h %.1f  min_up %.2f  final_z %.1f  flipped %s  grounded_avg %.2f" % [max_h, min_up, car.global_position.z, str(min_up < 0.2), g_sum / maxf(g_n, 1.0)])
 		quit()

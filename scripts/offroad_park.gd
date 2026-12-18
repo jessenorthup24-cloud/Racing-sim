@@ -412,10 +412,13 @@ var _alt_l: Label
 var _grid: GridContainer
 var _map: Control
 
-const PLACE_NAMES := {"camp": "Camp", "falls": "Waterfall", "shelf": "Falls Lake", "lake": "Big Lake", "mesa": "Mesa Climb",
-	"rocks": "Rock Garden", "dunes": "Dune Sea", "oasis": "Oasis", "swamp": "Swamp", "bog": "Mud Bog", "ridge": "Granite Ridge", "peak": "Lookout",
-	"canyon": "Red Canyon", "creek": "Creek Run", "logging": "Logging Road", "frost": "Frost Creek"}
-const PLACE_ORDER := ["camp", "falls", "shelf", "lake", "mesa", "rocks", "dunes", "oasis", "swamp", "bog", "ridge", "peak", "canyon", "creek", "logging", "frost"]
+# (build 167) the new map's places, in the order the HUD's buttons and the tour go
+const PLACE_NAMES := {"camp": "Camp", "bowl": "Snow Bowl", "ridge": "Snow Ridge", "ice": "Ice River", "lake": "Granite Lake",
+	"granite": "Granite Heights", "falls": "Granite Falls", "creek": "Creek Road", "mudwood": "Mudwood", "logging": "Logging Track",
+	"bog": "Mud Bog", "ford": "Red Ford", "butte": "Spire Butte", "slot": "Slot Canyon", "pond": "Reed Pond", "mesa": "Mesa Steps",
+	"hoodoos": "Hoodoo Plateau", "shallows": "Red Shallows"}
+const PLACE_ORDER := ["camp", "ford", "creek", "falls", "lake", "granite", "ice", "bowl", "ridge", "mudwood", "logging", "bog",
+	"butte", "slot", "pond", "mesa", "hoodoos", "shallows"]
 
 
 ## The terrain's surface for the car: one heightmap body holds sand, rock, mud and grass, so the
@@ -464,6 +467,9 @@ func build(r) -> void:
 		var p := Vector3(pl.p[0], pl.p[1], pl.p[2])
 		places[k] = _pose(p, Vector3(pl.f[0], 0, pl.f[1]))
 	_alley()
+	_hoodoos()
+	_poles()
+	_snowfall_make()
 	_ruts()
 	_flags_build()
 	_winch_build()
@@ -1062,6 +1068,7 @@ func _process(_delta: float) -> void:
 		if Vector2(p.x - _near_at.x, p.z - _near_at.z).length() > 10.0:
 			_near_refill(p)
 		_fall_mist_step(p)
+		_snowfall_step(p)
 	if _map:
 		_map.queue_redraw()
 	if _area_l and player:
@@ -1710,8 +1717,8 @@ func _draw_map() -> void:
 ## ground (a round collider the tyres can roll up, unlike the sharp hulls of the scattered rocks),
 ## drawn as a lumpy low-poly rock of the same size. Small "baby heads" first, then big steps between
 ## walls of boulders, then a staircase of three huge half-buried rocks up to a summit flag.
-const ALLEY_START := Vector3(404.0, 0.0, 2.0)
-const ALLEY_DIR := Vector3(-1.0, 0.0, 0.0)
+var ALLEY_START := Vector3(404.0, 0.0, 2.0)   # (build 167) from the map's own data when it has it
+var ALLEY_DIR := Vector3(-1.0, 0.0, 0.0)
 const ALLEY_LEN := 90.0
 var _alley_top := Vector3.ZERO
 
@@ -1755,7 +1762,7 @@ func _rock_mesh(seed: int) -> ArrayMesh:
 		vs[i] = v * (1.0 + bump) * squash
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var base := Color(0.62, 0.42, 0.29)
+	var base := Color(0.6, 0.58, 0.54)   # (build 167) grey granite: the alley sits in the green country now
 	for f in fs:
 		var a: Vector3 = vs[f[0]]
 		var b: Vector3 = vs[f[1]]
@@ -1765,7 +1772,7 @@ func _rock_mesh(seed: int) -> ArrayMesh:
 		var k := 0.82 + 0.22 * rng.randf() + 0.12 * clampf(y, -1.0, 1.0)
 		var col := Color(base.r * k, base.g * k, base.b * k)
 		if n.y > 0.6:
-			col = col.lerp(Color(0.74, 0.6, 0.45), 0.35)   # sun-bleached tops
+			col = col.lerp(Color(0.74, 0.72, 0.66), 0.35)   # sun-bleached tops
 		st.set_color(col)
 		st.set_normal(n)
 		st.add_vertex(a)
@@ -1777,6 +1784,9 @@ func _rock_mesh(seed: int) -> ArrayMesh:
 
 
 func _alley() -> void:
+	if meta.has("alley"):
+		ALLEY_START = Vector3(meta.alley.start[0], 0.0, meta.alley.start[1])
+		ALLEY_DIR = Vector3(meta.alley.dir[0], 0.0, meta.alley.dir[1])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 161
 	var fwd := ALLEY_DIR.normalized()
@@ -2255,3 +2265,284 @@ func _flags_label() -> void:
 		if f.back_at >= 0.0:
 			got += 1
 	_flag_l.text = "Flags %d / %d" % [got, _flags.size()]
+
+
+# --------------------------------------------------------------- hoodoos and poles (build 167)
+## Jesse's red plateau picture has hoodoos: columns of soft rock in bands under a hard cap rock.
+## The map lists them ([x, y, z, height, radius, variant, yaw]); here each is a short stack of
+## flat-shaded rings, cream, orange and red bands, a darker cap. All of a 256 m tile's hoodoos are
+## one mesh (each different), so they cost a draw call a tile and nothing per frame.
+const HOODOO_PROFILES := [
+	[[0.0, 1.25], [0.14, 1.0], [0.34, 0.84], [0.54, 0.95], [0.74, 0.68], [0.88, 0.55]],   # goblin: thick foot, thin neck
+	[[0.0, 1.2], [0.16, 1.0], [0.38, 0.94], [0.58, 0.84], [0.76, 0.9], [0.9, 0.78]],      # column
+	[[0.0, 1.3], [0.16, 0.88], [0.34, 1.05], [0.52, 0.74], [0.7, 0.92], [0.88, 0.6]],     # stacked lumps
+	[[0.0, 1.32], [0.16, 1.04], [0.36, 0.8], [0.56, 0.62], [0.74, 0.47], [0.9, 0.36]],    # spire
+]
+const HOODOO_CAP := [1.2, 1.0, 1.08, 0.5]
+const HOODOO_BANDS := [Color(0.87, 0.71, 0.53), Color(0.83, 0.52, 0.33), Color(0.69, 0.35, 0.21), Color(0.8, 0.6, 0.42), Color(0.74, 0.42, 0.26)]
+
+
+func _hoodoos() -> void:
+	if not meta.has("hoodoos"):
+		return
+	var tiles := {}   # Vector2i -> [verts, normals, colours]
+	var body := StaticBody3D.new()
+	body.name = "Hoodoos"
+	body.set_meta("surface", 0)
+	var rng := RandomNumberGenerator.new()
+	var seg := 8
+	var n_tri := 0
+	for hi in meta.hoodoos.size():
+		var hd: Array = meta.hoodoos[hi]
+		var base := Vector3(hd[0], hd[1], hd[2])
+		var h: float = hd[3]
+		var r: float = hd[4]
+		var v: int = int(hd[5]) % 4
+		var yaw: float = hd[6]
+		rng.seed = 16700 + hi
+		var key := Vector2i(int(floor((base.x - X0) / 256.0)), int(floor((base.z - X0) / 256.0)))
+		if not tiles.has(key):
+			tiles[key] = [PackedVector3Array(), PackedVector3Array(), PackedColorArray()]
+		var arr: Array = tiles[key]
+		# rings: the profile, then the cap rock (a wider slab on top, never thinner than 0.5 m)
+		var prof: Array = HOODOO_PROFILES[v].duplicate(true)
+		var cap_h := maxf(0.08 * h, 0.5)
+		var t_cap := 1.0 - cap_h / h
+		prof.append([t_cap - 0.01, prof[-1][1] * 0.95])
+		prof.append([t_cap, HOODOO_CAP[v]])
+		prof.append([1.0 - cap_h * 0.3 / h, HOODOO_CAP[v] * 0.97])
+		var rings := []
+		var band_off := rng.randi_range(0, 4)
+		for k in prof.size():
+			var ring := PackedVector3Array()
+			var tt: float = prof[k][0]
+			var rr: float = prof[k][1] * r
+			for a in seg:
+				var ang := yaw + TAU * a / seg + rng.randf_range(-0.12, 0.12)
+				var j := 1.0 + rng.randf_range(-0.12, 0.12)
+				ring.append(base + Vector3(cos(ang) * rr * j, tt * h, sin(ang) * rr * j))
+			rings.append(ring)
+		var top_c := base + Vector3(rng.randf_range(-0.1, 0.1) * r, h, rng.randf_range(-0.1, 0.1) * r)
+		for k in rings.size() - 1:
+			var tt: float = prof[k][0]
+			var col: Color
+			if k >= prof.size() - 3:
+				col = Color(0.5, 0.34, 0.25)    # the cap rock
+			else:
+				col = HOODOO_BANDS[(k + band_off + int(tt * 9.0)) % HOODOO_BANDS.size()]
+			for a in seg:
+				var b := (a + 1) % seg
+				var p0: Vector3 = rings[k][a]
+				var p1: Vector3 = rings[k][b]
+				var p2: Vector3 = rings[k + 1][b]
+				var p3: Vector3 = rings[k + 1][a]
+				var shade := 0.9 + rng.randf() * 0.16
+				for tri in [[p0, p2, p1], [p0, p3, p2]]:
+					var nrm: Vector3 = (tri[2] - tri[0]).cross(tri[1] - tri[0]).normalized()
+					for q in tri:
+						arr[0].append(q)
+						arr[1].append(nrm)
+						arr[2].append(Color(col.r * shade, col.g * shade, col.b * shade))
+					n_tri += 1
+		var last: PackedVector3Array = rings[-1]
+		for a in seg:
+			var b := (a + 1) % seg
+			var nrm: Vector3 = (top_c - last[a]).cross(last[b] - last[a]).normalized() * -1.0
+			if nrm.y < 0.0:
+				nrm = -nrm
+			for q in [last[a], top_c, last[b]]:
+				arr[0].append(q)
+				arr[1].append(nrm)
+				arr[2].append(Color(0.56, 0.4, 0.29))
+			n_tri += 1
+		# a column to drive round (or winch from): a cylinder the width of the waist
+		var sk := "hd%.1f|%.1f" % [snappedf(r * 0.85, 0.1), snappedf(h, 0.5)]
+		if not _col_shapes.has(sk):
+			var cy := CylinderShape3D.new()
+			cy.radius = snappedf(r * 0.85, 0.1)
+			cy.height = snappedf(h, 0.5)
+			_col_shapes[sk] = cy
+		PhysicsServer3D.body_add_shape(body.get_rid(), _col_shapes[sk].get_rid(), Transform3D(Basis(), base + Vector3.UP * h * 0.5))
+		_anchor_add(base + Vector3.UP * minf(1.2, h * 0.3) + Vector3(0.0, 0.0, 0.0))
+	add_child(body)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.95
+	Toon.std(mat, false)
+	for key in tiles:
+		var arr: Array = tiles[key]
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = arr[0]
+		a[Mesh.ARRAY_NORMAL] = arr[1]
+		a[Mesh.ARRAY_COLOR] = arr[2]
+		var m := ArrayMesh.new()
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		var mi := MeshInstance3D.new()
+		mi.mesh = m
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _q >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 900.0
+		mi.layers = 1 | GROUND_LAYER
+		add_child(mi)
+	print("OFFROAD hoodoos: %d, %d triangles in %d meshes" % [meta.hoodoos.size(), n_tri, tiles.size()])
+
+
+## Telephone poles beside the north road, the creek road and the logging track (Jesse's snowy
+## forest and creek road pictures): wooden poles with a cross arm, two wires sagging between.
+func _poles() -> void:
+	if not meta.has("poles"):
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var wood := Color(0.36, 0.27, 0.19)
+	var ph := 8.6
+	# the pole: eight sides, thinner at the top
+	for a in 8:
+		var a0 := TAU * a / 8.0
+		var a1 := TAU * (a + 1) / 8.0
+		var q := [Vector3(cos(a0) * 0.15, 0.0, sin(a0) * 0.15), Vector3(cos(a1) * 0.15, 0.0, sin(a1) * 0.15),
+			Vector3(cos(a1) * 0.1, ph, sin(a1) * 0.1), Vector3(cos(a0) * 0.1, ph, sin(a0) * 0.1)]
+		var k := 0.85 + 0.15 * float(a % 2)
+		st.set_color(Color(wood.r * k, wood.g * k, wood.b * k))
+		for i in [0, 2, 1, 0, 3, 2]:
+			st.add_vertex(q[i])
+	# the cross arm (along x) and its brace, and two insulators
+	var box := func(c: Vector3, e: Vector3, col: Color) -> void:
+		var v := []
+		for i in 8:
+			v.append(c + Vector3(e.x * (1 if i & 1 else -1), e.y * (1 if i & 2 else -1), e.z * (1 if i & 4 else -1)))
+		st.set_color(col)
+		for f in [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]:
+			for i in [0, 1, 2, 0, 2, 3]:
+				st.add_vertex(v[f[i]])
+	box.call(Vector3(0.0, ph - 0.45, 0.0), Vector3(1.2, 0.07, 0.07), wood * 0.9)
+	for sx in [-1.0, 1.0]:
+		box.call(Vector3(sx * 1.0, ph - 0.3, 0.0), Vector3(0.05, 0.09, 0.05), Color(0.55, 0.62, 0.6))
+	st.generate_normals()
+	var mesh := st.commit()
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.9
+	Toon.std(mat, false)
+	var xfs := []
+	var wire := PackedVector3Array()
+	var body := StaticBody3D.new()
+	body.name = "Poles"
+	body.set_meta("surface", 0)
+	var cy := CylinderShape3D.new()
+	cy.radius = 0.16
+	cy.height = ph
+	_col_shapes["pole"] = cy
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1670
+	for line in meta.poles:
+		var pts := []
+		for p in line:
+			pts.append(Vector3(p[0], p[1] - 0.3, p[2]))
+		var tops := []
+		for i in pts.size():
+			var d: Vector3 = (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)])
+			d.y = 0.0
+			d = d.normalized() if d.length() > 0.1 else Vector3(0, 0, 1)
+			var side := Vector3(d.z, 0.0, -d.x)   # the arm runs across the line
+			var lean := Vector3(rng.randf_range(-0.03, 0.03), 1.0, rng.randf_range(-0.03, 0.03)).normalized()
+			var b := Basis(side, lean, side.cross(lean).normalized())
+			xfs.append(Transform3D(b, pts[i]))
+			tops.append([pts[i] + lean * (ph - 0.22) - side * 1.0, pts[i] + lean * (ph - 0.22) + side * 1.0])
+			PhysicsServer3D.body_add_shape(body.get_rid(), cy.get_rid(), Transform3D(Basis(), pts[i] + Vector3.UP * ph * 0.5))
+			_anchor_add(pts[i] + Vector3.UP * 1.0)
+		for i in tops.size() - 1:
+			for w in 2:
+				var a: Vector3 = tops[i][w]
+				var c: Vector3 = tops[i + 1][w]
+				var sag := a.distance_to(c) * 0.028
+				var prev := a
+				for k in range(1, 11):
+					var t := k / 10.0
+					var q := a.lerp(c, t) - Vector3.UP * sag * 4.0 * t * (1.0 - t)
+					wire.append(prev)
+					wire.append(q)
+					prev = q
+	add_child(body)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _q >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 600.0
+	add_child(mi)
+	if wire.size() > 0:
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		a[Mesh.ARRAY_VERTEX] = wire
+		var wm := ArrayMesh.new()
+		wm.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, a)
+		var wmat := StandardMaterial3D.new()
+		wmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		wmat.albedo_color = Color(0.08, 0.08, 0.08)
+		var wi := MeshInstance3D.new()
+		wi.mesh = wm
+		wi.material_override = wmat
+		wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wi.visibility_range_end = 260.0
+		add_child(wi)
+	print("OFFROAD poles: %d in %d lines" % [xfs.size(), meta.poles.size()])
+
+
+## Snow falling in the snow country (Jesse's deep-snow picture), round the camera, only there.
+var _snowfall: GPUParticles3D
+const SNOW_AREAS := ["Snow Bowl", "Snow Ridge", "Snowline", "Ice River"]
+
+
+func _snowfall_make() -> void:
+	var e := GPUParticles3D.new()
+	e.amount = 360 if _q >= 2 else (220 if _q >= 1 else 120)
+	e.lifetime = 6.0
+	e.preprocess = 6.0
+	e.local_coords = false
+	e.emitting = false
+	e.visibility_aabb = AABB(Vector3(-40, -30, -40), Vector3(80, 50, 80))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(32.0, 2.0, 32.0)
+	pm.direction = Vector3(0.25, -1.0, 0.1)
+	pm.spread = 12.0
+	pm.initial_velocity_min = 1.4
+	pm.initial_velocity_max = 2.4
+	pm.gravity = Vector3(0.0, -0.4, 0.0)
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.6
+	pm.turbulence_noise_scale = 3.0
+	pm.scale_min = 0.6
+	pm.scale_max = 1.3
+	e.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(0.09, 0.09)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.albedo_color = Color(1.0, 1.0, 1.0, 0.9)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	q.material = m
+	e.draw_pass_1 = q
+	e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_snowfall = e
+	add_child(e)
+
+
+func _snowfall_step(cam_p: Vector3) -> void:
+	if _snowfall == null:
+		return
+	var on: bool = _area >= 0 and str(meta.areas.names[_area]) in SNOW_AREAS
+	if on != _snowfall.emitting:
+		_snowfall.emitting = on
+	if on:
+		_snowfall.global_position = cam_p + Vector3.UP * 14.0

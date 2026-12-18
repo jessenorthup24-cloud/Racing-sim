@@ -75,6 +75,22 @@ for t, x, y, z, yaw, sc in props:
             if math.hypot(X0 + i * RES - x, X0 + j * RES - z) < r:
                 blocked[j, i] = True
 
+# (build 167) the hoodoos and the telephone poles stand in the way too
+def _disc(mask, x, z, r):
+    i0 = int((x - r - X0) / RES); i1 = int((x + r - X0) / RES) + 1
+    j0 = int((z - r - X0) / RES); j1 = int((z + r - X0) / RES) + 1
+    for j in range(max(0, j0), min(N, j1 + 1)):
+        for i in range(max(0, i0), min(N, i1 + 1)):
+            if math.hypot(X0 + i * RES - x, X0 + j * RES - z) < r:
+                mask[j, i] = True
+for hx, hy, hz, hh, hr, hv, hyaw in m.get("hoodoos", []):
+    _disc(blocked, hx, hz, hr * 0.85 + 0.9)
+    _disc(crowd, hx, hz, hr + 2.5)
+for ln in m.get("poles", []):
+    for px, py, pz in ln:
+        _disc(blocked, px, pz, 1.1)
+        _disc(crowd, px, pz, 2.5)
+
 
 # edges: right and down neighbours, weight = the slope as the angle it would be on tyres that hold
 # like grippy rock (tan(slope) / mu), so 37 means 37 degrees of bare rock or about 30 of snow;
