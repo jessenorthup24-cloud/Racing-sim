@@ -554,6 +554,7 @@ class Ground extends StaticBody3D:
 
 func build(r) -> void:
 	race = r
+	process_priority = 101   # (build 179 perf) after the camera has moved, so the close-up refill sees this frame's view
 	track = r.track
 	_q = int(r.game.setting("quality")) if r.get("game") != null else 2
 	meta = JSON.parse_string(FileAccess.get_file_as_string("res://data/offroad/map.json"))
@@ -1103,6 +1104,8 @@ func _props() -> void:
 	var far_d := 1150.0 if _q >= 2 else (900.0 if _q == 1 else 650.0)
 	var cover_d := 58.0 if _q >= 2 else (46.0 if _q == 1 else 32.0)   # (build 171) shorter now the ground is thicker with grass and litter
 	var rock_hi := hi_d * 1.4
+	var sun: DirectionalLight3D = race.builder.get("sun") if race.get("builder") != null else null
+	var shadow_d := sun.directional_shadow_max_distance if sun != null else 110.0
 	var rock_lo := 480.0 if _q >= 1 else 320.0
 	var mats := {
 		"hi_tree": _prop_mat(0.0, hi_d, 1.0), "lo_tree": _prop_mat(hi_d, lo_d, 0.0), "far": _prop_mat(lo_d, far_d, 0.0),
@@ -1119,33 +1122,7 @@ func _props() -> void:
 	for k in ["cover", "cover_lo"]:
 		mats[k].set_shader_parameter("trample", 1.0)
 		_trample_mats.append(mats[k])
-	var reach := {"far": far_d, "lo_rock": rock_lo, "far_rock": far_d}
-	var begin := {"far": lo_d, "lo_rock": rock_hi, "far_rock": rock_lo}
 	var types: Array = meta.types
-	var cell: Dictionary = meta.band_cell
-	# further out: fixed cells, simplified rocks and far shapes
-	for part in meta.mm:
-		var band: String = part[0]
-		var t: int = int(part[1])
-		var name: String = types[t][0]
-		var rocky: bool = types[t][1] == "rock"
-		var mesh: Mesh = _prop_mesh(name, "far" if (band == "far" and not rocky) else "lo")
-		var mat_k := ("far_rock" if rocky else "far") if band == "far" else "lo_rock"
-		var cnt: int = int(part[5])
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = mesh
-		mm.instance_count = cnt
-		mm.buffer = raw.slice(int(part[4]) * 12, (int(part[4]) + cnt) * 12)
-		var mi := MultiMeshInstance3D.new()
-		mi.multimesh = mm
-		mi.material_override = mats[mat_k]
-		var cs: float = float(cell[band])
-		# the cell's own reach, from its middle, so whole cells beyond their band aren't drawn at all
-		mi.visibility_range_end = reach[mat_k] + cs * 0.75
-		mi.visibility_range_begin = maxf(float(begin[mat_k]) - cs * 0.75, 0.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(mi)
 	# close up: one MultiMesh per kind and band, refilled from the 32 m grid as the camera moves
 	_near_raw = raw
 	var nb := _bin("near").to_int32_array()
@@ -1166,15 +1143,78 @@ func _props() -> void:
 			if _q >= 1:
 				var sh: Array = _near_mm(_prop_mesh(name, "far"), mats.hi_tree, 0.0, hi_d, true)
 				sh[0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				sh.append(NEAR_SHADOW)
 				sets.append(sh)
 			sets.append(_near_mm(_prop_mesh(name, "lo"), mats.lo_tree, hi_d, lo_d, false))
 		elif kind == "rock" or kind == "log" or kind == "stump":
-			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.hi_rock, 0.0, rock_hi if kind == "rock" else hi_d, _q >= 1))
+			var rd := rock_hi if kind == "rock" else hi_d
+			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.hi_rock, 0.0, rd, false))
+			# (build 179 perf) the shadow from the simplified mesh, only as far as the sun draws
+			# shadows: the full mesh drew in every shadow cascade, out past the shadows' own reach
+			if _q >= 1:
+				var rs: Array = _near_mm(_prop_mesh(name, "lo"), mats.hi_rock, 0.0, minf(rd, shadow_d), true)
+				rs[0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				rs.append(NEAR_SHADOW)
+				sets.append(rs)
 		else:
 			sets.append(_near_mm(_prop_mesh(name, "hi"), mats.cover, 0.0, cover_d * COVER_SPLIT, false))
 			sets.append(_near_mm(_prop_mesh(name, "lo"), mats.cover_lo, cover_d * COVER_SPLIT, cover_d, false))
 		_near_sets[t] = sets
 	_near_reach = maxf(lo_d, rock_hi)
+	var pv := PausedView.new()
+	pv.park = self
+	pv.process_mode = Node.PROCESS_MODE_ALWAYS
+	pv.process_priority = 101
+	add_child(pv)
+	_grids = [{"cells": _near, "cs": float(meta.near_cell), "sets": _near_sets, "reach": _near_reach, "slack": NEAR_SLACK, "step": 10.0}]
+	# further out (build 179 perf): the simplified rocks and the far shapes come from the same
+	# 32 m groups, gathered into coarser cells (64 m for the rocks, 128 m for the far trees) and
+	# refilled the same way, one MultiMesh per kind and band. They were fixed MultiMeshes per kind
+	# and 256 m (rocks) or 512 m (trees) cell: some 100 to 150 draws in a busy view, and every
+	# cell that held the camera drew all its pieces, the near ones squeezed to nothing.
+	var bands := {}
+	for part in meta.mm:
+		bands["%s:%d" % [part[0], int(part[1])]] = true
+	var mid_sets := {}
+	var far_sets := {}
+	for t in types.size():
+		var name: String = types[t][0]
+		var rocky: bool = types[t][1] == "rock"
+		if bands.has("lo:%d" % t):
+			mid_sets[t] = [_near_mm(_prop_mesh(name, "lo"), mats.lo_rock, rock_hi, rock_lo, false)]
+		if bands.has("far:%d" % t):
+			var e: Array = _near_mm(_prop_mesh(name, "lo" if rocky else "far"), mats.far_rock if rocky else mats.far,
+				rock_lo if rocky else lo_d, far_d, false)
+			far_sets[t] = [e]
+	var far_reach := far_d if not far_sets.is_empty() else 0.0
+	# the rocks that go no further than the simplified band ease out at its end instead of
+	# vanishing (all of them now: none has a far shape)
+	var rock_far := false
+	for t in far_sets:
+		rock_far = rock_far or types[t][1] == "rock"
+	if not rock_far:
+		mats.lo_rock.set_shader_parameter("grow", 0.12)
+	_grids.append({"cells": _gather(64.0, mid_sets), "cs": 64.0, "sets": mid_sets, "reach": rock_lo, "slack": 22.0, "step": 20.0})
+	_grids.append({"cells": _gather(128.0, far_sets), "cs": 128.0, "sets": far_sets, "reach": far_reach, "slack": 40.0, "step": 36.0})
+	for g in _grids:
+		g["at"] = Vector3(INF, 0.0, INF)
+		g["fwd"] = Vector2.ZERO
+		g["half"] = 0.0
+
+
+## (build 179 perf) the 32 m groups of the kinds in `sets`, gathered into cells of `cs` metres.
+func _gather(cs: float, sets: Dictionary) -> Dictionary:
+	var out := {}
+	var near_cs: float = float(meta.near_cell)
+	for key in _near:
+		var arr: PackedInt32Array = _near[key]
+		var big := Vector2i(int(floor(key.x * near_cs / cs)), int(floor(key.y * near_cs / cs)))
+		for i in range(0, arr.size(), 3):
+			if sets.has(arr[i]):
+				if not out.has(big):
+					out[big] = PackedInt32Array()
+				out[big].append_array(PackedInt32Array([arr[i], arr[i + 1], arr[i + 2]]))
+	return out
 
 
 ## (QA pass) where the small plants switch to their simplified mesh, as a share of their reach
@@ -1183,7 +1223,6 @@ const COVER_SPLIT := 0.38
 var _near := {}           # 32 m cell -> [kind, offset, count, ...]
 var _near_sets := {}      # kind -> [[MultiMeshInstance3D, from, to], ...]
 var _near_raw := PackedFloat32Array()
-var _near_at := Vector3(INF, 0.0, INF)
 var _near_reach := 200.0
 var _mesh_cache := {}
 var _col_shapes := {}
@@ -1219,36 +1258,105 @@ func _near_mm(mesh: Mesh, mat: Material, from: float, to: float, shadow: bool) -
 	return [mi, from, to]
 
 
-## Refill the close-up plants and rocks around `p`: only the 32 m cells that touch each band
-## (with room for 12 m of travel before the next refill) go to the GPU.
-func _near_refill(p: Vector3) -> void:
+## Refill the close-up plants and rocks around the camera: only the cells that touch each band
+## (with room for some travel before the next refill) go to the GPU.
+## (build 179 perf) and only the cells the camera can see: each set is one MultiMesh, drawn
+## whole wherever any of it is on screen (and in every shadow cascade), so a full ring round the
+## camera sent everything behind it to the GPU too. The cells kept are those within the camera's
+## view over the ground (from its field of view, the screen's shape and its pitch), widened by
+## each cell's own angular size with the travel slack and by YAW_STEP + 3 degrees of turn before
+## the next refill. The sets that only cast shadows keep a wider wedge (+14 degrees) and the whole
+## ring within 34 m, for the shadows of things beside and behind the camera that fall into view.
+## With the cockpit live (its mirror looks back) or the camera looking steeply down, the whole
+## ring is kept as before. A cell's distance is now to its nearest and farthest corner rather
+## than its middle less a margin. APEX_CONE_CHECK=1 counts any piece left out that was in view.
+const NEAR_VIEW := 1
+const NEAR_SHADOW := 2
+const YAW_STEP := 12.0    # degrees of camera turn before the next refill
+const NEAR_SLACK := 12.0  # metres of travel before the next refill
+## each grid: cells (key -> [kind, offset, count, ...]), cs (cell size), sets (kind -> [[mi, from,
+## to, mode], ...]), reach, slack (travel before the next refill), step, and at, fwd (the camera's
+## heading over the ground, zero for the whole ring) and half (the view's half-width, degrees)
+## at its last refill
+var _grids := []
+
+
+## The camera's heading over the ground and the half-width (degrees) of what it sees there,
+## or a zero heading when the whole ring is needed.
+func _near_view(cam: Camera3D) -> Array:
+	var f := -cam.global_basis.z
+	var fh := Vector2(f.x, f.z)
+	if fh.length() < 0.2 or (cam.has_method("in_cockpit") and cam.in_cockpit()):
+		return [Vector2.ZERO, 0.0]
+	var vs := get_viewport().get_visible_rect().size
+	var aspect := vs.x / maxf(vs.y, 1.0)
+	var tv := tan(deg_to_rad(cam.fov) * 0.5)
+	var th := tv * aspect
+	if cam.keep_aspect == Camera3D.KEEP_WIDTH:
+		th = tv
+		tv = th / maxf(aspect, 0.01)
+	# pitched down (or up), the near corners of the view reach wider than its middle
+	var pitch := absf(asin(clampf(f.y, -1.0, 1.0)))
+	var den := cos(pitch) - tv * sin(pitch)
+	if den < 0.25:
+		return [Vector2.ZERO, 0.0]
+	return [fh.normalized(), rad_to_deg(atan(th / den))]
+
+
+func _grid_refill(g: Dictionary, p: Vector3, view: Array) -> void:
 	var t0 := Time.get_ticks_usec()
-	_near_at = p
-	var cs: float = float(meta.near_cell)
+	g.at = p
+	g.fwd = view[0]
+	g.half = view[1]
+	var fwd: Vector2 = view[0]
+	var cone: bool = fwd != Vector2.ZERO
+	var cells: Dictionary = g.cells
+	var sets: Dictionary = g.sets
+	var slack: float = g.slack
+	var cs: float = g.cs
+	var hc := cs * 0.5
 	var c0 := Vector2i(int(floor((p.x - X0) / cs)), int(floor((p.z - X0) / cs)))
-	var nr := int(ceil((_near_reach + cs) / cs))
-	var margin := cs * 0.71 + 12.0
+	var nr := int(ceil((float(g.reach) + slack + cs) / cs))
+	var reach: float = g.reach + slack
+	var cell_r := hc * 1.415 + slack
+	# per mode (view, shadow): the ring kept whole, and the wedge's half-width in degrees
+	var ring := [0.0, 0.0, 34.0]
+	var wedge := [0.0, float(view[1]) + YAW_STEP + 3.0, float(view[1]) + YAW_STEP + 14.0]
 	var bufs := {}
 	var here := Vector2(p.x, p.z)
 	for dz in range(-nr, nr + 1):
 		for dx in range(-nr, nr + 1):
 			var key := c0 + Vector2i(dx, dz)
-			if not _near.has(key):
+			if not cells.has(key):
 				continue
-			var d := here.distance_to(Vector2(X0 + (key.x + 0.5) * cs, X0 + (key.y + 0.5) * cs))
-			if d - margin > _near_reach:
+			var v := Vector2(X0 + (key.x + 0.5) * cs, X0 + (key.y + 0.5) * cs) - here
+			var ex := maxf(absf(v.x) - hc, 0.0)
+			var ez := maxf(absf(v.y) - hc, 0.0)
+			var dmin := sqrt(ex * ex + ez * ez)
+			if dmin > reach:
 				continue
-			var arr: PackedInt32Array = _near[key]
+			var dmax := Vector2(absf(v.x) + hc, absf(v.y) + hc).length()
+			# how far off the heading the cell lies, less its own angular size (degrees)
+			var off := 0.0
+			if cone:
+				var d := v.length()
+				off = rad_to_deg(acos(clampf(v.dot(fwd) / maxf(d, 0.001), -1.0, 1.0)) - asin(minf(cell_r / maxf(d, 0.001), 1.0)))
+			var arr: PackedInt32Array = cells[key]
 			for i in range(0, arr.size(), 3):
-				for e in _near_sets[arr[i]]:
-					if d + margin >= e[1] and d - margin <= e[2]:
-						var mi: MultiMeshInstance3D = e[0]
-						if not bufs.has(mi):
-							bufs[mi] = PackedFloat32Array()
-						bufs[mi].append_array(_near_raw.slice(arr[i + 1] * 12, (arr[i + 1] + arr[i + 2]) * 12))
+				for e in sets[arr[i]]:
+					if dmin - slack > e[2] or dmax + slack < e[1]:
+						continue
+					if cone:
+						var mode: int = e[3] if e.size() > 3 else NEAR_VIEW
+						if dmin > ring[mode] and off > wedge[mode]:
+							continue
+					var mi: MultiMeshInstance3D = e[0]
+					if not bufs.has(mi):
+						bufs[mi] = PackedFloat32Array()
+					bufs[mi].append_array(_near_raw.slice(arr[i + 1] * 12, (arr[i + 1] + arr[i + 2]) * 12))
 	var n := 0
-	for sets in _near_sets.values():
-		for e in sets:
+	for es in sets.values():
+		for e in es:
 			var mi: MultiMeshInstance3D = e[0]
 			var buf: PackedFloat32Array = bufs.get(mi, PackedFloat32Array())
 			mi.multimesh.instance_count = buf.size() / 12
@@ -1257,7 +1365,7 @@ func _near_refill(p: Vector3) -> void:
 			mi.visible = buf.size() > 0
 			n += buf.size() / 12
 	if _tour:
-		print("OFFROAD near refill: %d instances, %.1f ms" % [n, (Time.get_ticks_usec() - t0) / 1000.0])
+		print("OFFROAD refill %d m grid: %d instances, %.1f ms" % [int(cs), n, (Time.get_ticks_usec() - t0) / 1000.0])
 
 
 func _process(_delta: float) -> void:
@@ -1265,13 +1373,9 @@ func _process(_delta: float) -> void:
 		_ground_shadow()
 	if _shadow:
 		_shadow.modulate.a = 0.62 * clampf(player._shadow_fade, 0.0, 1.0)
-	var cam := get_viewport().get_camera_3d()
+	var cam := _view_step()
 	if cam:
 		var p := cam.global_position
-		for m in _prop_mats:
-			m.set_shader_parameter("cam", p)
-		if Vector2(p.x - _near_at.x, p.z - _near_at.z).length() > 10.0:
-			_near_refill(p)
 		_fall_mist_step(p)
 		_snowfall_step(p)
 	_trample_step()
@@ -1284,6 +1388,116 @@ func _process(_delta: float) -> void:
 		if a != _area:
 			_area = a
 			_area_l.text = str(meta.areas.names[a])
+
+
+## The plants' and rocks' distance bands and the refills follow the camera. (build 179 perf) The
+## refills keep only what is in view, so while the game is paused (photo mode's free camera turns
+## and moves with nothing else running) a helper that keeps going then refills the whole ring
+## round the spot the camera was at, as before: the bands stay put round the car being pictured.
+var _cam_p := Vector3.ZERO
+
+
+func _view_step(paused := false) -> Camera3D:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return null
+	var p := cam.global_position
+	var view := [Vector2.ZERO, 0.0]
+	var done := false   # one refill a frame, unless one is needed now
+	if paused:
+		p = _cam_p
+	else:
+		_cam_p = p
+		for m in _prop_mats:
+			m.set_shader_parameter("cam", p)
+		view = _near_view(cam)
+	var fw: Vector2 = view[0]
+	for g in _grids:
+		var gf: Vector2 = g.fwd
+		var turn := 0.0
+		if (fw == Vector2.ZERO) != (gf == Vector2.ZERO):
+			turn = 180.0
+		elif fw != Vector2.ZERO:
+			turn = maxf(absf(rad_to_deg(fw.angle_to(gf))) - YAW_STEP, float(view[1]) - float(g.half) - 3.0) + YAW_STEP
+		var at: Vector3 = g.at
+		var moved := Vector2(p.x - at.x, p.z - at.z).length()
+		if turn > YAW_STEP or moved > float(g.step):
+			# a refill can wait a frame while what was kept still covers the view
+			if done and turn < YAW_STEP + 2.5 and moved < float(g.slack) - 1.0:
+				continue
+			_grid_refill(g, p, view)
+			done = true
+	if _cone_check and not paused:
+		_cone_miss(cam)
+	return cam
+
+
+## Test hook (build 179 perf, APEX_CONE_CHECK=1): each frame, count the pieces the refills left
+## out for being off to the side that are in fact in view and in their band now.
+var _cone_check := OS.get_environment("APEX_CONE_CHECK") != ""
+var _cone_frames := 0
+var _cone_misses := 0
+
+
+func _cone_miss(cam: Camera3D) -> void:
+	_cone_frames += 1
+	var here := Vector2(cam.global_position.x, cam.global_position.z)
+	var miss := 0
+	var gi := 0
+	for g in _grids:
+		gi += 1
+		var fwd: Vector2 = g.fwd
+		if fwd == Vector2.ZERO:
+			continue
+		var at: Vector3 = g.at
+		var cs: float = g.cs
+		var hc := cs * 0.5
+		var slack: float = g.slack
+		var cell_r := hc * 1.415 + slack
+		var wedge := [0.0, float(g.half) + YAW_STEP + 3.0, float(g.half) + YAW_STEP + 14.0]
+		var ring := [0.0, 0.0, 34.0]
+		for key in g.cells:
+			var v := Vector2(X0 + (key.x + 0.5) * cs, X0 + (key.y + 0.5) * cs) - Vector2(at.x, at.z)
+			var ex := maxf(absf(v.x) - hc, 0.0)
+			var ez := maxf(absf(v.y) - hc, 0.0)
+			var dmin := sqrt(ex * ex + ez * ez)
+			if dmin > float(g.reach) + slack:
+				continue
+			var dmax := Vector2(absf(v.x) + hc, absf(v.y) + hc).length()
+			var d := v.length()
+			var off := rad_to_deg(acos(clampf(v.dot(fwd) / maxf(d, 0.001), -1.0, 1.0)) - asin(minf(cell_r / maxf(d, 0.001), 1.0)))
+			var arr: PackedInt32Array = g.cells[key]
+			for i in range(0, arr.size(), 3):
+				for e in g.sets[arr[i]]:
+					if dmin - slack > e[2] or dmax + slack < e[1]:
+						continue
+					var mode: int = e[3] if e.size() > 3 else NEAR_VIEW
+					if not (dmin > ring[mode] and off > wedge[mode]):
+						continue
+					if mode != NEAR_VIEW:
+						continue
+					for k in range(arr[i + 1], arr[i + 1] + arr[i + 2]):
+						var o := Vector3(_near_raw[k * 12 + 3], _near_raw[k * 12 + 7], _near_raw[k * 12 + 11])
+						var dd := here.distance_to(Vector2(o.x, o.z))
+						if dd < e[1] or dd >= e[2]:
+							continue
+						for q in [Vector3.ZERO, Vector3(2, 1, 0), Vector3(-2, 1, 0), Vector3(0, 1, 2), Vector3(0, 1, -2), Vector3(0, 4, 0)]:
+							if cam.is_position_in_frustum(o + q):
+								miss += 1
+								if _cone_misses < 20:
+									print("CONE miss grid %d kind %d at %.0f m, %.0f deg off, cam yaw moved %.1f" % [gi, arr[i], dd, off, rad_to_deg(fwd.angle_to(Vector2(-cam.global_basis.z.x, -cam.global_basis.z.z).normalized()))])
+								_cone_misses += 1
+								break
+	if _cone_frames % 30 == 0:
+		print("CONE check: %d frames, %d misses" % [_cone_frames, _cone_misses])
+
+
+class PausedView extends Node:
+	var park
+
+	func _process(_delta: float) -> void:
+		if get_tree().paused and is_instance_valid(park):
+			park._view_step(true)
 
 
 ## The player's contact shadow out here (build 161): the flat quad every car carries is cut by
@@ -2196,6 +2410,11 @@ func step(delta: float) -> void:
 						var k := "%s-%d" % [mi.material_override.get_shader_parameter("far_cut"), int(mi.cast_shadow)]
 						tally[k] = tally.get(k, 0) + tri * mi.multimesh.instance_count
 				print("OFFROAD near tris ", tally)
+				if OS.get_environment("APEX_PERF_SPLIT") != "" and _split_k != _tour_k:
+					_split_k = _tour_k
+					_perf_split(_tour_order[_tour_k])
+					_tour_t = 1e9
+					return
 				DirAccess.make_dir_recursive_absolute(Prof.shot_dir())
 				get_viewport().get_texture().get_image().save_png(Prof.shot_dir() + "/or_%s.png" % _tour_order[_tour_k])
 			_tour_k += 1
@@ -3707,3 +3926,75 @@ func _snowfall_step(cam_p: Vector3) -> void:
 		_snowfall.emitting = on
 	if on:
 		_snowfall.global_position = cam_p + Vector3.UP * 14.0
+
+
+## Test hook (build 179 perf, APEX_PERF_SPLIT=1 with the tour): at each stop, hide one group of
+## drawn things at a time and print what the frame's draws and triangles drop by.
+var _split_busy := false
+var _split_k := -1
+
+
+func _perf_split(place: String) -> void:
+	_split_busy = true
+	var groups := {}
+	var near_mis := {}
+	for sets in _near_sets.values():
+		for e in sets:
+			var mi: MultiMeshInstance3D = e[0]
+			near_mis[mi] = true
+			var k := "near %s-%d" % [mi.material_override.get_shader_parameter("far_cut"), int(mi.cast_shadow)]
+			if not groups.has(k):
+				groups[k] = []
+			groups[k].append(mi)
+	for c in get_children():
+		if not c is GeometryInstance3D or near_mis.has(c):
+			continue
+		var k := "other"
+		if c is MeshInstance3D and c.material_override == _terrain_mat:
+			k = "terrain"
+		elif c is MultiMeshInstance3D:
+			k = "cells far_cut %s" % c.material_override.get_shader_parameter("far_cut") if c.material_override is ShaderMaterial else "mm other"
+		elif c is GeometryInstance3D:
+			var nm := String(c.name).rstrip("0123456789").trim_prefix("@").get_slice("@", 0)
+			k = "other %s %s %d" % [c.get_class(), nm, int(c.cast_shadow)]
+		if not groups.has(k):
+			groups[k] = []
+		groups[k].append(c)
+	var rs := RenderingServer
+	for i in 4:
+		await get_tree().process_frame
+	var d0 := rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+	var p0 := rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+	print("SPLIT %s total draws %d prims %d" % [place, d0, p0])
+	var tests := groups.keys()
+	tests.append("~sun shadows")
+	tests.append("~park")
+	var sun: DirectionalLight3D = race.builder.sun if race.builder.get("sun") != null else null
+	for k in tests:
+		var was := []
+		if k == "~sun shadows":
+			if sun == null:
+				continue
+			sun.shadow_enabled = false
+		elif k == "~park":
+			visible = false
+		else:
+			for n in groups[k]:
+				was.append(n.visible)
+				n.visible = false
+		for i in 4:
+			await get_tree().process_frame
+		var d1 := rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+		var p1 := rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)
+		print("SPLIT %s %-28s n %4d  draws -%d prims -%d" % [place, k, 0 if k.begins_with("~") else groups[k].size(), d0 - d1, p0 - p1])
+		if k == "~sun shadows":
+			sun.shadow_enabled = true
+		elif k == "~park":
+			visible = true
+		else:
+			for i in groups[k].size():
+				groups[k][i].visible = was[i]
+	for i in 4:
+		await get_tree().process_frame
+	_split_busy = false
+	_tour_t = 0.01
