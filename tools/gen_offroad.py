@@ -427,8 +427,11 @@ TRAILS = {
     "camp_creek": [CAMP, (60, 205), (2, 208), (-34, 214)],
     "logging": [(170, 0), (260, -40), (350, -80), (440, -140), (520, -232), (600, -332), (668, -440), (728, -560)],
     "mud_loop": [(350, -80), (420, 18), (540, 38), (640, -60), (662, -200), (600, -332)],
-    "plateau_road": [CAMP, (200, 300), (262, 382), (318, 424)],
-    "mesa_climb": [(322, 424), (424, 410)],
+    "plateau_road": [CAMP, (200, 300), (262, 382), (298, 428)],   # (build 177) to the easy line's foot
+    # (build 177) the way up the face is the easy stair line (built below, in "Mesa Steps and Hoodoo
+    # Plateau"), and from its top a track over the plateau to the hoodoos and on to the plateau road
+    "mesa_climb": [(292, 425), (306, 434), (324, 468), (340, 510), (358, 540), (392, 548)],
+    "mesa_top": [(392, 548), (430, 532), (470, 500), (520, 452)],
     "plateau_top": [(424, 410), (520, 452), (610, 532), (690, 630), (752, 712)],
     "hoodoo_loop": [(520, 452), (582, 332), (700, 296), (788, 420), (764, 560), (690, 630)],
     # (build 169, Jesse: "mud bogs and skinny mud trails to cross") two narrow tracks through the bog
@@ -447,7 +450,7 @@ TRAILS = {
 SKINNY = ("bog_skinny", "wood_skinny", "snow_narrow", "bowl_loop")
 # stretches of these trails cross bare rock: ledges and steps in place of smooth dirt
 ROCKY = {"ridge": 0.85, "granite": 0.95, "lake_shore": 0.55, "falls_climb": 0.6, "north_road": 0.35, "west": 0.4,
-         "hoodoo_loop": 0.7, "plateau_top": 0.5, "bench": 0.5, "mesa_climb": 1.0, "slickrock": 0.9}
+         "hoodoo_loop": 0.7, "plateau_top": 0.5, "bench": 0.5, "mesa_climb": 1.0, "slickrock": 0.9, "mesa_top": 0.5}
 trail_rock = np.zeros((N, N))
 TRAIL_W = {"mesa_climb": 4.5, "north_road": 3.8, "logging": 4.2, "bog_skinny": 1.6, "wood_skinny": 1.6, "snow_narrow": 1.8, "bowl_loop": 1.8}
 TRAIL_MAX = {"granite": 30.0, "ridge": 26.0, "falls_climb": 22.0, "hoodoo_loop": 24.0, "slickrock": 24.0}
@@ -458,10 +461,13 @@ for name, pts in TRAILS.items():
     P, s = resample(pts, 2.0)
     hw = TRAIL_W.get(name, 3.4)
     if name == "mesa_climb":
-        # the climb up the plateau's steps: a straight rocky ramp from the valley floor to the top
-        y0 = float(bilinear(H, P[0, 0], P[0, 1]))
-        y1 = float(bilinear(H, P[-1, 0], P[-1, 1]))
-        yt = smooth1d(np.linspace(y0, y1, len(P)), 8)
+        # (build 177) the climb up the plateau's face is cut by its stair line later: nothing here
+        yt = bilinear(H, P[:, 0], P[:, 1])
+        trail_pts[name] = (P, yt)
+        m, D, K = line_field(P, hw + 14.0)
+        trail_mask |= m & (D < hw + 0.6)
+        trail_dist = np.minimum(trail_dist, D)
+        continue
     else:
         # a narrow track keeps to the lie of the land (a short smoothing), a road is levelled
         yt = smooth1d(bilinear(H, P[:, 0], P[:, 1]), 6 if name in SKINNY else 30)
@@ -919,6 +925,294 @@ for j, i in _cand:
     STACKS.append((tcx, tcz, top))
     if len(STACKS) >= 14:
         break
+# ------------------------------------------------- Mesa Steps and Hoodoo Plateau (build 177)
+# (build 177, off-road overhaul slice 4; Jesse: "Swap the smooth rounded mounds for sharp, stepped,
+# flat-topped low-poly rock slabs and layered ledges. Build actual stair-stepped crawling lines and
+# narrow shelf climbs framed by jagged red rock boulders.")
+#   - the ground over the plateau's west face (Mesa Steps) and over the Hoodoo Plateau's top is cut into
+#     flat benches with short steep risers (layered ledges), the trails across it in half-height steps
+#   - three stair lines up the face, each a notch of sheer-fronted slabs: easy (0.3 to 0.5 m steps, 8 m
+#     wide, the trail up), medium (0.5 to 0.75 m) and hard (0.8 to 1.2 m ledges, each with a rock kicker
+#     on alternating sides to climb it by, and an off-camber step)
+#   - two narrow shelf climbs, 3.6 to 3.8 m wide, wall on one side and a drop on the other: along the face to a
+#     lookout ledge, and round the side of the stacked mesa south of the hoodoos to its top
+#   - fields of lone flat-topped ledges and stacked rocks over the plateau's top and the face's benches
+# The steps are slabs (solid prisms with sheer sides, below) so their edges are true risers; the 2 m
+# ground grid alone would turn every step into a ramp.
+print("mesa steps (build 177)")
+mrng = np.random.default_rng(177)
+MS_PLACE = (298.0, 424.0)
+HP_PLACE = (452.0, 522.0)
+# layered ledges: the ground quantised into benches (risers in the last 14% of each step)
+_er = np.sqrt(((X - 345.0) / 88.0) ** 2 + ((Z - 425.0) / 175.0) ** 2) + fbm(X, Z, 60.0, 2, 177) * 0.12
+w_ms = ss(1.0, 0.8, _er) * ss(FLOOR + 0.6, FLOOR + 2.6, H) * (WATER < -999)
+w_hp = ss(0.72, 0.92, se) * ss(0.85, 0.98, pe) * (1.0 - ss(0.15, 0.35, ring)) * (1.0 - w_ms)
+w_hp *= ss(14.0, 24.0, dist2(*HP_PLACE))          # the place's start pad stays flat
+_ph = fbm(X, Z, 90.0, 2, 178) * 1.6
+_tw = ss(3.0, 8.0, trail_dist)                     # on the trails: half-height steps
+_gz0, _gx0 = np.gradient(H, RES)
+_ws = ss(16.0, 28.0, np.degrees(np.arctan(np.sqrt(_gx0 * _gx0 + _gz0 * _gz0))))   # steep: tiers 2.6 m tall
+_q_ms = (ledges(H + _ph, 0.9, 0.86) - _ph) * (1.0 - _ws) + (ledges(H + _ph, 2.6, 0.7) - _ph) * _ws
+_q_hp = (ledges(H + _ph, 1.0, 0.86) - _ph) * (1.0 - _ws) + (ledges(H + _ph, 2.2, 0.7) - _ph) * _ws
+_q_tr = ledges(H + _ph, 0.4, 0.82) - _ph
+_qa = _q_ms * w_ms + _q_hp * (1.0 - w_ms)
+_qa = _qa * _tw + _q_tr * (1.0 - _tw)
+w_terr = np.clip(w_ms + w_hp, 0.0, 1.0)
+H = H * (1.0 - w_terr) + _qa * w_terr
+MESA_ZONE = w_terr > 0.5
+
+MESA_LINES = {}   # name -> (dense points, y at the bottom, y at the top, [(x, z) of each kicker])
+mesa_mask = np.zeros((N, N), dtype=bool)
+_mdist = np.full((N, N), 1e9)
+
+
+def mesa_line(pts, width, st_lo, st_hi, tr_lo, tr_hi, kind, blend=2.6, kick=0.0, camber=None, rim=False):
+    """(build 177) A stair line that follows the lie of the land: the ground along pts is made a
+    monotone climb no steeper than the steps allow (cut where the land is steeper, filled where it
+    dips), then broken into sheer steps of st_lo..st_hi wherever it rises, each step a slab whose front
+    stands the step above the ground before it. Flat stretches stay flat ground. kick > 0: every step
+    over `kick` gets a kicker rock in front of it at about half its height, on alternating sides.
+    camber: the index of a step split down the middle, one half 0.42 m higher (off-camber).
+    rim: a low lip of rock along the edges where the land falls away beside the line."""
+    global H, mesa_mask, _mdist
+    Hb = H.copy()
+    P, s = resample(pts, 1.0)
+    ds = float(s[1] - s[0])
+    T0 = smooth1d(bilinear(H, P[:, 0], P[:, 1]), 3)
+    g = (st_lo + st_hi) / (tr_lo + tr_hi)
+    # it ends at the level of the land it comes out on (the highest ground just past its end), so the
+    # top step is never a wall
+    _de = (P[-1] - P[-4]) / max(np.linalg.norm(P[-1] - P[-4]), 1e-6)
+    _ne = np.array([-_de[1], _de[0]])
+    T0[-1] = max(T0[-1], max(float(bilinear(H, *(P[-1] + _de * a_ + _ne * b_))) for a_ in (0.0, 3.0, 6.0, 9.0) for b_ in (-3.0, 0.0, 3.0)))
+    T = T0.copy()
+    for k in range(1, len(T)):
+        T[k] = min(max(T0[k], T[k - 1]), T[k - 1] + g * ds)
+    T[-1] = max(T[-1], T0[-1])
+    for k in range(len(T) - 2, -1, -1):
+        T[k] = max(T[k], T[k + 1] - g * ds)
+    if T[0] > T0[0] + 0.3:
+        print("  !! %s: line too short, starts %.1f m up" % (kind, T[0] - T0[0]))
+    # risers wherever the climb has gained about half the next step, never closer than tr_lo
+    lev = [float(T[0])]
+    edges = []
+    nxt = mrng.uniform(st_lo, st_hi)
+    last = -1e9
+    for k in range(len(s)):
+        gap = tr_lo if T[k] - lev[-1] < nxt * 1.3 else tr_lo * 0.7     # (closer when it has fallen behind)
+        if T[k] >= lev[-1] + nxt * 0.5 and s[k] - last >= gap and s[k] < s[-1] - 1.0:
+            edges.append(float(s[k]))
+            lev.append(lev[-1] + nxt)
+            last = float(s[k])
+            nxt = mrng.uniform(st_lo, st_hi)
+    edges = np.array(edges)
+    lev = np.array(lev)
+    st = np.diff(lev)
+    nxe = np.concatenate([edges[1:], [s[-1]]])
+    sl = np.minimum(nxe - edges, mrng.uniform(tr_lo, tr_hi, len(edges)))   # each slab's length
+    # the ground: flat before each step, rising under its slab to its top, then flat
+    ks, ky = [0.0], [lev[0]]
+    for k in range(len(edges)):
+        ks += [edges[k] - 0.01, edges[k] + sl[k]]
+        ky += [lev[k], lev[k + 1]]
+    ks.append(float(s[-1]))
+    ky.append(lev[-1])
+    yr = np.interp(s, ks, ky)
+    m, D, K = line_field(P, width * 0.5 + blend + 6.0)
+    ramp = along(P, yr, K) - 0.12
+    b = ss(width * 0.5 + 0.8 + blend, width * 0.5 + 0.8, D)
+    H = np.where(m, H * (1 - b) + ramp * b, H)
+    # where the line stands above the land its sides are a steep bank (1.2 m a metre), not a sheer drop
+    # into a ditch between it and the face
+    H = np.where(m & (D > width * 0.5 + 0.8), np.maximum(H, ramp - 1.2 * (D - width * 0.5 - 0.8)), H)
+    if rim:
+        # and a lip of rock a third of a metre high along the edge wherever the land falls away
+        lip = m & (D > width * 0.5 + 0.2) & (D < width * 0.5 + 1.6) & (Hb < ramp - 1.5)
+        H = np.where(lip, np.maximum(H, ramp + 0.35), H)
+    kicks = []
+    for k in range(len(edges)):
+        sm = edges[k] + sl[k] * 0.5 + 0.2
+        cx, cz = np.interp(sm, s, P[:, 0]), np.interp(sm, s, P[:, 1])
+        ka = int(np.clip(np.searchsorted(s, sm), 1, len(P) - 1))
+        dx, dz = P[ka, 0] - P[ka - 1, 0], P[ka, 1] - P[ka - 1, 1]
+        yaw = math.atan2(dx, dz) + mrng.uniform(-0.07, 0.07)
+        hw = width * 0.5 * mrng.uniform(0.94, 1.08)
+        hl = sl[k] * 0.5 + 0.45
+        lo = float(lev[k] - 0.4)
+        lx, lz = math.cos(yaw), -math.sin(yaw)        # local x (across the line) in the world
+        if camber is not None and k == camber:
+            for sd, up in ((-1.0, 0.42), (1.0, 0.0)):
+                add_slab(float(cx + sd * lx * hw * 0.5), float(cz + sd * lz * hw * 0.5), yaw, hw * 0.52, hl, float(lev[k + 1] + up), 0.8, kind, lo=lo)
+        else:
+            add_slab(float(cx), float(cz), yaw, hw, hl, float(lev[k + 1]), 0.75, kind, lo=lo)
+        if kick > 0.0 and st[k] > kick:
+            # a kicker: a block about half the step high against the foot of the ledge, a truck wide,
+            # on alternating sides, so the ledge is climbed in two halves where you put the wheels
+            se_ = edges[k] - 0.75
+            kx, kz = np.interp(se_, s, P[:, 0]), np.interp(se_, s, P[:, 1])
+            side = 1.0 if len(kicks) % 2 == 0 else -1.0
+            off = width * 0.5 - 1.55
+            kx += side * lx * off
+            kz += side * lz * off
+            add_slab(float(kx), float(kz), yaw, 1.35, 0.95, float(lev[k] + st[k] * mrng.uniform(0.46, 0.54)), 0.85, kind, lo=float(lev[k] - 0.4))
+            kicks.append((float(kx), float(kz)))
+    on = m & (D < width * 0.5 + 0.6)
+    mesa_mask |= on
+    _mdist = np.minimum(_mdist, np.where(m, D - width * 0.5, 1e9))
+    tr = np.diff(np.concatenate([edges, [s[-1]]]))
+    print("  line %-7s %4.0f m, %5.1f m up, %d steps of %.2f..%.2f m, treads %.1f..%.1f m, %d kickers" % (
+        kind, s[-1], lev[-1] - lev[0], len(st), st.min(), st.max(), tr[:-1].min() if len(tr) > 1 else 0, tr[:-1].max() if len(tr) > 1 else 0, len(kicks)))
+    return P, float(lev[0]), float(lev[-1]), kicks
+
+
+def mesa_shelf(pts, y0, y1, width, wall_side, kind, end_pad=0.0):
+    """(build 177) A narrow shelf road along a cliff: pts follow the face; the shelf climbs evenly from
+    y0 to y1 in small steps (a slab every 4 m), the ground on the `wall_side` (+1: the side to the right
+    of the direction of travel, -1 the left) rises as a near sheer wall, and on the other side drops
+    away 3 m a metre, to 6 m under the shelf. end_pad: a wider ledge at the top end (a lookout)."""
+    global H, mesa_mask, _mdist
+    P, s = resample(pts, 1.0)
+    L = float(s[-1])
+    yr = y0 + (y1 - y0) * (s / L)
+    m, D, K = line_field(P, width * 0.5 + 16.0)
+    # which side of the line each sample is on (+ left of travel)
+    ka = np.clip(K, 0, len(P) - 2)
+    tx = P[ka + 1, 0] - P[ka, 0]
+    tz = P[ka + 1, 1] - P[ka, 1]
+    tl = np.maximum(np.hypot(tx, tz), 1e-6)
+    sgn = np.sign(((X - P[ka, 0]) * (-tz) + (Z - P[ka, 1]) * tx) / tl + 1e-6)
+    ramp = along(P, yr, K)
+    hw = width * 0.5
+    padw = np.zeros_like(D)
+    if end_pad > 0.0:
+        padw = end_pad * ss(L - 14.0, L - 4.0, along(P, s, K))
+    halfw = hw + padw
+    inner = m & (D < halfw + 0.3)
+    wall = m & (D >= halfw + 0.3) & (sgn * wall_side > 0)
+    drop = m & (D >= halfw + 0.3) & (sgn * wall_side < 0)
+    H = np.where(inner, ramp - 0.1, H)
+    # the wall: the face itself, cut sheer at the shelf's edge (with a kerb of rock where it is low)
+    H = np.where(wall & (H > ramp + 0.2), np.maximum(H, ramp + np.minimum((D - halfw) * 2.5, 0.8)), H)
+    # the drop: the land falls away from the edge (where anything stands higher than the shelf beside
+    # it, it is cut down 3 m a metre out, to 6 m below)
+    H = np.where(drop & (H > ramp - 0.3), np.minimum(H, ramp - np.minimum((D - halfw) * 3.0, 6.0) - 0.3), H)
+    # but no pit beside it lower than where it starts (holes in the land next to its foot are filled)
+    H = np.where(drop & (D < halfw + 8.0), np.maximum(H, y0 - 0.4 - (D - halfw) * 0.8), H)
+    # slabs along it: a sheer outer edge and small steps up
+    n = max(2, int(L / 4.0))
+    sedge = np.linspace(0.0, L, n + 1)
+    for k in range(n):
+        sa_, sb_ = sedge[k], sedge[k + 1]
+        sm = (sa_ + sb_) * 0.5
+        cx, cz = np.interp(sm, s, P[:, 0]), np.interp(sm, s, P[:, 1])
+        kk = int(np.clip(np.searchsorted(s, sm), 1, len(P) - 1))
+        dx, dz = P[kk, 0] - P[kk - 1, 0], P[kk, 1] - P[kk - 1, 1]
+        yaw = math.atan2(dx, dz)
+        top = float(np.interp(sb_, s, yr))
+        w_ = hw + (end_pad * ss(L - 14.0, L - 4.0, sm) if end_pad > 0 else 0.0)
+        add_slab(float(cx), float(cz), yaw, w_ * 0.98, (sb_ - sa_) * 0.5 + 0.35, top, 0.85, kind, lo=top - 7.0)
+    mesa_mask |= inner
+    _mdist = np.minimum(_mdist, np.where(m, D - hw, 1e9))
+    print("  shelf %-7s %4.0f m, %.1f to %.1f m (%.0f%%), %.1f m wide, %d slabs" % (kind, L, y0, y1, (y1 - y0) / L * 100.0, width, n))
+    return P, y0, y1
+
+
+# the stair lines up the face, west to east (y there is the plateau's foot to its top)
+MESA_LINES["easy"] = mesa_line(TRAILS["mesa_climb"], 8.0, 0.3, 0.5, 2.6, 3.6, "m_easy", rim=True)
+MESA_LINES["medium"] = mesa_line([(284.0, 318.0), (304.0, 300.0), (324.0, 282.0), (344.0, 264.0), (366.0, 248.0), (410.0, 238.0)], 6.5, 0.5, 0.75, 2.4, 3.2,
+                                 "m_medium", rim=True)
+MESA_LINES["hard"] = mesa_line([(298.0, 426.0), (312.0, 424.0), (336.0, 419.0), (360.0, 413.0), (396.0, 405.0)], 6.0, 0.8, 1.2, 2.7, 3.3, "m_hard",
+                               kick=0.78, camber=7)
+# the shelf along the face from beside the place up to a lookout ledge over the valley
+_shy0 = float(bilinear(H, 304.0, 402.0)) + 0.4
+MESA_LINES["shelf"] = mesa_shelf([(304.0, 402.0), (306.0, 380.0), (310.0, 356.0), (315.0, 334.0)], _shy0, _shy0 + 9.5, 3.6, 1, "m_shelf", end_pad=2.4)
+# the stacked mesa south of the hoodoos: a shelf round its east and south sides to the top
+# (it follows the face: at each angle the shelf runs where the cliff stands 1.2 m over its level)
+_mc = np.array(PL_MESAS[2][:2])
+_ang = np.linspace(math.radians(-70.0), math.radians(150.0), 23)
+_rh = lambda a, r: float(bilinear(H, _mc[0] + math.cos(a) * r, _mc[1] + math.sin(a) * r))
+_spy0 = _rh(_ang[0], 52.0) + 0.3
+_spy1 = float(np.median([_rh(a, 27.0) for a in np.linspace(0.0, math.tau, 24, endpoint=False)])) - 0.2
+_rc = []
+for k, a in enumerate(_ang):
+    yk = _spy0 + (_spy1 - _spy0) * k / (len(_ang) - 1)
+    rk = 18.0
+    for r in np.arange(18.0, 60.0, 0.5):
+        if _rh(a, r) >= yk + 1.2:
+            rk = r
+    _rc.append(float(np.clip(rk + 2.1, 20.0, 56.0)))
+_rc = np.convolve(np.pad(_rc, 1, mode="edge"), np.ones(3) / 3.0, mode="valid")
+_sp = [(float(_mc[0] + math.cos(a) * r), float(_mc[1] + math.sin(a) * r)) for a, r in zip(_ang, _rc)]
+MESA_LINES["spiral"] = mesa_shelf(_sp, _spy0, _spy1, 3.8, 1, "m_shelf", end_pad=0.0)
+
+# lone flat-topped ledges and stacked rocks over the benches of the face and the plateau's top
+_gzm, _gxm = np.gradient(H, RES)
+_slm = np.degrees(np.arctan(np.sqrt(_gxm * _gxm + _gzm * _gzm)))
+_okf = MESA_ZONE & (_mdist > 5.0) & (trail_dist > 7.0) & (_slm < 18.0) & (dist2(*HP_PLACE) > 28.0) & (dist2(*MS_PLACE) > 24.0)
+_cand = np.argwhere(_okf & (fbm(X, Z, 70.0, 2, 179) > -0.25))
+mrng.shuffle(_cand)
+_mf_taken = []
+for j, i in _cand[:40000]:
+    x = X0 + i * RES + mrng.uniform(-1, 1)
+    z = X0 + j * RES + mrng.uniform(-1, 1)
+    if any((x - a) ** 2 + (z - b) ** 2 < 10.0 ** 2 for a, b in _mf_taken[-500:]):
+        continue
+    yaw = mrng.uniform(0, math.tau)
+    rx, rz = mrng.uniform(2.5, 7.0), mrng.uniform(2.0, 4.5)
+    if _mdist[j, i] < max(rx, rz) + 3.0 or trail_dist[j, i] < max(rx, rz) + 3.5:   # clear of the lines and trails
+        continue
+    gmin, gmax = slab_ground(x, z, yaw, rx, rz)
+    if gmax - gmin > 1.2:
+        continue
+    top = gmax + mrng.uniform(0.35, 0.8)
+    add_slab(x, z, yaw, rx, rz, top, mrng.uniform(0.35, 0.8), "m_field")
+    _mf_taken.append((x, z))
+    # some get a second, smaller ledge on top (a step to climb onto)
+    if mrng.random() < 0.3:
+        add_slab(x + mrng.uniform(-1, 1), z + mrng.uniform(-1, 1), yaw + mrng.uniform(-0.5, 0.5), rx * 0.6, rz * 0.6,
+                 top + mrng.uniform(0.35, 0.6), mrng.uniform(0.35, 0.8), "m_field", lo=top - 0.5)
+    if len(_mf_taken) >= 520:
+        break
+print("  mesa ledges: %d" % len(_mf_taken))
+# rock bands across the cliffs: a ledge every 3.2 m up the face, each a chain of slabs bedded in it
+# along the contour, flat on top and sheer in front, so the face stands in layers (Mesa Steps' face and
+# the stacked mesa the spiral shelf climbs), broken here and there
+_gzm, _gxm = np.gradient(H, RES)
+_slm = np.degrees(np.arctan(np.sqrt(_gxm * _gxm + _gzm * _gzm)))
+_bzone = (w_ms > 0.5) | (dist2(*PL_MESAS[2][:2]) < 66.0)
+_face = MESA_ZONE & _bzone & (_slm > 22.0) & (_mdist > 3.5) & (trail_dist > 6.0) & (dist2(*MS_PLACE) > 16.0)
+_band_n = fbm(X, Z, 30.0, 2, 181)
+_lvl = fbm(X, Z, 120.0, 2, 182) * 1.2
+_bands = []
+_bhash = {}
+_bc = np.argwhere(_face & (_band_n > -0.25))
+for j, i in _bc[mrng.permutation(len(_bc))]:
+    x = X0 + i * RES
+    z = X0 + j * RES
+    y = H[j, i]
+    li = int(round((y - 1.2 - _lvl[j, i]) / 3.2))
+    lvl = li * 3.2 + 1.2 + _lvl[j, i]
+    if abs(y - lvl) > 0.8:
+        continue
+    cx_, cz_ = int(x // 8.0), int(z // 8.0)
+    if any((x - a) ** 2 + (z - b) ** 2 < 4.0 ** 2 for ox in (-1, 0, 1) for oz in (-1, 0, 1) for a, b in _bhash.get((li, cx_ + ox, cz_ + oz), ())):
+        continue
+    gx_, gz_ = _gxm[j, i], _gzm[j, i]
+    gl = math.hypot(gx_, gz_)
+    yaw = math.atan2(-gz_ / gl, gx_ / gl)          # local z along the contour, local x up the face
+    rx, rz = mrng.uniform(1.8, 2.4), mrng.uniform(2.4, 3.0)
+    if _mdist[j, i] < rz + 4.5 or trail_dist[j, i] < rz + 5.0:   # never bedded into a line's edge
+        continue
+    add_slab(x - gx_ / gl * 0.4, z - gz_ / gl * 0.4, yaw, rx, rz, float(lvl + mrng.uniform(0.15, 0.4)), mrng.uniform(0.5, 0.9), "m_band")
+    _bands.append((x, z))
+    _bhash.setdefault((li, cx_, cz_), []).append((x, z))
+    if len(_bands) >= 1100:
+        break
+print("  mesa rock bands: %d" % len(_bands))
+stair_mask |= mesa_mask
+# the ground under the stair lines and shelves counts as a trail (rocks and hoodoos keep off)
+trail_dist = np.minimum(trail_dist, np.where(mesa_mask, 0.0, np.maximum(_mdist, 0.0) + 0.6))
+
 print("  slabs: %d (%s)" % (len(SLABS), ", ".join("%s %d" % (k, slab_kind.count(k)) for k in sorted(set(slab_kind)))))
 print("  stacks:", [(round(a), round(b), round(c, 1)) for a, b, c in STACKS])
 SLAB_A = np.array(SLABS, dtype=np.float64)
@@ -1026,6 +1320,10 @@ MAT[_sd & (wsh > 0.4) & (slope < 14)] = SAND
 MAT[_sd & (fbm(X, Z, 26.0, 2, 71) > 0.35) & (slope < 8)] = DESERT
 MAT[rw_floor & (DRW < RWFW - 1.0)] = SAND
 MAT[rw_wall | stair_mask] = REDROCK
+# (build 177) Mesa Steps and the Hoodoo Plateau: bare red rock benches, sand lying in patches on them
+_mz = MESA_ZONE & ~trail_mask & ~stair_mask
+MAT[_mz] = REDROCK
+MAT[_mz & (fbm(X, Z, 24.0, 2, 180) > 0.3) & (slope < 10)] = DESERT
 # mud where water lies: the soft stretches of the tracks through the woods, the damp hollows
 wetn = fbm(X, Z, 38.0, 3, 9)
 mud_trail = trail_mask & (MAT == DIRT) & (red < 0.3) & (wetn > 0.12) & ((east > 0.3) | (pinef > 0.3) | (mid > 0.5))
@@ -1371,6 +1669,11 @@ strata = 0.86 + 0.09 * np.sin(H * 0.9 + fbm(X, Z, 50.0, 2, 3) * 1.5) + 0.05 * np
 rr = (MAT == REDROCK)
 C[rr] *= strata[rr][:, None]
 C[rr] += np.array([0.08, 0.05, 0.02]) * ss(0.6, 0.9, np.sin(H[rr] * 0.43))[:, None]
+# (build 177) the layered ledges of Mesa Steps and the plateau: each riser a dark band under a paler
+# bench top, so the steps read from a distance
+_mzr = MESA_ZONE & (MAT == REDROCK)
+C[_mzr] *= (1.0 - 0.38 * ss(12.0, 26.0, slope[_mzr]))[:, None]
+C[_mzr & (slope < 8.0)] *= 1.08
 # (build 170) the slickrock: cream sandstone on the high fins and domes, red lower down
 _sk = rr & (rockd > 0.3)
 _cream = ss(3.0, 14.0, H - DES_BASE + fbm(X, Z, 30.0, 2, 72) * 3.0) * rockd
@@ -1870,11 +2173,12 @@ def _hoodoo_ok(x, z, gap):
 
 hrng = np.random.default_rng(167)
 field = ss(0.05, 0.3, fbm(X, Z, 110.0, 3, 46))
+_hcov = slab_cover(2.5) > -1e8   # (build 177) not on a ledge
 for _ in range(9000):
     x = hrng.uniform(320.0, 880.0)
     z = hrng.uniform(120.0, 800.0)
     i = int(round((x - X0) / RES)); j = int(round((z - X0) / RES))
-    if not (se[j, i] > 0.7 and slope[j, i] < 16 and trail_dist[j, i] > 9.0 and dry_land[j, i] and ring[j, i] < 0.3):
+    if not (se[j, i] > 0.7 and slope[j, i] < 16 and trail_dist[j, i] > 9.0 and dry_land[j, i] and ring[j, i] < 0.3) or _hcov[j, i]:
         continue
     want = field[j, i] * 0.9 + (0.25 if slope[j, i] > 8 else 0.0)
     if hrng.random() > want * 0.5:
@@ -1904,7 +2208,11 @@ hmask = np.zeros((N, N), dtype=bool)
 for hdo in hoodoos:
     x, y, z, hh, rr = hdo[:5]
     g = np.exp(-(dist2(x, z) / (rr * 2.4)) ** 2)
-    H += g * 0.9
+    if se[int(round((z - X0) / RES)), int(round((x - X0) / RES))] > 0.5:
+        # (build 177) on the plateau the rubble at a hoodoo's foot lies in flat steps, not a round mound
+        H += ledges(g * 1.3, 0.42, 0.84)
+    else:
+        H += g * 0.9
     hdo[1] = float(bilinear(H, x, z)) - 0.5
     hmask |= dist2(x, z) < rr * 1.6 + 0.8
 rows = [r for r in rows if not hmask[min(N - 1, max(0, int(round((r[3] - X0) / RES)))), min(N - 1, max(0, int(round((r[1] - X0) / RES))))]]
@@ -2021,12 +2329,67 @@ def pose(x, z, toward, high=False, mats=None, reach=25, flat=9.0):
 _cov = slab_cover(1.2) > -1e8
 _drop_ = _cov | stair_mask
 rows = [r for r in rows if not _drop_[int(round((r[3] - X0) / RES)), int(round((r[1] - X0) / RES))]]
+# (build 177) jagged red boulders framing Mesa Steps' stair lines and shelves: standing just off each
+# line's edge on alternating sides, some pinching in over the edge, a big pile where a line meets the
+# top, and blocks across the face's foot between the lines' mouths so the way up is by a line
+_brng = np.random.default_rng(1771)
+_bnames = ("Rock_Desert_1", "Rock_Desert_2", "Rock_Desert_6", "Rock_Desert_7")
+_bcov = slab_cover(0.6) > -1e8
+_nb = 0
+
+
+def _boulder(x, z, sc, pinch=False):
+    global _nb
+    i = int(round((x - X0) / RES)); j = int(round((z - X0) / RES))
+    if not (0 <= i < N and 0 <= j < N) or WATER[j, i] > H[j, i] - 0.3:
+        return
+    if not pinch and (_bcov[j, i] or mesa_mask[j, i]):
+        return
+    t = type_id(_bnames[_brng.integers(len(_bnames))], "", 1.0)
+    rows.append([t, x, float(bilinear(H, x, z)) - 0.25 * sc, z, _brng.uniform(0, 6.283), sc])
+    _nb += 1
+
+
+for _nm, _w in (("easy", 8.0), ("medium", 6.5), ("hard", 6.0), ("shelf", 3.6), ("spiral", 3.8)):
+    _P = MESA_LINES[_nm][0]
+    _shelf = _nm in ("shelf", "spiral")
+    _side = 1.0
+    for _k in range(6, len(_P) - 3, int(_brng.integers(5, 9)) if not _shelf else 7):
+        _t = _P[min(_k + 1, len(_P) - 1)] - _P[_k - 1]
+        _t = _t / np.linalg.norm(_t)
+        _nrm = np.array([-_t[1], _t[0]])
+        _side = -_side if not _shelf else 1.0     # a shelf's rocks stand against its wall (the +x side of travel)
+        _pin = (not _shelf) and _brng.random() < 0.22
+        _off = _w * 0.5 + (-0.55 if _pin else _brng.uniform(0.9, 2.6))
+        if _shelf:
+            _off = _w * 0.5 + _brng.uniform(0.3, 1.0)
+        _x, _z = _P[_k] + _nrm * _side * _off + _t * _brng.uniform(-1.5, 1.5)
+        _boulder(float(_x), float(_z), _brng.uniform(1.0, 1.7) if not _pin else _brng.uniform(0.8, 1.1), pinch=_pin or _shelf)
+        if not _shelf and _brng.random() < 0.45:   # a smaller one beside it: the frame reads as broken rock
+            _x2, _z2 = _P[_k] + _nrm * _side * (_off + _brng.uniform(1.6, 2.8)) + _t * _brng.uniform(-2.0, 2.0)
+            _boulder(float(_x2), float(_z2), _brng.uniform(0.6, 1.0))
+    # a pile where the line meets the top, either side of its mouth (well clear of the way out)
+    _e, _d = _P[-1], (_P[-1] - _P[-6]) / np.linalg.norm(_P[-1] - _P[-6])
+    _nrm = np.array([-_d[1], _d[0]])
+    for _sd in (-1.0, 1.0):
+        for _q in range(3):
+            _x, _z = _e + _nrm * _sd * (_w * 0.5 + 2.6 + _q * 1.8) - _d * _brng.uniform(0.0, 4.0)
+            _boulder(float(_x), float(_z), _brng.uniform(1.1, 1.9))
+# blocks along the face's foot between the lines' mouths (the way up is by a line)
+for _z in np.arange(300.0, 560.0, 5.5):
+    _x = 309.0 + 0.11 * (_z - 424.0) * (1 if _z > 424 else 0) + _brng.uniform(-2.0, 2.0)
+    if np.min(np.hypot(ALL_TRAIL[:, 0] - _x, ALL_TRAIL[:, 1] - _z)) < 9.0:
+        continue
+    if any(np.min(np.hypot(v[0][:, 0] - _x, v[0][:, 1] - _z)) < 7.5 for v in MESA_LINES.values()):
+        continue
+    _boulder(float(_x), float(_z), _brng.uniform(1.3, 2.2))
+print("  mesa boulders: %d" % _nb)
 for k in range(len(SLAB_A)):
     x, yt, z, yaw, rx, rz, dep, sq = SLAB_A[k]
     if slab_kind[k] in ("stair", "easy", "medium", "hard", "pour"):
         continue
     gmin, _ = slab_ground(x, z, yaw, rx, rz)
-    if slab_kind[k] == "field" or (slab_kind[k] == "stack" and dep > 1.5):
+    if slab_kind[k] in ("field", "m_field") or (slab_kind[k] == "stack" and dep > 1.5):
         SLAB_A[k, 6] = max(dep, yt - gmin + 0.6)
 prop_near = hmask.copy() | _cov
 for t, x, y, z, yaw, sc in rows:
@@ -2066,7 +2429,7 @@ PLACES = {
     "butte": pose(130.0, 466.0, BUTTES[0][:2], reach=14, flat=11.0),
     "slot": pose(26.0, 513.0, (-21.0, 511.0), reach=4, flat=12.0),   # (build 174) inside the slot, looking down it
     "pond": pose(-352.0, 588.0, POND, reach=12),
-    "mesa": {"p": [float(_mp[0, 0] - _mf[0] * 10.0), ground(_mp[0, 0] - _mf[0] * 10.0, _mp[0, 1] - _mf[1] * 10.0), float(_mp[0, 1] - _mf[1] * 10.0)], "f": [float(_mf[0]), float(_mf[1])]},
+    "mesa": pose(MS_PLACE[0], MS_PLACE[1], (340.0, 418.0), reach=4, flat=10.0),   # (build 177) at the face's foot, the hard line ahead
     "hoodoos": pose(452.0, 522.0, (404.0, 568.0), reach=12),
     "shallows": pose(300.0, 760.0, SHALLOWS, reach=20, flat=11.0),
     "slickrock": pose(-552.0, 240.0, (-640.0, 300.0), reach=10, flat=10.0),
@@ -2157,6 +2520,8 @@ meta = {
 }
 meta["trails"]["canyon"] = CANYON_P[::6].round(1).tolist()
 meta["trails"]["redwall"] = RWP[::6].round(1).tolist()
+for _nm, _v in MESA_LINES.items():   # (build 177)
+    meta["trails"]["mesa_" + _nm] = _v[0][::6].round(1).tolist() + [_v[0][-1].round(1).tolist()]
 # (build 170) the rock ledges (slabs.bin, rows of 8 floats; see "rock ledges with sheer faces") and
 # the flags at the tops of the climbs: the canyon's three stair lines and the tallest stacked rocks
 SLAB_A.astype("<f4").tofile(os.path.join(ROOT, "data/offroad/slabs.bin"))
@@ -2170,6 +2535,13 @@ for _nm, _sl in (("easy", 29.0), ("medium", 33.0), ("hard", 37.0)):
     _fs.append([round(float(_fx), 2), round(ground(_fx, _fz), 2), round(float(_fz), 2), _sl, "Redwall Canyon"])
 for _x, _z, _t in sorted(STACKS, key=lambda t: -t[2])[:3]:
     _fs.append([round(float(_x), 2), round(float(_t), 2), round(float(_z), 2), 31.0, "Slickrock Desert"])
+# (build 177) the top of Mesa Steps' hard line, the shelf's lookout ledge and the stacked mesa's top
+for _nm, _sl, _ar, _back in (("hard", 36.0, "Mesa Steps", -6.0), ("shelf", 30.0, "Mesa Steps", 3.0), ("spiral", 33.0, "Hoodoo Plateau", 4.0)):
+    _sp = MESA_LINES[_nm][0]
+    _d = _sp[-1] - _sp[-6]
+    _d = _d / np.linalg.norm(_d)
+    _fx, _fz = _sp[-1] - _d * _back
+    _fs.append([round(float(_fx), 2), round(ground(_fx, _fz), 2), round(float(_fz), 2), _sl, _ar])
 meta["flag_spots"] = _fs
 json.dump(meta, open(os.path.join(ROOT, "data/offroad/map.json"), "w"), separators=(",", ":"))
 
