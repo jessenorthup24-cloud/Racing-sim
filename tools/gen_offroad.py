@@ -1076,6 +1076,135 @@ def surf_fill(keep):
 
 surf_fill(np.ones((N, N), dtype=bool))
 
+# ------------------------------------------------------------------- (build 176) snow drift banks
+# (build 176, Jesse: "Snow Road / Snow Bowl: Add drifted snowbanks along trail edges to narrow the path.
+# Separate deep-snow drag zones from packed icy trails, and spawn crisp dark tire-track decal strips
+# behind the wheels") Wind-built banks 0.6 to 1.2 m high line the snow trails round the bowl and the
+# ridge and squeeze the driven lane to about 3.5 to 4.5 m. Each bank has a toe (where it leaves the
+# lane), an inner wall about a metre wide up to a rounded crest, and an outer fall-off, short and sharp
+# on the side the wind blows from (the north-west), long on the lee. Gaps and low spots let a truck cut
+# out of the lane; pinch points squeeze it to about 3.5 m. The terrain carries the banks from the rut
+# mesh's edge outward (2 m samples); the rut mesh down the lane carries the inner wall itself at 0.5 m,
+# so the wall reads crisp. A few short stretches have no rut mesh: the bare packed lane there is
+# polished to ice in streaks (surface 10).
+print("snow banks")
+SNOW_SPAWNS = np.array([[-366.0, -735.0], [183.0, -781.0], [-276.0, -612.0]])
+SNOW_WIND = np.array([0.7071, 0.7071])   # blowing toward +x, +z: from the north-west
+_ice_zone = mI & (DI < IHW + 14.0)
+_snow_wet = _ice_zone | (WATER > -999)
+# trail: (x range it is banked in, rut mesh half width, trench, rut depth, ice stretches at these fractions)
+SB_TRAILS = {
+    "snow_narrow": ((-1e9, 1e9), 3.6, 0.45, 0.7, (0.3, 0.74)),
+    "bowl_loop": ((-1e9, 1e9), 3.6, 0.45, 0.7, (0.56,)),
+    "ridge": ((-40.0, 1e9), 3.8, 0.25, 0.55, (0.52,)),
+    "north_road": ((-1e9, -110.0), 3.8, 0.25, 0.55, (0.45,)),
+}
+
+
+def _sbn(s, f, sd):
+    return np.clip(NOISES[sd % 12](s / f, np.full_like(s, 0.37 * sd + 1.3)), -1.0, 1.0)
+
+
+def snow_bank(B, k, u, x, z):
+    """Bank height beside trail B at along-index k (1 m steps), signed offset u across it (+ is the
+    side its rut mesh's columns run toward), world point x, z."""
+    sd = (u < 0).astype(int)
+    au = np.abs(u)
+    A = B["A"][sd, k] * B["ok"][k] * (1.0 + 0.1 * fbm(x, z, 3.0, 2, 176))
+    t0 = B["t0"][sd, k]
+    wi = B["wi"][sd, k]
+    wo = B["wo"][sd, k]
+    r = np.clip((au - t0) / wi, 0.0, 1.0)
+    f = np.clip((t0 + wi + wo - au) / wo, 0.0, 1.0)
+    return A * r * r * (3.0 - 2.0 * r) * f * f * (3.0 - 2.0 * f)
+
+
+SNOWB = {}
+_sbrng = np.random.default_rng(176)
+for _nm, (_xr, _rw, _tr, _rd, _ices) in SB_TRAILS.items():
+    _P, _s = resample(trail_pts[_nm][0], 1.0)
+    _sbL = len(_P)
+    _t = np.gradient(_P, axis=0)
+    _t /= np.linalg.norm(_t, axis=1)[:, None]
+    _nr = np.stack([-_t[:, 1], _t[:, 0]], 1)
+    _sbok = np.zeros(_sbL)
+    for _sbk in range(_sbL):
+        _sbx, _sbz = _P[_sbk]
+        _sbi, _sbj = int(round((_sbx - X0) / RES)), int(round((_sbz - X0) / RES))
+        if MAT[_sbj, _sbi] == SNOW and _sbz < -590.0 and _xr[0] <= _sbx <= _xr[1] and not _snow_wet[max(0, _sbj - 5):_sbj + 6, max(0, _sbi - 5):_sbi + 6].any():
+            _sbok[_sbk] = 1.0
+    _sp = np.min(np.hypot(_P[:, None, 0] - SNOW_SPAWNS[None, :, 0], _P[:, None, 1] - SNOW_SPAWNS[None, :, 1]), 1)
+    _sbsnow = _sbok.copy()
+    _sbok = smooth1d(_sbok, 9) * ss(10.0, 20.0, _sp)
+    _sbA = np.zeros((2, _sbL)); _sbt0 = np.zeros((2, _sbL)); _sbwi = np.zeros((2, _sbL)); _sbwo = np.zeros((2, _sbL))
+    for _sbsd, _sbsg in ((0, 1.0), (1, -1.0)):
+        _sba = np.clip(0.9 + 0.5 * _sbn(_s, 29.0, 3 + _sbsd + len(_nm)), 0.6, 1.2) * (1.0 + 0.08 * _sbn(_s, 5.0, 7 + _sbsd))
+        _sbgap = _sbn(_s, 47.0, 9 + _sbsd + len(_nm))
+        _sba *= (1.0 - 0.45 * ss(0.18, 0.28, _sbgap)) * (1.0 - 0.75 * ss(0.4, 0.5, _sbgap))   # low spots, then gaps
+        _sbA[_sbsd] = _sba
+        _sbt0[_sbsd] = 2.15 + 0.2 * _sbn(_s, 23.0, 11 + _sbsd)
+        _sbwi[_sbsd] = 1.1 + 0.25 * _sbn(_s, 17.0, 13 + _sbsd)
+        _sbfw = (_sbsg * _nr) @ (-SNOW_WIND)          # 1: this side's outer face looks into the wind
+        _sbwo[_sbsd] = 3.2 - 1.6 * _sbfw
+    # pinch points: both banks close in to a lane about 3.5 m wide, full height
+    _sbpinch = []
+    _sbk = int(_sbrng.integers(40, 70))
+    while _sbk < _sbL - 30:
+        if _sbok[_sbk] > 0.95:
+            _sbpinch.append(_sbk)
+            _sbpw = np.exp(-((np.arange(_sbL) - _sbk) / 5.0) ** 2)
+            _sbt0 -= 0.42 * _sbpw[None, :]
+            _sbA = np.maximum(_sbA, 0.95 * _sbpw[None, :] * (_sbA > 0.0))
+        _sbk += int(_sbrng.integers(110, 160))
+    # icy stretches: the banks low, no rut mesh, the packed lane polished to ice in streaks
+    _sbice = np.zeros(_sbL, dtype=bool)
+    _sbo = np.concatenate([resample(TRAILS[o], 2.0)[0] for o in SB_TRAILS if o != _nm])   # ice away from the junctions
+    _sbjn = np.min(np.hypot(_P[:, None, 0] - _sbo[None, :, 0], _P[:, None, 1] - _sbo[None, :, 1]), 1)
+    # ...and only where the lane runs nearly level with no drop beside it (a slick downhill with a fall
+    # off one side sent the test truck over the edge)
+    _sby = smooth1d(bilinear(H, _P[:, 0], _P[:, 1]), 5)
+    _sbgr = np.abs(np.gradient(_sby))
+    _sbdrop = np.maximum(_sby - bilinear(H, _P[:, 0] + _nr[:, 0] * 7.0, _P[:, 1] + _nr[:, 1] * 7.0),
+                         _sby - bilinear(H, _P[:, 0] - _nr[:, 0] * 7.0, _P[:, 1] - _nr[:, 1] * 7.0))
+    for _sbfr in _ices:
+        # the fully banked spot nearest the asked-for place, well clear of the pinch points and other ice
+        _sbcand = [c for c in range(16, _sbL - 16) if _sbok[c - 16:c + 16].min() > 0.9 and not _sbice[max(0, c - 40):c + 40].any()
+                   and min([abs(c - p) for p in _sbpinch] + [999]) > 28 and _sbjn[c] > 30.0
+                   and _sbgr[c - 16:c + 16].max() < 0.07 and _sbdrop[c - 16:c + 16].max() < 1.2]
+        if _sbcand:
+            _sbc = min(_sbcand, key=lambda c: abs(c - _sbfr * _sbL))
+            _sbice[_sbc - 12:_sbc + 12] = True
+            print("  %-12s ice at %d (%.0f, %.0f)" % (_nm, _sbc, _P[_sbc, 0], _P[_sbc, 1]))
+    _sbA *= 1.0 - 0.65 * smooth1d(_sbice.astype(float), 6)[None, :]
+    # the rut mesh: everywhere on the narrow snow trails, on the banked stretches of the road and ridge
+    _sbmesh = ~_sbice & ((_sbok > 0.3) | (_nm in ("snow_narrow", "bowl_loop")))
+    SNOWB[_nm] = dict(P=_P, s=_s, nr=_nr, ok=_sbok, A=_sbA, t0=_sbt0, wi=_sbwi, wo=_sbwo, ice=_sbice, mesh=_sbmesh, pinch=_sbpinch,
+                      rw=_rw, trench=_tr, rdep=_rd, runs=[])
+    print("  %-12s %4.0f m, banked %4.0f m (snowy and dry %4.0f m), %d pinch points, %d m of ice" % (_nm, _s[-1], _sbok.sum(), _sbsnow.sum(), len(_sbpinch), _sbice.sum()))
+# each trail's banks on the terrain, cleared where another of these trails passes
+SNOW_BANK = np.zeros((N, N))
+_sbf = {nm: line_field(B["P"], 13.0) for nm, B in SNOWB.items()}
+for _nm, B in SNOWB.items():
+    _sbm, _sbD, _sbK = _sbf[_nm]
+    _sbDother = np.full((N, N), 1e9)
+    for _o in SNOWB:
+        if _o != _nm:
+            _sbDother = np.minimum(_sbDother, _sbf[_o][1])
+    B["clear"] = ss(2.6, 5.5, _sbDother)
+    _sbK = np.clip(_sbK, 0, len(B["P"]) - 1)
+    _sbu = np.where((X - B["P"][_sbK, 0]) * B["nr"][_sbK, 0] + (Z - B["P"][_sbK, 1]) * B["nr"][_sbK, 1] >= 0.0, _sbD, -_sbD)
+    _sbcover = np.where(B["mesh"][_sbK], ss(B["rw"] - 1.2, B["rw"], _sbD), 1.0)
+    _sbbt = np.where(_sbm, snow_bank(B, _sbK, _sbu, X, Z), 0.0) * B["clear"] * _sbcover
+    B["field"] = (_sbm, _sbD, _sbK, _sbu)
+    SNOW_BANK = np.maximum(SNOW_BANK, _sbbt)
+H += SNOW_BANK
+# the drifts and the lane are snow, also where they cross the ridge's granite outcrops and stony patches
+for B in SNOWB.values():
+    _sbm, _sbD, _sbK, _sbu = B["field"]
+    MAT[_sbm & snowy & ~_snow_wet & (_sbD < B["t0"][(_sbu < 0).astype(int), _sbK] + 0.75)] = SNOW
+MAT[(SNOW_BANK > 0.1) & snowy & ~_snow_wet] = SNOW
+print("  banks: %.0f m2 raised, highest %.2f m" % ((SNOW_BANK > 0.3).sum() * RES * RES, SNOW_BANK.max()))
+
 print("ruts")
 RW = 5.5
 RUT_U = np.arange(-RW, RW + 0.01, 0.5)
@@ -1084,7 +1213,7 @@ ruts_data = []
 lower = np.zeros((N, N))
 
 
-def rut_run(Pc, sc, rw=RW, kind=0, trench=0.0, rdep=1.3, hump_h=0.04, berm_k=1.0, asym=0.0):   # (build 171) deeper by default
+def rut_run(Pc, sc, rw=RW, kind=0, trench=0.0, rdep=1.3, hump_h=0.04, berm_k=1.0, asym=0.0, bank=None):   # (build 171) deeper by default
     """A run of deep ruts along Pc: a fine mesh (0.5 m across) laid over the ground. rw is its half
     width; kind 0 is mud (wet, water in the rut bottoms), 1 snow (dry, packed); trench sinks the
     whole track below its banks (the narrow snow trails: walls of deep snow either side)."""
@@ -1109,6 +1238,13 @@ def rut_run(Pc, sc, rw=RW, kind=0, trench=0.0, rdep=1.3, hump_h=0.04, berm_k=1.0
     lump = fbm(Xr, Zr, 1.6, 2, 23) * 0.05
     edge = ss(min(3.6, rw - 0.35), rw, au)
     tr = -trench * ss(bc + 0.2, bc - 0.6, au) * taper[:, None]
+    if bank is not None:
+        # (build 176) the drift banks' inner walls, at the mesh's own 0.5 m (bank = (trail, first index));
+        # where another trail's bank on the terrain stands higher, the mesh follows that instead
+        _B, _k0 = bank
+        _gb = bilinear(SNOW_BANK, Xr, Zr)
+        _ba = snow_bank(_B, (_k0 + np.arange(L))[:, None], np.broadcast_to(U[None, :], Xr.shape), Xr, Zr) * bilinear(_B["clear"], Xr, Zr)
+        lump = lump + np.maximum(_ba, _gb) - _gb
     off = (rut + hump + berm + lump + tr) * (1.0 - edge) - 0.14 * edge
     Y = base + off + 0.05 * taper[:, None] - 0.04 * (1.0 - taper[:, None])
     dy_u = np.gradient(Y, 0.5, axis=1)
@@ -1163,9 +1299,22 @@ for _nm in ("bog_skinny", "wood_skinny"):
     _P, _s = resample(trail_pts[_nm][0], 1.0)
     rut_run(_P, _s, rw=2.6, rdep=1.25)
 # the narrow snow trails: a trench in the deep snow, packed ruts down it
-for _nm in ("snow_narrow", "bowl_loop"):
-    _P, _s = resample(trail_pts[_nm][0], 1.0)
-    rut_run(_P, _s, rw=3.2, kind=1, trench=0.45, rdep=0.7)
+# (build 176) laid in runs between the icy stretches, wider (3.6 to 3.8 m half width) to carry the drift
+# banks' inner walls; also down the banked stretches of the north road and the ridge
+for _nm, B in SNOWB.items():
+    _snk = 0
+    _snL = len(B["P"])
+    while _snk < _snL:
+        if not B["mesh"][_snk]:
+            _snk += 1
+            continue
+        _sne = _snk
+        while _sne < _snL and B["mesh"][_sne]:
+            _sne += 1
+        if _sne - _snk >= 40:
+            rut_run(B["P"][_snk:_sne], B["s"][_snk:_sne], rw=B["rw"], kind=1, trench=B["trench"], rdep=B["rdep"], bank=(B, _snk))
+            B["runs"].append((_snk, _sne, ruts_data[-1].reshape(_sne - _snk, -1, 7)))
+        _snk = _sne
 H -= lower * 0.6 + lower_snow * 0.6
 SURF[lower > 0.05] = 6
 MAT[lower > 0.05] = MUD
@@ -1369,6 +1518,65 @@ cnt["ridge_boulders"] = scatter(["Rock_Snow_1", "Rock_Snow_4", "Rock_Boulder_A"]
     area=(-200, -880, 300, -540))
 cnt["snow_grass"] = scatter(["Grass_Short", "Bush_Dry", "Grass_Tuft_A"], 110000,
     lambda i, j: clear[j, i] & (MAT[j, i] == SNOW) & (slope[j, i] < 28) & ((outc[j, i] > 0.05) | (nf(i, j, 24.0, 38) > 0.2)), (0.7, 1.2), "")
+# (build 176) obstacles in the snow trails' lanes: half-buried snow-capped rocks in a wheel line, a fallen
+# log across the lane (solid: a lying cylinder), and a rock in the bank's toe at each pinch point. Each
+# sits on the rut mesh's floor, not on the lowered ground under it; none within 26 m of a start
+_snrng = np.random.default_rng(1760)
+_snR = [type_id("Rock_Snow_1", "rock", 1.0), type_id("Rock_Snow_4", "rock", 1.0)]
+_snRsink = [0.6, 0.45]   # at scale 0.6 the two stand about 0.46 and 0.41 m proud of the floor
+_snLog = type_id("WoodLog_Moss", "", 1.0)
+
+
+def _sn_floor(B, k, u):
+    for k0, k1, V in B["runs"]:
+        if k0 + 13 <= k < k1 - 13:
+            c = int(np.clip(round((u + B["rw"]) / 0.5), 0, V.shape[1] - 1))
+            return float(V[k - k0, c, 1])
+    return None
+
+
+cnt["snow_obstacles"] = 0
+_SN_LOGS = {"snow_narrow": 1, "bowl_loop": 1}
+for _nm, B in SNOWB.items():
+    _snP, _snnr = B["P"], B["nr"]
+    _snL = len(_snP)
+    for _snk in B["pinch"]:
+        _snsd = float(_snrng.choice([-1.0, 1.0]))
+        _snu = _snsd * 2.0
+        _snfl = _sn_floor(B, _snk, _snu)
+        if _snfl is not None:
+            _snx, _snz = _snP[_snk] + _snnr[_snk] * _snu
+            _snr = int(_snrng.integers(2))
+            rows.append([_snR[_snr], float(_snx), _snfl - _snRsink[_snr] * 0.75, float(_snz), _snrng.uniform(0, 6.283), 0.6])
+            cnt["snow_obstacles"] += 1
+            print("  snow obstacle: %s pinch rock at %d (%.0f, %.0f)" % (_nm, _snk, _snx, _snz))
+    _snk = int(_snrng.integers(30, 50))
+    _snnlog = 0
+    while _snk < _snL - 20:
+        _snnear_p = min([abs(_snk - p) for p in B["pinch"]] + [999])
+        _snx, _snz = _snP[_snk]
+        _sni, _snj = int(round((_snx - X0) / RES)), int(round((_snz - X0) / RES))
+        if B["ok"][_snk] > 0.9 and not B["ice"][max(0, _snk - 6):_snk + 7].any() and _snnear_p > 14 and B["clear"][_snj, _sni] > 0.99:
+            if _snnlog < _SN_LOGS.get(_nm, 0) and _snrng.random() < 0.5:
+                _snfl = _sn_floor(B, _snk, 0.0)
+                if _snfl is not None:
+                    _snyaw = math.atan2(_snnr[_snk, 0], _snnr[_snk, 1]) + _snrng.uniform(-0.35, 0.35)
+                    rows.append([_snLog, float(_snx), _snfl - 0.3, float(_snz), _snyaw, 0.7])
+                    _snnlog += 1
+                    cnt["snow_obstacles"] += 1
+                    print("  snow obstacle: %s log at %d (%.0f, %.0f)" % (_nm, _snk, _snx, _snz))
+            else:
+                _snu = float(_snrng.choice([-1.0, 1.0])) * _snrng.uniform(0.7, 1.1)
+                _snfl = _sn_floor(B, _snk, _snu)
+                if _snfl is not None:
+                    _snxr, _snzr = _snP[_snk] + _snnr[_snk] * _snu
+                    _snr = int(_snrng.integers(2))
+                    rows.append([_snR[_snr], float(_snxr), _snfl - _snRsink[_snr], float(_snzr), _snrng.uniform(0, 6.283), 0.6])
+                    cnt["snow_obstacles"] += 1
+                    print("  snow obstacle: %s rock at %d (%.0f, %.0f)" % (_nm, _snk, _snxr, _snzr))
+            _snk += int(_snrng.integers(60, 100))
+        else:
+            _snk += 5
 # -- the lake country: pines, granite boulders, grass and brush in the cracks
 gc = (gran > 0.45) & (snw == 0)
 cnt["gran_pines"] = scatter(["PineTree_2", "PineTree_3", "PineTree_5"], 11000,
@@ -1751,6 +1959,29 @@ surf_fill((lower <= 0.05) & (lower_snow <= 0.05))
 SURF[creek_bed & (WATER > H + 0.05)] = 9   # (build 174) wet creek rock, again after the refill
 SURF[ICE_BED & (WATER > H + 0.05)] = 9
 SURF[ICE_SHELF & ~(WATER > H + 0.05)] = 10
+# (build 176) the snow trails' two kinds of snow: a packed lane (7) down the middle, firm and quicker;
+# the drift banks and everything off the lane deep snow (8), which sinks and drags; on the icy stretches
+# the lane glazed in streaks (10, ice)
+SNOW_LANE = np.zeros((N, N), dtype=bool)
+SNOW_ICE = np.zeros((N, N), dtype=bool)
+SNOW_LANE_C = np.zeros((N, N), dtype=bool)
+_snz = np.zeros((N, N), dtype=bool)
+for _nm, B in SNOWB.items():
+    m_, D_, K_, u_ = B["field"]
+    _snz |= m_
+    _inl = m_ & (D_ < B["t0"][(u_ < 0).astype(int), K_] + 0.15)
+    SNOW_LANE |= _inl
+    SNOW_LANE_C |= m_ & (D_ < B["t0"][(u_ < 0).astype(int), K_] + 0.75)
+    _stk = NOISES[4](K_ / 7.0, u_ / 0.8 + 3.3) > -0.25
+    SNOW_ICE |= _inl & B["ice"][K_] & (D_ < 1.9) & _stk
+_snz &= (MAT == SNOW) & ~_ice_zone & ~(WATER > H - 0.3)
+SNOW_LANE &= _snz
+SNOW_LANE_C &= _snz
+SNOW_ICE &= _snz
+SURF[_snz & ~SNOW_LANE] = 8
+SURF[SNOW_LANE] = 7
+SURF[SNOW_ICE] = 10
+print("  snow trails: %.0f m2 packed lane, %.0f m2 ice" % (SNOW_LANE.sum() * RES * RES, SNOW_ICE.sum() * RES * RES))
 
 # ---------------------------------------------------------------------------------- places, areas
 def ground(x, z):
@@ -1986,6 +2217,15 @@ for k, v in KIND.items():
 KA[ICE_BED & wet_bed] = 192
 KA[ISH_ROCK] = 192
 KA[ICE_SHELF & ~wet_bed] = 173
+# (build 176) the snow trails read apart: the packed lane a smoother grey-blue (a kind under snow's, so the
+# shader shows the map's own colour and leaves out its bright wind-crust snow), the icy streaks pale
+# blue-white (lower again: a wet sheen from the normal map's green); the deep snow off the lane keeps the
+# shader's bright snow. The tint runs a little up the banks' feet so the 2 m map still shows the lane
+_pk = (SNOW_LANE_C | SNOW_LANE) & ~SNOW_ICE
+C[_pk] = np.array([0.46, 0.57, 0.76]) * (0.94 + 0.1 * fbm(X, Z, 6.0, 2, 177)[_pk])[:, None]
+KA[_pk] = 243
+C[SNOW_ICE] = np.array([0.70, 0.84, 0.98]) * (0.95 + 0.08 * fbm(X, Z, 3.0, 2, 178)[SNOW_ICE])[:, None]
+KA[SNOW_ICE] = 228
 C4 = np.dstack([np.clip(C, 0, 1) * 255.0, KA[..., None]])
 C4 = (C4[:-1:, :-1] + C4[1:, :-1] + C4[:-1, 1:] + C4[1:, 1:]) / 4.0
 Image.fromarray(C4.round().astype(np.uint8), "RGBA").save(os.path.join(ROOT, "assets/offroad/colour.png"), optimize=True)
@@ -2004,6 +2244,7 @@ WET[wet_bed] = 0.0
 WET[creek_bed & ~wet_bed] = np.maximum(WET[creek_bed & ~wet_bed], 0.42)   # (build 172) splashed shoulder
 for _ in range(2):
     WET = (WET + np.roll(WET, 1, 0) + np.roll(WET, -1, 0) + np.roll(WET, 1, 1) + np.roll(WET, -1, 1)) / 5.0
+WET[SNOW_ICE] = 0.5   # (build 176) the icy streaks' sheen (under the 0.55 where the shader turns wet ground to mud)
 NM = np.dstack([nx * 0.5 + 0.5, WET, nz * 0.5 + 0.5]) * 255.0
 NM = (NM[:-1, :-1] + NM[1:, :-1] + NM[:-1, 1:] + NM[1:, 1:]) / 4.0
 Image.fromarray(NM.round().astype(np.uint8), "RGB").save(os.path.join(ROOT, "assets/offroad/normal.png"), optimize=True)
@@ -2169,6 +2410,26 @@ def bands_of(t):
     if col == "rock":
         return ["lo"] if h * 1.6 < 3.0 else ["lo", "far"]
     return []
+# (build 176) the view from Snow Ridge drew 1.58M triangles (over the 1.3M budget), most of it
+# full-detail snowy spruce and snow-capped boulders on the slopes round the start: within 150 m of it,
+# 45% of the spruce and 40% of the boulders go (none within 6 m of a trail: the lane's own rocks stay)
+_rthr = np.random.default_rng(1761)
+_rkept = []
+_rthin = [0, 0]
+for r in rows:
+    _nm_r = TYPES[int(r[0])][0]
+    if math.hypot(r[1] - 183.0, r[3] + 781.0) < 150.0:
+        _ri = min(N - 1, max(0, int(round((r[1] - X0) / RES))))
+        _rj = min(N - 1, max(0, int(round((r[3] - X0) / RES))))
+        if _nm_r.startswith("PineTree_Snow") and _rthr.random() < 0.45:
+            _rthin[0] += 1
+            continue
+        if _nm_r in ("Rock_Snow_1", "Rock_Snow_4", "Rock_Boulder_A") and trail_dist[_rj, _ri] > 6.0 and _rthr.random() < 0.4:
+            _rthin[1] += 1
+            continue
+    _rkept.append(r)
+rows = _rkept
+print("  Snow Ridge view: %d spruce and %d boulders thinned" % tuple(_rthin))
 # (build 175) the view down Creek Road drew 1.5M triangles, 300k of them full-detail pines on the gorge
 # rims and the lake slopes above it: pines within 100 m of the creek road are thinned
 _thr = np.random.default_rng(1751)

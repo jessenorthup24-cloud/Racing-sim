@@ -1965,7 +1965,7 @@ func _ground_col(p: Vector3) -> Color:
 
 ## How each kind of ground takes a tyre: [groove depth (m), lip height, wetness, colour scale]
 const TRACK_KIND := {2: [0.01, 0.015, 0.0, 0.62], 3: [0.05, 0.05, 0.0, 0.9], 4: [0.025, 0.03, 0.0, 0.8],
-	5: [0.08, 0.07, 0.8, 0.62], 6: [0.1, 0.09, 1.0, 0.55], 7: [0.06, 0.03, 0.0, 0.88], 8: [0.13, 0.05, 0.0, 0.92],
+	5: [0.08, 0.07, 0.8, 0.62], 6: [0.1, 0.09, 1.0, 0.55], 7: [0.06, 0.055, 0.3, 1.0], 8: [0.13, 0.095, 0.15, 0.84],   # (build 176) snow: deeper lips, a packed sheen in the groove
 	10: [0.002, 0.006, 0.0, 0.9]}   # (build 175) shelf ice: a faint white scratch
 
 
@@ -2008,7 +2008,9 @@ func _tracks_step() -> void:
 		elif w.surface == 10:
 			col = Color(0.93, 0.96, 1.0, 0.0)   # ice: tyres scuff it white
 		elif w.surface >= 7:
-			col = Color(0.86, 0.89, 0.95, 0.0)   # snow: a cool blue-white groove, shaded by its walls
+			# (build 176, Jesse: "crisp dark tire-track decal strips") snow: a dark blue-grey groove pressed
+			# down and shaded by its walls, the pushed-up lips half again as bright; darker still in deep snow
+			col = Color(0.7 * tk[3], 0.72 * tk[3], 0.76 * tk[3], tk[2])
 		_tracks.set_instance_transform(_track_k, Transform3D(b, (at + from) * 0.5 + up * 0.012))
 		_tracks.set_instance_color(_track_k, col)
 		_track_k = (_track_k + 1) % _tracks.instance_count
