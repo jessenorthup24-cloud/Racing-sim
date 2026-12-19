@@ -1904,6 +1904,14 @@ _t9old = MAT[_t9band].copy()
 MAT[_t9band] = MAT_PRE179[_t9band]
 surf_fill(_t9band)
 print("  %.0f m2 of shoulder back to the land, lane moved %.2f to %.2f m" % (_t9band.sum() * RES * RES, _t9off.min(), _t9off.max()))
+# (179 merge, whole-map drive) a muddy lane up a steep climb stopped a 4LO truck dead on the north road's
+# climb (about 20 degrees at (61, -359)): on the narrowed lanes, mud on slopes over 11 degrees is firm dirt
+_t9gz, _t9gx = np.gradient(H, RES)
+_t9sl = np.degrees(np.arctan(np.sqrt(_t9gx ** 2 + _t9gz ** 2)))
+_t9steep = (T179_OK > 0.3) & (np.abs(T179_U) < T179_LW + 0.5) & (MAT == MUD) & (_t9sl > 11.0)
+MAT[_t9steep] = DIRT
+surf_fill(_t9steep)
+print("  %d steep muddy lane samples made firm" % int(_t9steep.sum()))
 
 print("ruts")
 RW = 5.5
@@ -2046,7 +2054,7 @@ _xd = np.array([-_xd[1], _xd[0]]) / np.linalg.norm(_xd)
 for _dd, _len in ((_pd, 27.0), (_wd, 25.0), (_xd, 20.0)):
     _nn = np.array([-_dd[1], _dd[0]])
     _P, _s = resample([_pc - _dd * _len, _pc - _dd * _len * 0.33 + _nn * 1.1, _pc + _dd * _len * 0.33 - _nn * 1.1, _pc + _dd * _len], 1.0)
-    rut_run(_P, _s, rw=3.2, rdep=2.1, hump_h=0.14, berm_k=1.4, asym=0.45, cut=False)
+    rut_run(_P, _s, rw=3.2, rdep=1.6, hump_h=0.12, berm_k=1.1, asym=0.35, cut=False)   # (179) was rdep 2.1, berm 1.4: a 4LO truck wedged going south
 H -= lower * 0.6 + lower_snow * 0.6
 SURF[lower > 0.05] = 6
 MAT[lower > 0.05] = MUD
@@ -2154,11 +2162,17 @@ _t9au = np.abs(T179_U)
 _t9ln = (T179_OK > 0.3) & (_t9au < T179_LW + 0.4) & (MAT != SNOW) & (WATER < -999)
 _t9wt = (T179_OK * ss(T179_LW + 0.4, T179_LW - 0.4, _t9au))[_t9ln]
 _t9rd = (red[_t9ln] > 0.45) | (rockd[_t9ln] > 0.5)
-_t9tc = np.where(_t9rd[:, None], np.array([0.50, 0.33, 0.22]), np.array([0.36, 0.29, 0.21]))
+_t9tc = np.where(_t9rd[:, None], np.array([0.40, 0.25, 0.16]), np.array([0.36, 0.29, 0.21]))   # (179 merge) red was 0.50,0.33,0.22: lost in the sand
+# (179 merge) in the red country the lane takes more of the worn colour, and draws as packed dirt (kind 64)
+# rather than sand, so it shows against the desert round it
+_t9wt = np.where(_t9rd, np.minimum(_t9wt * 1.6, 1.0), _t9wt)
+T179_RED_LANE = np.zeros((N, N), dtype=bool)
+_t9ii = np.argwhere(_t9ln)
+T179_RED_LANE[_t9ii[_t9rd & (_t9wt > 0.5), 0], _t9ii[_t9rd & (_t9wt > 0.5), 1]] = True
 _t9wl = 1.0 - 0.1 * ss(0.5, 0.0, np.abs(_t9au[_t9ln] - 0.85))
 C[_t9ln] = (C[_t9ln] * (1.0 - 0.45 * _t9wt[:, None]) + _t9tc * 0.45 * _t9wt[:, None]) * (1.0 - (1.0 - _t9wl) * _t9wt)[:, None]
 _t9sh = (T179_OK > 0.3) & (_t9au > T179_LW + 0.8) & (_t9au < T179_LW + 2.6) & (WATER < -999)
-C[_t9sh] *= (1.0 + 0.07 * T179_OK[_t9sh])[:, None]
+C[_t9sh] *= (1.0 + np.where((red[_t9sh] > 0.45), 0.14, 0.07) * T179_OK[_t9sh])[:, None]
 os.makedirs(os.path.join(ROOT, "assets/offroad"), exist_ok=True)
 
 # ----------------------------------------------------------------------------------------- props
@@ -2726,6 +2740,11 @@ surf_fill((lower <= 0.05) & (lower_snow <= 0.05))
 SURF[creek_bed & (WATER > H + 0.05)] = 9   # (build 174) wet creek rock, again after the refill
 SURF[ICE_BED & (WATER > H + 0.05)] = 9
 SURF[ICE_SHELF & ~(WATER > H + 0.05)] = 10
+# (179 merge, whole-map drive) on the narrowed lanes and the trails, no mud (5) on grades over 10 degrees:
+# a 4LO truck stalled twice on the north road's climbs on muddy patches; steep track drains to firm dirt
+_t9stp = (((T179_OK > 0.3) & (np.abs(T179_U) < T179_LW + 0.8)) | (trail_dist < 3.0)) & (SURF == 5) & (slope > 10.0) & ~(WATER > H - 0.2)
+SURF[_t9stp] = 4
+print("  %d steep mud samples on the trails made firm" % int(_t9stp.sum()))
 # (build 176) the snow trails' two kinds of snow: a packed lane (7) down the middle, firm and quicker;
 # the drift banks and everything off the lane deep snow (8), which sinks and drags; on the icy stretches
 # the lane glazed in streaks (10, ice)
@@ -3261,6 +3280,7 @@ C[_pk] = C[_pk] * (0.94 + 0.1 * fbm(X, Z, 6.0, 2, 177)[_pk])[:, None]
 KA[_pk] = 243
 C[SNOW_ICE] = np.array([0.70, 0.84, 0.98]) * (0.95 + 0.08 * fbm(X, Z, 3.0, 2, 178)[SNOW_ICE])[:, None]
 KA[SNOW_ICE] = 228
+KA[T179_RED_LANE & (MAT != SNOW)] = 64   # (179 merge) the red country's narrowed lanes draw as packed dirt
 C4 = np.dstack([np.clip(C, 0, 1) * 255.0, KA[..., None]])
 C4 = (C4[:-1:, :-1] + C4[1:, :-1] + C4[:-1, 1:] + C4[1:, 1:]) / 4.0
 Image.fromarray(C4.round().astype(np.uint8), "RGBA").save(os.path.join(ROOT, "assets/offroad/colour.png"), optimize=True)
