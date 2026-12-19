@@ -1297,6 +1297,7 @@ MAT[(WATER > -999) & (H < WATER - 0.05) & ~ford_bed] = GRAVEL
 near_shore = (np.abs(H - np.maximum(WATER, -1000)) < 0.6)
 MAT[near_shore & (WATER > -999) & (MAT != SNOW) & ~ford_bed] = GRAVEL
 MAT[near_shore & (WATER > -999) & ford_bed] = SAND
+MAT_PRE179 = MAT.copy()   # (build 179) the land's own ground under the trails, for the narrowed trails' shoulders
 MAT[trail_mask & (MAT != SNOW) & (MAT != MUD)] = DIRT
 MAT[trail_mask & (trail_rock > 0.45) & (MAT != SNOW)] = np.where(red[trail_mask & (trail_rock > 0.45) & (MAT != SNOW)] > 0.4, REDROCK, ROCK)
 MAT[trail_mask & (red > 0.5) & (trail_rock <= 0.45)] = DESERT
@@ -1759,6 +1760,151 @@ print("  %d obstacle props" % len(OB178_ROWS))
 surf_fill(OB178_KEEP)
 SURF[OB178_DEEP] = 6
 
+# ------------------------------------------------------------- narrowed trails (build 179)
+# (build 179, off-road overhaul slice 6; Jesse 20:50Z: "Narrow the playable trails and carve real
+# elevation contrast: raised shoulders, sunken channels, and off-camber side slopes so suspension
+# actually tilts and flexes... Add physical obstacles directly in the lines: exposed roots, fallen
+# logs, half-buried boulders, and tight pinch points") The ordinary trails the earlier slices left as
+# 6.8 m levelled roads become narrow tracks: a clear lane 3.5 to 5 m across (lw, the lane's half width,
+# breathing along the trail by noise) between raised shoulders (an inner wall about a metre wide up to
+# a crest 0.2 to 0.5 m over the lane, then a 3.2 m fall back to the land). Along each trail, from noise:
+# sunken stretches (the lane down to 0.3 to 0.8 m under its shoulders) and off-camber stretches (the
+# cross-section twisted about the centre line, 6 to 12 degrees across the lane and its shoulders for
+# 15 to 40 m), never both at once, with ordinary track between. All of it is eased out (ok, along the
+# trail) within 26 m of another trail or line, 32 m of a start, 50 m of a junction obstacle, near any
+# water, river bed, canyon, slab, stair line, the alley or snow, and at the trail's ends. The lane keeps
+# its ground (dirt, gravel, mud, sand, the rocky ledges); the shoulders go back to the land's own
+# ground (MAT_PRE179), so the track reads narrow, and leave trail_mask so grass grows up to it. The
+# obstacles in the lanes, the lane-edge brush and the clearing of scattered props off the lanes come
+# after the places (props section, "(build 179)"). Sections: north_road east of x -110 and south of
+# z -600 (the snowy part is slice 3's), falls_climb, lake_shore, granite, west, bench, camp_creek,
+# mud_loop, plateau_road, hoodoo_loop, slickrock.
+print("narrowed trails (build 179)")
+T179 = {"north_road": 2.35, "falls_climb": 1.95, "lake_shore": 2.05, "granite": 1.9, "west": 2.25, "bench": 2.2,
+        "camp_creek": 2.05, "mud_loop": 2.4, "plateau_road": 2.25, "hoodoo_loop": 2.0, "slickrock": 2.0}
+_t9bad = ((WATER > -999) | creek_bed | ford_bed | slot_floor | slot_wall | rw_floor | rw_wall | stair_mask | mesa_mask
+          | OB178_KEEP | alley_zone | (MAT == SNOW) | _ice_zone | (SNOW_BANK > 0.02))
+_t9slab = slab_cover(1.0) > -1e8   # the rock ledges and stair slabs: none within about 7 m of the lane
+_t9places = np.array([CAMP, (-366.0, -735.0), (183.0, -781.0), (-276.0, -612.0), (-360.0, -318.0), (-712.0, -505.0),
+                      (float(FALLS_VIEW[0]), float(FALLS_VIEW[1])), (-262.0, 14.0), (352.0, -82.0), (522.0, -236.0), (492.0, 6.0),
+                      (43.0, 353.0), (130.0, 466.0), (26.0, 513.0), (-352.0, 588.0), MS_PLACE, HP_PLACE, (300.0, 760.0),
+                      (-552.0, 240.0), (-486.0, 708.0)], dtype=float)
+_t9ob = np.array([v["c"] for v in OB178.values()], dtype=float)
+# the junction obstacles' own starts, 30-odd m out on a track in (as "places" works them out below)
+_t9op = []
+for _o, _tn, _back in (("berm", "north_road", 16), ("bridge", "camp_creek", 12), ("pit", "mud_loop", 16)):
+    _tp = trail_pts[_tn][0]
+    _kq = int(np.argmin(np.hypot(_tp[:, 0] - OB178[_o]["c"][0], _tp[:, 1] - OB178[_o]["c"][1])))
+    _t9op.append(_tp[max(0, _kq - _back)])
+_tp = trail_pts["west"][0]
+_kq = int(np.argmin(np.abs(np.hypot(_tp[:, 0] - OB178["garden"]["c"][0], _tp[:, 1] - OB178["garden"]["c"][1]) - 33.0) + (_tp[:, 1] > OB178["garden"]["c"][1]) * 1e3))
+_t9op.append(_tp[_kq])
+_t9places = np.vstack([_t9places, np.array(_t9op, dtype=float)])
+T179_OK = np.zeros((N, N))      # how much of the narrowing a sample has (0 to 1), where one of these trails is nearest
+T179_U = np.zeros((N, N))       # signed offset across that trail (+ toward its nr)
+T179_LW = np.full((N, N), 9.0)  # its lane half width there
+T179_TH = np.zeros((N, N))      # its camber there (radians)
+T179_DATA = {}
+_t9H0 = H.copy()
+_t9off = np.zeros((N, N))
+_t9shoulder = np.zeros((N, N), dtype=bool)
+for _t9i, (_nm, _lw0) in enumerate(T179.items()):
+    _P, _s = resample(trail_pts[_nm][0], 1.0)
+    _L = len(_P)
+    _t = np.gradient(_P, axis=0)
+    _t /= np.linalg.norm(_t, axis=1)[:, None]
+    _nr = np.stack([-_t[:, 1], _t[:, 0]], 1)
+    # where along it the narrowing runs
+    _keep = np.ones(_L)
+    if _nm == "north_road":
+        _keep = ((_P[:, 0] > -110.0) & (_P[:, 1] > -600.0)).astype(float)
+    _oth = np.concatenate([trail_pts[o][0] for o in trail_pts if o != _nm] + [v[0] for v in MESA_LINES.values()])
+    _dj = np.array([np.min(np.hypot(_oth[:, 0] - x, _oth[:, 1] - z)) for x, z in _P])
+    _dp = np.min(np.hypot(_P[:, None, 0] - _t9places[None, :, 0], _P[:, None, 1] - _t9places[None, :, 1]), 1)
+    _do = np.min(np.hypot(_P[:, None, 0] - _t9ob[None, :, 0], _P[:, None, 1] - _t9ob[None, :, 1]), 1)
+    _bad = np.zeros(_L)
+    for _k in range(_L):
+        _ci, _cj = int(round((_P[_k, 0] - X0) / RES)), int(round((_P[_k, 1] - X0) / RES))
+        _bad[_k] = float(_t9bad[max(0, _cj - 5):_cj + 6, max(0, _ci - 5):_ci + 6].any() or _t9slab[max(0, _cj - 3):_cj + 4, max(0, _ci - 3):_ci + 4].any())
+    _ok = _keep * (1.0 - _bad) * ss(14.0, 26.0, _dj) * ss(18.0, 32.0, _dp) * ss(34.0, 50.0, _do)
+    _ok *= ss(0.0, 14.0, _s) * ss(_s[-1], _s[-1] - 14.0, _s)
+    _ok = np.array([_ok[max(0, k - 6):k + 7].min() for k in range(_L)])   # eased in and out over ~12 m
+    _ok = np.clip(smooth1d(_ok, 9), 0.0, 1.0)
+    # the lane's width and the shoulders' height breathe along it by noise; the sunken and off-camber
+    # stretches come in turn from the trail's own dice, ordinary track (15 to 45 m) between: off-camber
+    # 15 to 40 m at full tilt (6 to 12 degrees, either way), sunken 20 to 60 m, each eased in and out over
+    # about 9 m (a 9 m box over a stretch stored 8 m longer)
+    _c = np.full_like(_s, 1.7 + 0.61 * _t9i)
+    _lw = np.clip(_lw0 + 0.25 * NOISES[3](_s / 37.0, _c), 1.75, 2.5)
+    _srng = np.random.default_rng(1791 + _t9i)
+    _camd = np.zeros(_L)
+    _sunk = np.zeros(_L)
+    _sk = int(_srng.integers(10, 35))
+    _last = []
+    while _sk < _L:
+        _kind = "cam" if _srng.random() < 0.55 else "sunk"
+        if _last[-2:] == [_kind, _kind]:
+            _kind = "sunk" if _kind == "cam" else "cam"
+        _last.append(_kind)
+        if _kind == "cam":
+            _sn = int(_srng.uniform(15.0, 40.0))
+            _camd[_sk:_sk + _sn + 8] = float(_srng.choice([-1.0, 1.0])) * _srng.uniform(6.0, 12.0)
+        else:
+            _sn = int(_srng.uniform(20.0, 60.0))
+            _sunk[_sk:_sk + _sn + 8] = 1.0
+        _sk += _sn + 8 + int(_srng.uniform(15.0, 45.0))
+    _th = np.radians(smooth1d(_camd, 9))
+    _sunk = smooth1d(_sunk, 9)
+    _A = 0.22 + 0.12 * (NOISES[10](_s / 23.0, _c + 0.2) * 0.5 + 0.5) + 0.14 * _sunk
+    _dsk = np.minimum(_sunk * (0.32 + 0.12 * (NOISES[2](_s / 19.0, _c) * 0.5 + 0.5)), 0.8 - _A)
+    # on the grid
+    _m, _D, _K = line_field(_P, 12.0)
+    _K = np.clip(_K, 0, _L - 1)
+    _own = _m & (_D <= trail_dist + 0.35)
+    _u = np.where((X - _P[_K, 0]) * _nr[_K, 0] + (Z - _P[_K, 1]) * _nr[_K, 1] >= 0.0, _D, -_D)
+    _okf = along(_P, _ok, _K) * _own
+    _lwf = along(_P, _lw, _K)
+    _thf = along(_P, _th, _K)
+    _r = ss(_lwf, _lwf + 1.0, _D)                       # the shoulder's inner wall
+    _f = ss(_lwf + 5.0, _lwf + 1.8, _D)                 # its crest, then the fall back to the land
+    _prof = -along(_P, _dsk, _K) * (1.0 - _r) + along(_P, _A, _K) * _r * _f
+    _ue = _lwf + 1.0
+    _tilt = np.tan(_thf) * np.clip(_u, -_ue, _ue) * ss(_ue + 6.5, _ue + 0.5, _D)
+    _t9off = np.where(_own, _t9off + (_prof + _tilt) * _okf, _t9off)
+    _sel = _own & (_okf > T179_OK)
+    T179_OK = np.where(_sel, _okf, T179_OK)
+    T179_U = np.where(_sel, _u, T179_U)
+    T179_LW = np.where(_sel, _lwf, T179_LW)
+    T179_TH = np.where(_sel, _thf, T179_TH)
+    _t9shoulder |= _own & (_okf > 0.5) & (_D > _lwf + 0.7)
+    T179_DATA[_nm] = dict(P=_P, s=_s, nr=_nr, ok=_ok, lw=_lw, th=_th, A=_A, dsk=_dsk)
+    # stretch lengths, for the log
+    def _runs(b):
+        out, k = [], 0
+        while k < len(b):
+            if b[k]:
+                e = k
+                while e < len(b) and b[e]:
+                    e += 1
+                out.append(e - k)
+                k = e
+            else:
+                k += 1
+        return out
+    _full = _ok > 0.9
+    _sr = _runs(_full & (_dsk + _A > 0.55))
+    _cr = _runs(_full & (np.abs(np.degrees(_th)) >= 5.9))
+    print("  %-12s %5.0f m, narrowed %4.0f m, lane %.1f-%.1f m, sunken %d stretches (%d m: %s), off-camber %d (%d m: %s)"
+          % (_nm, _s[-1], (_ok > 0.5).sum(), 2 * _lw.min(), 2 * _lw.max(), len(_sr), sum(_sr), _sr, len(_cr), sum(_cr), _cr))
+H = H + _t9off
+# the shoulders: back to the land's own ground, so the track reads narrow (trail_mask is left as it was:
+# the scatters must draw exactly what they did, see "props")
+_t9band = _t9shoulder & trail_mask & (pud < 0.15)
+_t9old = MAT[_t9band].copy()
+MAT[_t9band] = MAT_PRE179[_t9band]
+surf_fill(_t9band)
+print("  %.0f m2 of shoulder back to the land, lane moved %.2f to %.2f m" % (_t9band.sum() * RES * RES, _t9off.min(), _t9off.max()))
+
 print("ruts")
 RW = 5.5
 RUT_U = np.arange(-RW, RW + 0.01, 0.5)
@@ -2001,10 +2147,32 @@ damp = ss(14.0, 1.0, np.abs(H - np.maximum(WATER, -1000))) * (WATER > -999)
 C *= (1 - damp * 0.18)[..., None]
 tr = (MAT == DIRT)
 C[tr] *= (0.9 + 0.12 * ss(0.4, 1.6, np.abs(np.abs(trail_dist[tr]) - 1.4)))[:, None]
+# (build 179) the narrowed lanes read as worn track at 2 m a sample: the lane darker and browner (in the red
+# country a packed red-brown, as the lane and the land are both desert there), its two wheel lines darker
+# still; the shoulders' first couple of metres a shade lighter, so the edge shows
+_t9au = np.abs(T179_U)
+_t9ln = (T179_OK > 0.3) & (_t9au < T179_LW + 0.4) & (MAT != SNOW) & (WATER < -999)
+_t9wt = (T179_OK * ss(T179_LW + 0.4, T179_LW - 0.4, _t9au))[_t9ln]
+_t9rd = (red[_t9ln] > 0.45) | (rockd[_t9ln] > 0.5)
+_t9tc = np.where(_t9rd[:, None], np.array([0.50, 0.33, 0.22]), np.array([0.36, 0.29, 0.21]))
+_t9wl = 1.0 - 0.1 * ss(0.5, 0.0, np.abs(_t9au[_t9ln] - 0.85))
+C[_t9ln] = (C[_t9ln] * (1.0 - 0.45 * _t9wt[:, None]) + _t9tc * 0.45 * _t9wt[:, None]) * (1.0 - (1.0 - _t9wl) * _t9wt)[:, None]
+_t9sh = (T179_OK > 0.3) & (_t9au > T179_LW + 0.8) & (_t9au < T179_LW + 2.6) & (WATER < -999)
+C[_t9sh] *= (1.0 + 0.07 * T179_OK[_t9sh])[:, None]
 os.makedirs(os.path.join(ROOT, "assets/offroad"), exist_ok=True)
 
 # ----------------------------------------------------------------------------------------- props
 print("props")
+# (build 179) the scatters see the ground as it was before the narrowed trails: the slope without their
+# shoulders and camber, the shoulders' old MAT. The scatters share one sequence of dice, so any change in
+# what passes a mask moves every later prop (and with them two starts); this way every scatter draws just
+# what it did. The props still stand on the carved ground (y from H). Put back before the late surf_fill.
+_t9sw_new = MAT[_t9band].copy()
+_t9sw_old = np.where(_t9sw_new == MAT_PRE179[_t9band], _t9old, _t9sw_new)
+MAT[_t9band] = _t9sw_old
+_t9slope = slope
+_gz9, _gx9 = np.gradient(H - _t9off, RES)
+slope = np.degrees(np.arctan(np.sqrt(_gx9 * _gx9 + _gz9 * _gz9)))
 rng = np.random.default_rng(7)
 PMETA = json.load(open(os.path.join(ROOT, "assets/props/offroad/meta.json")))
 TYPES = []   # [name, collide kind, base scale]
@@ -2548,6 +2716,9 @@ for ln in poles:
 rows = [r for r in rows if not pmask[min(N - 1, max(0, int(round((r[3] - X0) / RES)))), min(N - 1, max(0, int(round((r[1] - X0) / RES))))]]
 print("  %d lines, %d poles" % (len(poles), sum(len(l) for l in poles)))
 
+# (build 179) the narrowed trails' shoulders back to the land's ground (where nothing since has changed them)
+_t9cur = MAT[_t9band]
+MAT[_t9band] = np.where(_t9cur == _t9sw_old, _t9sw_new, _t9cur)
 # the slopes again, now that the hoodoos' feet are in
 gz, gx = np.gradient(H, RES)
 slope = np.degrees(np.arctan(np.sqrt(gx * gx + gz * gz)))
@@ -2755,6 +2926,175 @@ rows = [r for r in rows if np.min(np.hypot(_pp[:, 0] - r[1], _pp[:, 1] - r[3])) 
 # (build 178) and the obstacles' own boulders and logs
 for _nm, _x, _y, _z, _yaw, _sc in OB178_ROWS:
     rows.append([type_id(_nm, "", 1.0), _x, _y, _z, _yaw, _sc])
+# (build 179) the narrowed trails' lanes: scattered stuff kept off them, brush and grass lining them, and
+# crawl obstacles in them. After the places (so no start moves) and their 16 m clear-out.
+#  - off the lane: a solid prop whose foot (meta "trunk" x scale; a log half its length) reaches inside
+#    lw + 0.25, and any plant standing inside lw + 0.15 (loose "~" litter stays)
+#  - lining it: grass, tufts and the odd bush on the shoulders, lw + 0.5 to lw + 3.1 out, by biome
+#  - obstacles every 40 to 90 m where the narrowing is full (so 26 m or more from a junction or line,
+#    32 m from a start; also 22 m from every final start, out of water, ruts and the junction obstacles):
+#    boulder (one or two staggered, 0.3 to 0.6 m proud near a wheel line, u 0.55 to 1.05 m), roots (a
+#    tree on the shoulder with three thin logs, 0.36 to 0.44, about 0.15 m proud, fanned across the lane),
+#    log (WoodLog_Moss 0.82 to 0.94 across, slanted up to 0.45 rad, its top 0.28 to 0.4 m over the lowest
+#    ground under it) and pinch (two big rocks, or a rock and a tree, leaving about 3 m between them);
+#    logs and roots only where the camber is under 5 degrees, none of either in the red country
+_t9rng = np.random.default_rng(1790)
+_PM9 = PMETA
+_t9n = {"lane_cleared": 0, "lane_plants": 0, "lining": 0, "lining_rocks": 0, "boulder": 0, "roots": 0, "log": 0, "pinch": 0}
+_t9kept = []
+for r in rows:
+    _x, _z = r[1], r[3]
+    _ri = min(N - 1, max(0, int(round((_x - X0) / RES))))
+    _rj = min(N - 1, max(0, int(round((_z - X0) / RES))))
+    if T179_OK[_rj, _ri] > 0.3:
+        _nm_r, _kd = TYPES[int(r[0])][0], TYPES[int(r[0])][1]
+        _au = abs(float(bilinear(T179_U, _x, _z)))
+        _lwr = float(T179_LW[_rj, _ri])
+        if _kd in SOLID:
+            _foot = (2.3 if _kd == "log" else (0.35 if _kd == "trunk" else _PM9.get(_nm_r.lstrip("~"), {"trunk": 0.7})["trunk"])) * r[5]
+            if _au - _foot < _lwr + 0.25:
+                _t9n["lane_cleared"] += 1
+                continue
+        elif not _nm_r.startswith("~") and _au < _lwr + 0.15:
+            _t9n["lane_plants"] += 1
+            continue
+    _t9kept.append(r)
+rows = _t9kept
+
+
+def _t9biome(x, z):
+    if float(bilinear(red, x, z)) > 0.45 or float(bilinear(rockd, x, z)) > 0.5 or float(bilinear(MESA_ZONE.astype(float), x, z)) > 0.5:
+        return "red"
+    return "granite" if float(bilinear(gran, x, z)) > 0.45 else "green"
+
+
+_T9LINE = {"green": ["Grass_2", "Grass_Tuft_A", "Grass", "Grass_2", "clump_fern", "Bush_1", "Grass_Short", "Fern_A"],
+           "granite": ["Grass", "Grass_Tuft_A", "Grass_Short", "Bush_1", "Grass_2"],
+           "red": ["Grass", "Grass_2", "Bush_Dry", "Grass_Short", "Grass"]}
+for _nm, Td in T179_DATA.items():
+    _P, _nr, _ok, _lw = Td["P"], Td["nr"], Td["ok"], Td["lw"]
+    for _k in range(0, len(_P), 2):
+        if _ok[_k] < 0.6:
+            continue
+        # (busy views: Reed Pond drew 1.48M triangles before this build, so the lining is thin within 150 m of it)
+        _lp9 = 0.25 if math.hypot(_P[_k, 0] - POND[0], _P[_k, 1] - POND[1]) < 150.0 else 0.55
+        for _sd in (-1.0, 1.0):
+            if _t9rng.random() > _lp9:
+                continue
+            _u = _sd * (_lw[_k] + 0.5 + _t9rng.uniform(0.0, 2.6))
+            _tg9 = np.array([_nr[_k, 1], -_nr[_k, 0]])
+            _x, _z = _P[_k] + _nr[_k] * _u + _tg9 * _t9rng.uniform(-0.9, 0.9)   # jittered along the lane, never into it
+            _ri, _rj = int(round((_x - X0) / RES)), int(round((_z - X0) / RES))
+            if WATER[_rj, _ri] > H[_rj, _ri] - 0.3 or slope[_rj, _ri] > 34.0 or OB178_KEEP[_rj, _ri] or T179_OK[_rj, _ri] < 0.5:
+                continue
+            if np.min(np.hypot(_pp[:, 0] - _x, _pp[:, 1] - _z)) < 16.0:   # the places' own clear ring
+                continue
+            if abs(float(bilinear(T179_U, _x, _z))) < T179_LW[_rj, _ri] + 0.4:   # off the lane (inside a bend too)
+                continue
+            _bm = _t9biome(_x, _z)
+            if _bm == "red" and MAT[_rj, _ri] == REDROCK and _t9rng.random() < 0.6:
+                continue
+            if abs(_u) > _lw[_k] + 1.2 and _t9rng.random() < 0.12:   # now and then a stone on the shoulder
+                _pn = ("Rock_Desert_2", "Rock_Desert_6") if _bm == "red" else ("Rock_Medium_A", "Rock_Flat_A", "Rock_2")
+                _pn = _pn[int(_t9rng.integers(len(_pn)))]
+                _sc = float(_t9rng.choice([0.4, 0.6])) if _pn.startswith(("Rock_Desert", "Rock_2")) else float(_t9rng.choice([0.8, 1.0, 1.2]))
+                rows.append([type_id(_pn, "", 1.0), float(_x), float(bilinear(H, _x, _z)) - 0.25 * _sc, float(_z), _t9rng.uniform(0, 6.283), _sc])
+                _t9n["lining_rocks"] += 1
+                continue
+            _pn = _T9LINE[_bm][int(_t9rng.integers(len(_T9LINE[_bm])))]
+            rows.append([type_id(_pn, "", 1.0), float(_x), float(bilinear(H, _x, _z)), float(_z), _t9rng.uniform(0, 6.283),
+                         _t9rng.uniform(0.9, 1.5) if not _pn.startswith("Bush") else _t9rng.uniform(0.55, 0.85)])
+            _t9n["lining"] += 1
+_T9ROCK = {"green": ["Rock_2", "Rock_3", "Rock_Moss_1", "Rock_Boulder_A"], "granite": ["Rock_2", "Rock_3", "Rock_6", "Rock_Boulder_A"],
+           "red": ["Rock_Desert_2", "Rock_Desert_6", "Rock_Desert_1"]}
+_T9BIG = {"green": ["Rock_Boulder_A", "Rock_3", "Rock_Moss_1"], "granite": ["Rock_Boulder_A", "Rock_6", "Rock_3"],
+          "red": ["Rock_Desert_6", "Rock_Desert_7", "Rock_Desert_1"]}
+_T9TREE = {"green": ["BirchTree_1", "CommonTree_1", "PineTree_3"], "granite": ["PineTree_2", "PineTree_3"], "red": ["CommonTree_Dead_3"]}
+_t9log = type_id("WoodLog_Moss", "", 1.0)
+_t9spots = []   # (trail, kind, x, z) for the log
+
+
+def _t9rock(nm, x, z, sc, proud):
+    h = _PM9.get(nm, {"h": 1.2})["h"] * sc
+    proud = min(proud, h * 0.85)
+    rows.append([type_id(nm, "", 1.0), float(x), float(bilinear(H, x, z)) - (h - proud), float(z), _t9rng.uniform(0, 6.283), float(sc)])
+
+
+def _t9clear(x, z, r):
+    """Dry ground, no ruts, not in a junction obstacle, 22 m from every start."""
+    i0, i1 = int((x - r - X0) / RES), int((x + r - X0) / RES) + 1
+    j0, j1 = int((z - r - X0) / RES), int((z + r - X0) / RES) + 1
+    if (WATER[j0:j1, i0:i1] > H[j0:j1, i0:i1] - 0.4).any() or (lower[j0:j1, i0:i1] > 0.05).any() or OB178_KEEP[j0:j1, i0:i1].any():
+        return False
+    return np.min(np.hypot(_pp[:, 0] - x, _pp[:, 1] - z)) > 22.0
+
+
+_t9rng = np.random.default_rng(1792)   # the obstacles' own dice (the lining's don't move them)
+for _nm, Td in T179_DATA.items():
+    _P, _nr, _ok, _lw, _th = Td["P"], Td["nr"], Td["ok"], Td["lw"], Td["th"]
+    _L = len(_P)
+    _bag = []
+    _k = int(_t9rng.integers(20, 45))
+    while _k < _L - 15:
+        _x0, _z0 = _P[_k]
+        if _ok[max(0, _k - 4):_k + 5].min() < 0.97 or not _t9clear(_x0, _z0, 7.0):
+            _k += 4
+            continue
+        _bm = _t9biome(_x0, _z0)
+        if not _bag:
+            _bag = ["boulder", "pinch", "boulder", "log", "pinch", "boulder"] if _bm == "red" else ["boulder", "roots", "log", "pinch", "boulder", "log", "pinch", "roots"]
+            _t9rng.shuffle(_bag)
+        # the next kind in the bag that suits the spot (logs and roots want the lane nearly level across)
+        _okk = [q for q in range(len(_bag)) if not (_bag[q] in ("log", "roots") and (abs(math.degrees(_th[_k])) > 5.0 or _bm == "red" and _bag[q] == "roots"))]
+        _kind = _bag.pop(_okk[-1]) if _okk else ("boulder" if _t9rng.random() < 0.5 else "pinch")
+        _n, _tg = _nr[_k], _P[min(_k + 1, _L - 1)] - _P[max(_k - 1, 0)]
+        _tg = _tg / np.linalg.norm(_tg)
+        _sd = float(_t9rng.choice([-1.0, 1.0]))
+        if _kind == "boulder":
+            _u = _sd * _t9rng.uniform(0.55, 1.05)
+            _rn = _T9ROCK[_bm][int(_t9rng.integers(len(_T9ROCK[_bm])))]
+            _t9rock(_rn, *(_P[_k] + _n * _u), float(_t9rng.choice([1.0, 1.2])), _t9rng.uniform(0.3, 0.6))
+            if _t9rng.random() < 0.5:   # a second on the other wheel line a few metres on: the truck rocks across
+                _u2 = -_sd * _t9rng.uniform(0.55, 1.0)
+                _rn = _T9ROCK[_bm][int(_t9rng.integers(len(_T9ROCK[_bm])))]
+                _t9rock(_rn, *(_P[_k] + _n * _u2 + _tg * _t9rng.uniform(2.5, 3.5)), 1.0, _t9rng.uniform(0.3, 0.5))
+        elif _kind == "roots":
+            _ut = _sd * (_lw[_k] + 1.7 + _t9rng.uniform(0.0, 0.6))
+            _tx, _tz = _P[_k] + _n * _ut
+            rows.append([type_id(_T9TREE[_bm][int(_t9rng.integers(len(_T9TREE[_bm])))], "trunk", 1.0), float(_tx),
+                         float(bilinear(H, _tx, _tz)) - 0.2, float(_tz), _t9rng.uniform(0, 6.283), _t9rng.uniform(0.9, 1.2)])
+            for _a in (-0.45, 0.0, 0.4):
+                _ang = math.atan2(-_n[0] * _sd, -_n[1] * _sd) + _a + _t9rng.uniform(-0.12, 0.12)
+                _ln = _t9rng.uniform(2.2, 3.2) * (1.0 if _a == 0.0 else 0.8)
+                _rx, _rz = _tx + math.sin(_ang) * _ln, _tz + math.cos(_ang) * _ln
+                _sc = _t9rng.uniform(0.36, 0.44)
+                rows.append([_t9log, float(_rx), float(bilinear(H, _rx, _rz)) - _sc + _t9rng.uniform(0.13, 0.2), float(_rz), _ang, _sc])
+        elif _kind == "log":
+            _yaw = math.atan2(_n[0], _n[1]) + _t9rng.uniform(-0.45, 0.45)
+            _sc = _t9rng.uniform(0.82, 0.94)
+            _ax = np.array([math.sin(_yaw), math.cos(_yaw)])
+            _cx, _cz = _P[_k] + _n * _t9rng.uniform(-0.3, 0.3)
+            _gl = min(float(bilinear(H, _cx + _ax[0] * q, _cz + _ax[1] * q)) for q in np.linspace(-2.0 * _sc, 2.0 * _sc, 7))
+            rows.append([_t9log, float(_cx), _gl - _sc + _t9rng.uniform(0.28, 0.4), float(_cz), _yaw, _sc])
+        else:   # pinch: about 3 m between two big rocks (or a rock and a tree)
+            _gap = _t9rng.uniform(1.45, 1.6)
+            for _s2 in (-1.0, 1.0):
+                _along = _tg * (_t9rng.uniform(0.0, 1.5) if _s2 > 0 else 0.0)
+                if _s2 == _sd and _bm != "red" and _t9rng.random() < 0.35:
+                    _tx, _tz = _P[_k] + _n * _s2 * (_gap + 0.35) + _along
+                    rows.append([type_id(_T9TREE[_bm][int(_t9rng.integers(len(_T9TREE[_bm])))], "trunk", 1.0), float(_tx),
+                                 float(bilinear(H, _tx, _tz)) - 0.2, float(_tz), _t9rng.uniform(0, 6.283), _t9rng.uniform(1.0, 1.25)])
+                else:
+                    _rn = _T9BIG[_bm][int(_t9rng.integers(len(_T9BIG[_bm])))]
+                    _sc = float(_t9rng.choice([1.4, 1.6]))
+                    _rr = _PM9.get(_rn, {"trunk": 0.7})["trunk"] * _sc
+                    _t9rock(_rn, *(_P[_k] + _n * _s2 * (_gap + _rr) + _along), _sc, _t9rng.uniform(0.75, 1.1))
+        _t9n[_kind] += 1
+        _t9spots.append((_nm, _kind, float(_x0), float(_z0)))
+        _k += int(_t9rng.integers(40, 91))
+print("  build 179: %s" % ", ".join("%s %d" % kv for kv in _t9n.items()))
+for _nm in T179_DATA:
+    print("  build 179 %-12s %s" % (_nm, " ".join("%s@%.0f,%.0f" % (k_, x_, z_) for n_, k_, x_, z_ in _t9spots if n_ == _nm)))
 hoodoos = [h for h in hoodoos if np.min(np.hypot(_pp[:, 0] - h[0], _pp[:, 1] - h[2])) > 18.0]
 for k, v in PLACES.items():
     i = int((v["p"][0] - X0) / RES)
