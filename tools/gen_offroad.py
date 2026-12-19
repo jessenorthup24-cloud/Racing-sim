@@ -1502,6 +1502,262 @@ for B in SNOWB.values():
     MAT[_sbm & snowy & ~_snow_wet & (_sbD < B["t0"][(_sbu < 0).astype(int), _sbK] + 0.75)] = SNOW
 MAT[(SNOW_BANK > 0.1) & snowy & ~_snow_wet] = SNOW
 print("  banks: %.0f m2 raised, highest %.2f m" % ((SNOW_BANK > 0.3).sum() * RES * RES, SNOW_BANK.max()))
+# ------------------------------------------------------- crawl obstacles at the junctions (build 178)
+# (build 178, Jesse: "Break up the wide flat intersections into distinct crawling obstacles: a rock
+# garden, a deep rutted mud pit, a wooden log bridge, and a steep articulated berm climb") four of the
+# wide junctions each become one thing to slow down for, pick a line through and crawl, each with an
+# easier way round so a stock truck is never trapped:
+#   - Berm Climb, on the north road just short of the Mudwood turning: a steep earth bank (about 31
+#     degrees, 3.4 to 4.4 m high) whose faces are staggered side to side, so a truck going over it
+#     climbs on opposite corners and lifts a wheel; it ends 12 m either side of the road and tapers
+#     out, so the way round is flat
+#   - Log Bridge, on the camp creek track west of the camp: a gully 2.6 m deep and 9 m across with
+#     sheer-ish earth walls, bridged by a deck of logs laid across two log stringers (2.8 m wide);
+#     12 m upstream its walls are cut back to a 16 degree ramp, a muddy ford down and out
+#   - Rock Garden, where the west trail, the bench track and the Redwall track meet: a 30 m field of
+#     half-buried boulders on lumpy ground, an easier line of small rocks north to south, a harder
+#     one across it, the rest a wheel-placing crawl; a track runs round its edge
+#   - Mud Pit, where the mud loop and the skinny wood track meet: a sunken bowl 20 x 30 m and a metre
+#     deep, deep mud (surface 6) with criss-crossing ruts holding water; it bogs a truck without low
+#     range and diff lock; a firmer track runs round its rim
+# Each sits on a pad: the ground round it eased toward a gentle plane, so the obstacle's shape is its
+# own and the ways round are drivable. The obstacles' props go in after the scatters (OB178_ROWS);
+# nothing else grows or stands inside OB178_KEEP.
+print("junction obstacles (build 178)")
+OB178 = {}
+OB178_KEEP = np.zeros((N, N), dtype=bool)   # no scattered rock, tree, brush or pole, no place spawn
+OB178_LANE = np.zeros((N, N), dtype=bool)   # the ways round: kept open, firm dirt
+OB178_ROWS = []                             # the obstacles' own props: [name, x, y, z, yaw, scale]
+OB178_DEEP = np.zeros((N, N), dtype=bool)   # deep mud (6), set again after the late surface refill
+OB178_CUT = []                              # (x, z, r): the bog's other rut runs stop short of the pit
+OB178_LOGS = []                             # the log bridge, built by the park: [x, middle y, z, yaw, radius, length]
+_obr = np.random.default_rng(178)
+_PM178 = json.load(open(os.path.join(ROOT, "assets/props/offroad/meta.json")))
+
+
+def _ob_trail(name, x, z):
+    """The nearest point of a trail to (x, z), its index and its direction there."""
+    P = trail_pts[name][0]
+    k = int(np.argmin(np.hypot(P[:, 0] - x, P[:, 1] - z)))
+    t = P[min(k + 2, len(P) - 1)] - P[max(k - 2, 0)]
+    return P, k, t / np.linalg.norm(t)
+
+
+def _ob_frame(cx, cz, d):
+    """Local coordinates round (cx, cz): V along d, U across it (to d's left, (-dz, dx))."""
+    V = (X - cx) * d[0] + (Z - cz) * d[1]
+    U = -(X - cx) * d[1] + (Z - cz) * d[0]
+    return U, V
+
+
+def _ob_pad(cx, cz, r_fit, r_full, r_out, max_deg=5.0):
+    """Ease the ground round (cx, cz) toward a gentle plane fitted to it (the plane's tilt held under
+    max_deg); returns the plane over the whole grid."""
+    global H
+    dd = dist2(cx, cz)
+    m = dd < r_fit
+    A = np.stack([X[m] - cx, Z[m] - cz, np.ones(int(m.sum()))], 1)
+    c = np.linalg.lstsq(A, H[m], rcond=None)[0]
+    g = math.hypot(c[0], c[1])
+    gmax = math.tan(math.radians(max_deg))
+    if g > gmax:
+        c[0] *= gmax / g
+        c[1] *= gmax / g
+    PL = c[0] * (X - cx) + c[1] * (Z - cz) + c[2]
+    w = ss(r_out, r_full, dd)
+    H = H * (1.0 - w) + PL * w
+    return PL
+
+
+def _ob_rock(name, x, z, scale, proud, yaw=None):
+    """A boulder standing `proud` metres out of the ground at (x, z) (scale a multiple of 0.2, the
+    step the park snaps a rock's hull to)."""
+    h = _PM178.get(name, {"h": 1.2})["h"] * scale
+    proud = min(proud, h * 0.85)
+    gy = float(bilinear(H, x, z))
+    OB178_ROWS.append([name, float(x), gy - (h - proud), float(z), float(_obr.uniform(0, 6.283) if yaw is None else yaw), float(scale)])
+
+
+# -- Berm Climb: on the north road 20 m short of the Mudwood turning (170, 0), across the road
+_P, _k, _d = _ob_trail("north_road", 170.0, 0.0)
+_kb = _k - 10
+_bx, _bz = _P[_kb]
+_d = _P[_kb + 2] - _P[_kb - 2]
+_d /= np.linalg.norm(_d)
+_PL = _ob_pad(_bx, _bz, 24.0, 27.0, 38.0)
+_U, _V = _ob_frame(_bx, _bz, _d)
+_bt = math.tan(math.radians(31.0))
+_hc = 3.9 + 0.5 * np.sin(_U / 3.2 + 0.7)                          # the crest rises and falls along it
+_sh = 0.6 * np.sin(_U * 2.0 * math.pi / 7.0 + np.where(_V < 0.0, 0.0, math.pi))   # faces staggered
+_av = np.maximum(np.abs(_V) - _sh * np.sign(_V), 0.0)
+_cw = 1.1                                                         # the flat of the crest, each side
+_berm = _hc * np.clip(1.0 - (_av - _cw) * _bt / _hc, 0.0, 1.0)
+_berm *= ss(19.0, 12.0, np.abs(_U))                               # full height 12 m each side of the road
+_bm = (np.abs(_U) < 20.0) & (np.abs(_V) < 10.0)
+H = np.where(_bm, H + _berm, H)
+_bz_m = _bm & (_berm > 0.05)
+MAT[_bz_m] = DIRT
+OB178_KEEP |= dist2(_bx, _bz) < 30.0
+OB178_LANE |= (np.abs(np.abs(_U) - 22.5) < 2.6) & (np.abs(_V) < 12.0)
+# a few rocks along its foot where the faces run out, so the ends read as a bank, not a ramp
+for _s in (-1.0, 1.0):
+    for _u in (12.5, 14.0):   # inside the taper: the way round (|U| 18 and out) stays clear
+        _v = _obr.uniform(-5.0, 5.0)
+        _x = _bx + (-_d[1]) * _u * _s + _d[0] * _v
+        _z = _bz + _d[0] * _u * _s + _d[1] * _v
+        _ob_rock("Rock_Boulder_A", _x, _z, 1.0, 0.55)
+# flat stones bedded in the faces: knobs a wheel rides over, each side differently
+for _ in range(16):
+    _u = _obr.uniform(-10.5, 10.5)
+    _v = _obr.choice([-1.0, 1.0]) * _obr.uniform(_cw + 1.0, _cw + 5.5)
+    _x = _bx + (-_d[1]) * _u + _d[0] * _v
+    _z = _bz + _d[0] * _u + _d[1] * _v
+    _ob_rock(["Rock_Medium_A", "Rock_Flat_A", "Rock_Medium_A"][int(_obr.integers(3))], _x, _z, float(_obr.choice([1.2, 1.4, 1.6])), _obr.uniform(0.2, 0.35))
+OB178["berm"] = {"c": (float(_bx), float(_bz)), "d": (float(_d[0]), float(_d[1]))}
+
+# -- Log Bridge: on the camp creek track 46 m west of the camp
+_P, _k, _d = _ob_trail("camp_creek", 84.0, 210.0)
+_gx_, _gz_ = _P[_k]
+_PL = _ob_pad(_gx_, _gz_, 22.0, 26.0, 36.0)
+_U, _V = _ob_frame(_gx_, _gz_, _d)
+_gd = 2.8                                                         # the gully's depth
+_wb = 1.9                                                         # half its floor
+_wt = 5.0                                                         # half its width at the top (42 degree walls)
+_ford_u = 12.0                                                    # the ford: walls cut back to 16 degrees
+_wt_u = _wt + (_wb + _gd / math.tan(math.radians(16.0)) - _wt) * ss(7.0, 3.0, np.abs(_U - _ford_u))
+_vr = _V - 1.4 * np.sin(_U / 9.0) * ss(3.0, 9.0, np.abs(_U))      # it wanders, straight under the bridge
+_gdep = _gd * np.clip((_wt_u - np.abs(_vr)) / (_wt_u - _wb), 0.0, 1.0) * ss(31.0, 23.0, np.abs(_U))
+_gdep += (0.18 * fbm(X, Z, 4.0, 2, 178) - 0.1) * (_gdep > 2.0)   # a rough floor
+_gm = (np.abs(_U) < 32.0) & (np.abs(_V) < 14.0)
+H = np.where(_gm, H - _gdep, H)
+# the bank comes up to the deck's first log, a short ramp on each side
+_ramp = (np.abs(_U) < 2.2) & (np.abs(_V) > _wt) & (np.abs(_V) < _wt + 3.5)
+H = np.where(_ramp, np.maximum(H, _PL + 0.2 * np.clip(1.0 - (np.abs(_V) - _wt - 0.4) / 3.1, 0.0, 1.0)), H)
+MAT[_gm & (_gdep > 0.3)] = ROCK                                  # walls of bare rock and earth
+MAT[_gm & (_gdep > 0.3) & (fbm(X, Z, 5.0, 2, 185) > 0.1)] = DIRT
+MAT[_gm & (_gdep > _gd - 0.25)] = MUD
+MAT[_gm & (np.abs(_U - _ford_u) < 5.0) & (_gdep > 0.3)] = DIRT   # the ford's ramps: firm, the bottom mud
+MAT[_gm & (np.abs(_U - _ford_u) < 5.0) & (_gdep > _gd - 0.25)] = MUD
+OB178_KEEP |= _gm & ((_gdep > 0.05) | (np.abs(_U) < 4.0) & (np.abs(_V) < 12.0))
+OB178_LANE |= (np.abs(_U - _ford_u) < 3.0) & (np.abs(_V) < 13.0)
+# the deck: logs laid across, touching, from bank to bank (2.9 m long, about 0.28 m thick), on two
+# stringers along it; the park builds them (meta bridge_logs: x, middle y, z, yaw, radius, length)
+_nrm = np.array([-_d[1], _d[0]])
+_yaw_x = math.atan2(_nrm[0], _nrm[1])     # a log's length along the gully (across the track)
+_yaw_l = math.atan2(_d[0], _d[1])         # along the track
+for _v in np.arange(-(_wt + 0.9), _wt + 0.9 + 0.01, 0.56):
+    _r = float(_obr.uniform(0.26, 0.3))
+    _x = _gx_ + _d[0] * _v + _nrm[0] * _obr.uniform(-0.08, 0.08)
+    _z = _gz_ + _d[1] * _v + _nrm[1] * _obr.uniform(-0.08, 0.08)
+    _y = float(bilinear(_PL, _x, _z)) + 0.02 - (0.3 - _r)          # tops level, about 0.3 m over the bank
+    OB178_LOGS.append([float(_x), _y, float(_z), _yaw_x + float(_obr.uniform(-0.05, 0.05)), _r, float(_obr.uniform(2.8, 3.0))])
+_bl = 2.0 * (_wt + 1.6)
+for _u in (-0.9, 0.9):
+    _x, _z = _gx_ + _nrm[0] * _u, _gz_ + _nrm[1] * _u
+    OB178_LOGS.append([float(_x), float(bilinear(_PL, _x, _z)) - 0.3 - 0.38, float(_z), _yaw_l, 0.38, _bl])
+# old moss logs fallen into the gully, away from the bridge and the ford
+for _u in (-19.0, -9.0, 21.0):
+    _x, _z = _gx_ + _nrm[0] * _u, _gz_ + _nrm[1] * _u
+    OB178_ROWS.append(["WoodLog_Moss", float(_x), float(bilinear(H, _x, _z)) - 0.15, float(_z), _yaw_x + float(_obr.uniform(-0.5, 0.5)), 0.8])
+# boulders on the gully floor and its rims (not in the ford, not under the bridge)
+for _ in range(14):
+    _u = _obr.uniform(-24.0, 24.0)
+    if abs(_u) < 4.0 or abs(_u - _ford_u) < 6.5:
+        continue
+    _v = _obr.choice([-1.0, 1.0]) * _obr.uniform(0.0, 5.5)
+    _x = _gx_ + _d[0] * _v + _nrm[0] * _u
+    _z = _gz_ + _d[1] * _v + _nrm[1] * _u
+    _ob_rock(["Rock_3", "Rock_2", "Rock_Moss_1"][int(_obr.integers(3))], _x, _z, 1.0, _obr.uniform(0.4, 0.8))
+OB178["bridge"] = {"c": (float(_gx_), float(_gz_)), "d": (float(_d[0]), float(_d[1])), "ford": float(_ford_u)}
+
+# -- Rock Garden: where the west trail, the bench track and the Redwall track meet
+_rgx, _rgz = -342.0, 578.0
+_PL = _ob_pad(_rgx, _rgz, 22.0, 25.0, 35.0)
+_rd = dist2(_rgx, _rgz)
+_rgr = 15.5 + fbm(X, Z, 9.0, 2, 179) * 2.0                       # its ragged edge
+_lump = (0.28 * fbm(X, Z, 4.5, 2, 180) + 0.18 * fbm(X, Z, 11.0, 2, 181)) * ss(_rgr + 3.0, _rgr, _rd)
+H = H + _lump
+MAT[_rd < _rgr + 1.5] = DIRT
+MAT[(_rd < _rgr + 1.5) & (fbm(X, Z, 7.0, 2, 182) > 0.15)] = GRAVEL
+OB178_KEEP |= _rd < 24.0
+OB178_LANE |= np.abs(_rd - 20.5) < 2.5
+# two lines through it: an easier one north to south (rocks under one wheel then the other) and a harder one
+# across it, south-west to north-east; the rest is a wheel-placing crawl over and between boulders
+_l1 = np.array([0.0, 1.0])
+_l2 = np.array([0.80, -0.60])
+_taken = []
+# the two lines: a rock every 3 m or so under one wheel or the other, so each wheel climbs in turn and
+# the truck rocks across (easy: 0.35 to 0.5 m; medium: 0.55 to 0.8 m)
+for _l, _q, _step in ((_l1, "easy", 3.1), (_l2, "medium", 2.9)):
+    _ln = np.array([-_l[1], _l[0]])
+    _sd = 1.0
+    for _t in np.arange(-13.5, 13.6, _step):
+        _o = _sd * 0.95 + _obr.uniform(-0.2, 0.2)
+        _x, _z = _rgx + _l[0] * _t + _ln[0] * _o, _rgz + _l[1] * _t + _ln[1] * _o
+        _sd = -_sd
+        if math.hypot(_x - _rgx, _z - _rgz) > float(bilinear(_rgr, _x, _z)) - 0.8:
+            continue
+        if any((_x - a) ** 2 + (_z - b) ** 2 < 2.6 ** 2 for a, b, _qq in _taken):
+            continue
+        _taken.append((_x, _z, _q))
+# the rest: big boulders close together, a wheel-placing crawl over and between them (the lines' lanes
+# kept to their own rocks)
+_cands = _obr.uniform(-16.0, 16.0, (3000, 2))
+for _cx, _cz in _cands:
+    _x, _z = _rgx + _cx, _rgz + _cz
+    if math.hypot(_cx, _cz) > float(bilinear(_rgr, _x, _z)) - 0.8:
+        continue
+    if abs(_cx * _l1[1] - _cz * _l1[0]) < 2.5 or abs(_cx * _l2[1] - _cz * _l2[0]) < 2.5:
+        continue
+    if any((_x - a) ** 2 + (_z - b) ** 2 < 3.4 ** 2 for a, b, _qq in _taken):
+        continue
+    _taken.append((_x, _z, "hard"))
+for _x, _z, _q in _taken:
+    if _q == "easy":
+        _ob_rock(["Rock_2", "Rock_3"][int(_obr.integers(2))], _x, _z, float(_obr.choice([1.0, 1.2])), _obr.uniform(0.35, 0.5))
+    elif _q == "medium":
+        _ob_rock(["Rock_3", "Rock_6", "Rock_Boulder_A"][int(_obr.integers(3))], _x, _z, 1.2, _obr.uniform(0.55, 0.8))
+    else:
+        _nm = ["Rock_Boulder_A", "Rock_6", "Rock_3", "Rock_Moss_1", "Rock_Boulder_A"][int(_obr.integers(5))]
+        _sc = 1.0 if _nm == "Rock_Moss_1" else float(_obr.choice([1.2, 1.4, 1.6, 1.8]))
+        _ob_rock(_nm, _x, _z, _sc, _obr.uniform(0.7, 1.1))
+OB178["garden"] = {"c": (_rgx, _rgz), "rocks": len(_taken), "lines": sum(1 for t in _taken if t[2] != "hard")}
+
+# -- Mud Pit: where the mud loop and the skinny wood track meet
+_P, _k, _d = _ob_trail("mud_loop", 640.0, -60.0)
+_mx, _mz = _P[_k]
+_PL = _ob_pad(_mx, _mz, 22.0, 26.0, 37.0)
+_U, _V = _ob_frame(_mx, _mz, _d)
+_rho = np.sqrt((_U / 10.0) ** 2 + (_V / 15.0) ** 2) + fbm(X, Z, 8.0, 2, 183) * 0.08
+_pdep = 1.2 * ss(1.0, 0.62, _rho) + (0.12 * fbm(X, Z, 3.5, 2, 184)) * ss(0.9, 0.6, _rho)
+_spoil = 0.4 * np.clip(1.0 - ((_rho - 1.1) / 0.14) ** 2, 0.0, 1.0) * (0.7 + 0.3 * fbm(X, Z, 5.0, 2, 186))   # churned lip
+H = H - _pdep * (_rho < 1.2) + _spoil * (_rho < 1.3)
+# wallows: soft dishes in the bottom where the water lies
+for _ in range(5):
+    _c = np.array([_mx, _mz]) + _d * _obr.uniform(-9.0, 9.0) + np.array([-_d[1], _d[0]]) * _obr.uniform(-5.0, 5.0)
+    _r0 = _obr.uniform(2.2, 3.6)
+    H -= 0.28 * ss(_r0, _r0 * 0.3, dist2(*_c) + fbm(X, Z, 3.0, 2, 33) * 1.0) * (_rho < 0.8)
+# standing water across the deepest of it, ankle to knee deep (a still body, like the lakes)
+_plv = float(np.percentile(H[_rho < 0.5], 35)) + 0.2
+_pw = (_rho < 0.8) & (H < _plv)
+bodies.append({"kind": "lake", "level": _plv, "c": [float(_mx), float(_mz)], "r": 9.0})
+WATER[_pw] = np.maximum(WATER[_pw], _plv)
+WID[_pw] = len(bodies)
+MAT[_rho < 1.15] = MUD
+OB178_DEEP |= _rho < 0.92
+OB178_KEEP |= _rho < 1.8
+OB178_LANE |= np.abs(_rho - 1.42) < 0.17
+OB178_CUT.append((float(_mx), float(_mz), 27.0))
+OB178["pit"] = {"c": (float(_mx), float(_mz)), "d": (float(_d[0]), float(_d[1])), "water": int(_pw.sum())}
+
+# the ways round: open, firm, a little worn
+MAT[OB178_LANE & ~OB178_DEEP & (MAT != SNOW)] = DIRT
+OB178_KEEP |= OB178_LANE
+for _k_, _v_ in OB178.items():
+    print("  %-7s at %7.1f %7.1f %s" % (_k_, _v_["c"][0], _v_["c"][1], {a: b for a, b in _v_.items() if a in ("rocks", "water")}))
+print("  %d obstacle props" % len(OB178_ROWS))
+surf_fill(OB178_KEEP)
+SURF[OB178_DEEP] = 6
 
 print("ruts")
 RW = 5.5
@@ -1511,10 +1767,29 @@ ruts_data = []
 lower = np.zeros((N, N))
 
 
-def rut_run(Pc, sc, rw=RW, kind=0, trench=0.0, rdep=1.3, hump_h=0.04, berm_k=1.0, asym=0.0, bank=None):   # (build 171) deeper by default
+def rut_run(Pc, sc, rw=RW, kind=0, trench=0.0, rdep=1.3, hump_h=0.04, berm_k=1.0, asym=0.0, bank=None, cut=True):   # (build 171) deeper by default
     """A run of deep ruts along Pc: a fine mesh (0.5 m across) laid over the ground. rw is its half
     width; kind 0 is mud (wet, water in the rut bottoms), 1 snow (dry, packed); trench sinks the
-    whole track below its banks (the narrow snow trails: walls of deep snow either side)."""
+    whole track below its banks (the narrow snow trails: walls of deep snow either side).
+    (build 178) cut: the run stops short of the junction obstacles (OB178_CUT), in pieces either side."""
+    if cut and OB178_CUT:
+        ok = np.ones(len(Pc), dtype=bool)
+        for cx_, cz_, r_ in OB178_CUT:
+            ok &= np.hypot(Pc[:, 0] - cx_, Pc[:, 1] - cz_) > r_
+        if not ok.all():
+            k_ = 0
+            while k_ < len(Pc):
+                if ok[k_]:
+                    e_ = k_
+                    while e_ < len(Pc) and ok[e_]:
+                        e_ += 1
+                    if e_ - k_ >= 30:
+                        rd_ = rdep[k_:e_] if np.ndim(rdep) else rdep
+                        rut_run(Pc[k_:e_], sc[k_:e_], rw, kind, trench, rd_, hump_h, berm_k, asym, cut=False)
+                    k_ = e_
+                else:
+                    k_ += 1
+            return
     U = np.arange(-rw, rw + 0.01, 0.5)
     au = np.abs(U)[None, :]
     t = np.gradient(Pc, axis=0)
@@ -1613,6 +1888,19 @@ for _nm, B in SNOWB.items():
             rut_run(B["P"][_snk:_sne], B["s"][_snk:_sne], rw=B["rw"], kind=1, trench=B["trench"], rdep=B["rdep"], bank=(B, _snk))
             B["runs"].append((_snk, _sne, ruts_data[-1].reshape(_sne - _snk, -1, 7)))
         _snk = _sne
+# (build 178) the Mud Pit's ruts: three runs criss-crossing the bowl, along the mud loop, along the skinny
+# wood track (on back through the pit) and one slanting across; deep, uneven, water in their bottoms
+_pc = np.array(OB178["pit"]["c"])
+_pd = np.array(OB178["pit"]["d"])
+_wsP = trail_pts["wood_skinny"][0]
+_wd = _wsP[min(8, len(_wsP) - 1)] - _wsP[0]
+_wd /= np.linalg.norm(_wd)
+_xd = _pd + _wd
+_xd = np.array([-_xd[1], _xd[0]]) / np.linalg.norm(_xd)
+for _dd, _len in ((_pd, 27.0), (_wd, 25.0), (_xd, 20.0)):
+    _nn = np.array([-_dd[1], _dd[0]])
+    _P, _s = resample([_pc - _dd * _len, _pc - _dd * _len * 0.33 + _nn * 1.1, _pc + _dd * _len * 0.33 - _nn * 1.1, _pc + _dd * _len], 1.0)
+    rut_run(_P, _s, rw=3.2, rdep=2.1, hump_h=0.14, berm_k=1.4, asym=0.45, cut=False)
 H -= lower * 0.6 + lower_snow * 0.6
 SURF[lower > 0.05] = 6
 MAT[lower > 0.05] = MUD
@@ -2235,7 +2523,7 @@ def pole_line(P, off, gap, s0=0.0, s1=1e9, min_td=3.0, max_sl=34.0):
         t /= np.linalg.norm(t)
         p = P[k] + np.array([-t[1], t[0]]) * off
         i = int(round((p[0] - X0) / RES)); j = int(round((p[1] - X0) / RES))
-        if WATER[j, i] > H[j, i] - 0.3 or slope[j, i] > max_sl or trail_dist[j, i] < min_td or hmask[j, i]:
+        if WATER[j, i] > H[j, i] - 0.3 or slope[j, i] > max_sl or trail_dist[j, i] < min_td or hmask[j, i] or OB178_KEEP[j, i]:
             if out:
                 poles.append(out)
             out = []
@@ -2290,6 +2578,17 @@ SURF[_snz & ~SNOW_LANE] = 8
 SURF[SNOW_LANE] = 7
 SURF[SNOW_ICE] = 10
 print("  snow trails: %.0f m2 packed lane, %.0f m2 ice" % (SNOW_LANE.sum() * RES * RES, SNOW_ICE.sum() * RES * RES))
+# (build 178) the mud pit's bowl is deep mud again after the refill; nothing scattered (rocks, trees,
+# logs, brush) stands in the junction obstacles or on their ways round: low grass and loose litter stay
+SURF[OB178_DEEP] = 6
+_kept = []
+for r in rows:
+    i = min(N - 1, max(0, int(round((r[1] - X0) / RES)))); j = min(N - 1, max(0, int(round((r[3] - X0) / RES))))
+    if OB178_KEEP[j, i] and TYPES[int(r[0])][1] in SOLID + ("brush",):
+        continue
+    _kept.append(r)
+print("  build 178: %d scattered props out of the junction obstacles" % (len(rows) - len(_kept)))
+rows = _kept
 
 # ---------------------------------------------------------------------------------- places, areas
 def ground(x, z):
@@ -2391,7 +2690,7 @@ for k in range(len(SLAB_A)):
     gmin, _ = slab_ground(x, z, yaw, rx, rz)
     if slab_kind[k] in ("field", "m_field") or (slab_kind[k] == "stack" and dep > 1.5):
         SLAB_A[k, 6] = max(dep, yt - gmin + 0.6)
-prop_near = hmask.copy() | _cov
+prop_near = hmask.copy() | _cov | OB178_KEEP   # (build 178) no place in an obstacle
 for t, x, y, z, yaw, sc in rows:
     if TYPES[int(t)][1] in SOLID:
         i = int((x - X0) / RES)
@@ -2435,8 +2734,27 @@ PLACES = {
     "slickrock": pose(-552.0, 240.0, (-640.0, 300.0), reach=10, flat=10.0),
     "redwall": pose(-486.0, 708.0, (-560.0, 690.0), reach=8, flat=10.0),
 }
+# (build 178) the junction obstacles, each from a spot 30-odd m short of it on a track in, facing it
+_obp = trail_pts["north_road"][0]
+_kq = int(np.argmin(np.hypot(_obp[:, 0] - OB178["berm"]["c"][0], _obp[:, 1] - OB178["berm"]["c"][1])))
+PLACES["berm"] = pose(float(_obp[_kq - 16, 0]), float(_obp[_kq - 16, 1]), OB178["berm"]["c"], reach=5)
+_obp = trail_pts["camp_creek"][0]
+_kq = int(np.argmin(np.hypot(_obp[:, 0] - OB178["bridge"]["c"][0], _obp[:, 1] - OB178["bridge"]["c"][1])))
+PLACES["bridge"] = pose(float(_obp[_kq - 12, 0]), float(_obp[_kq - 12, 1]), OB178["bridge"]["c"], reach=4)
+_obp = trail_pts["west"][0]
+_kq = int(np.argmin(np.abs(np.hypot(_obp[:, 0] - OB178["garden"]["c"][0], _obp[:, 1] - OB178["garden"]["c"][1]) - 33.0) + (_obp[:, 1] > OB178["garden"]["c"][1]) * 1e3))
+PLACES["garden"] = pose(float(_obp[_kq, 0]), float(_obp[_kq, 1]), OB178["garden"]["c"], reach=5)
+_obp = trail_pts["mud_loop"][0]
+_kq = int(np.argmin(np.hypot(_obp[:, 0] - OB178["pit"]["c"][0], _obp[:, 1] - OB178["pit"]["c"][1])))
+PLACES["pit"] = pose(float(_obp[_kq - 16, 0]), float(_obp[_kq - 16, 1]), OB178["pit"]["c"], reach=5)
+for k in ("berm", "bridge", "garden", "pit"):
+    v = PLACES[k]
+    print("  place %-8s %7.1f %7.1f y %6.1f (build 178)" % (k, v["p"][0], v["p"][2], v["p"][1]))
 _pp = np.array([[v["p"][0], v["p"][2]] for v in PLACES.values()])
 rows = [r for r in rows if np.min(np.hypot(_pp[:, 0] - r[1], _pp[:, 1] - r[3])) > 16.0]
+# (build 178) and the obstacles' own boulders and logs
+for _nm, _x, _y, _z, _yaw, _sc in OB178_ROWS:
+    rows.append([type_id(_nm, "", 1.0), _x, _y, _z, _yaw, _sc])
 hoodoos = [h for h in hoodoos if np.min(np.hypot(_pp[:, 0] - h[0], _pp[:, 1] - h[2])) > 18.0]
 for k, v in PLACES.items():
     i = int((v["p"][0] - X0) / RES)
@@ -2448,7 +2766,7 @@ for k, v in PLACES.items():
 AREA_NAMES = ["Camp Meadow", "Snow Bowl", "Snow Ridge", "Snowline", "Ice River", "Granite Lake", "Granite Heights",
               "Creek Road", "Mudwood", "Red Ford", "Spire Butte", "Slot Canyon", "Reed Pond", "Hoodoo Plateau",
               "Mesa Steps", "Pine Flats", "Edge Range", "Red Bench", "Granite Falls", "Red Shallows",
-              "Slickrock Desert", "Redwall Canyon"]
+              "Slickrock Desert", "Redwall Canyon", "Berm Climb", "Log Bridge", "Rock Garden", "Mud Pit"]
 AG = 32
 ax = X0 + (np.arange(AG) + 0.5) * 64.0
 AX, AZ = np.meshgrid(ax, ax)
@@ -2491,6 +2809,9 @@ for pk, ai in {"camp": 0, "bowl": 1, "ridge": 2, "ice": 4, "lake": 5, "granite":
                "slickrock": 20, "redwall": 21}.items():
     px, pz = PLACES[pk]["p"][0], PLACES[pk]["p"][2]
     area[np.hypot(AX - px, AZ - pz) < 48] = ai
+# (build 178) the junction obstacles name the cells within 16 m of them
+for _ok, _ai in (("berm", 22), ("bridge", 23), ("garden", 24), ("pit", 25)):
+    area[np.hypot(np.maximum(np.abs(AX - OB178[_ok]["c"][0]) - 32.0, 0.0), np.maximum(np.abs(AZ - OB178[_ok]["c"][1]) - 32.0, 0.0)) < 16.0] = _ai
 
 # -------------------------------------------------------------------------------------- write out
 print("write")
@@ -2543,6 +2864,7 @@ for _nm, _sl, _ar, _back in (("hard", 36.0, "Mesa Steps", -6.0), ("shelf", 30.0,
     _fx, _fz = _sp[-1] - _d * _back
     _fs.append([round(float(_fx), 2), round(ground(_fx, _fz), 2), round(float(_fz), 2), _sl, _ar])
 meta["flag_spots"] = _fs
+meta["bridge_logs"] = [[round(float(v), 3) for v in lg] for lg in OB178_LOGS]   # (build 178) the Log Bridge
 json.dump(meta, open(os.path.join(ROOT, "data/offroad/map.json"), "w"), separators=(",", ":"))
 
 # the track shell: a loop round the camp so the race scene has its centre line, minimap and start
