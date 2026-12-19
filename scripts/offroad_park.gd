@@ -531,9 +531,11 @@ var _map: Control
 const PLACE_NAMES := {"camp": "Camp", "bowl": "Snow Bowl", "ridge": "Snow Ridge", "ice": "Ice River", "lake": "Granite Lake",
 	"granite": "Granite Heights", "falls": "Granite Falls", "creek": "Creek Road", "mudwood": "Mudwood", "logging": "Logging Track",
 	"bog": "Mud Bog", "ford": "Red Ford", "butte": "Spire Butte", "slot": "Slot Canyon", "pond": "Reed Pond", "mesa": "Mesa Steps",
-	"hoodoos": "Hoodoo Plateau", "shallows": "Red Shallows", "slickrock": "Slickrock Desert", "redwall": "Redwall Canyon"}
-const PLACE_ORDER := ["camp", "ford", "creek", "falls", "lake", "granite", "ice", "bowl", "ridge", "mudwood", "logging", "bog",
-	"butte", "slot", "pond", "redwall", "slickrock", "mesa", "hoodoos", "shallows"]
+	"hoodoos": "Hoodoo Plateau", "shallows": "Red Shallows", "slickrock": "Slickrock Desert", "redwall": "Redwall Canyon",
+	"bridge": "Log Bridge", "berm": "Berm Climb", "garden": "Rock Garden", "pit": "Mud Pit"}
+# (build 178) the junction obstacles go beside the places they lie between
+const PLACE_ORDER := ["camp", "bridge", "berm", "ford", "creek", "falls", "lake", "granite", "ice", "bowl", "ridge", "mudwood",
+	"logging", "bog", "pit", "butte", "slot", "pond", "garden", "redwall", "slickrock", "mesa", "hoodoos", "shallows"]
 
 
 ## The terrain's surface for the car: one heightmap body holds sand, rock, mud and grass, so the
@@ -586,6 +588,7 @@ func build(r) -> void:
 	_hoodoos()
 	_slabs()
 	_poles()
+	_bridges()
 	_snowfall_make()
 	_ruts()
 	_flags_build()
@@ -2291,7 +2294,7 @@ func build_hud(root: Control) -> void:
 	var go := _btn("Places", func(): _grid.visible = not _grid.visible)
 	v.add_child(go)
 	_grid = GridContainer.new()
-	_grid.columns = 3
+	_grid.columns = 4   # (build 178) 25 places: four across keeps the list as short as it was
 	_grid.add_theme_constant_override("h_separation", 6)
 	_grid.add_theme_constant_override("v_separation", 6)
 	_grid.visible = false
@@ -3576,6 +3579,83 @@ func _poles() -> void:
 		wi.visibility_range_end = 260.0
 		add_child(wi)
 	print("OFFROAD poles: %d in %d lines" % [xfs.size(), meta.poles.size()])
+
+
+## (build 178) the Log Bridge's logs (meta.bridge_logs: [x, y, z, yaw, radius, length], y the log's
+## middle, its length along (sin yaw, cos yaw)): bark-brown eight-sided logs with pale cut ends, all in
+## one mesh, each solid to the car as a lying cylinder. Built here because the woods' only log prop is
+## mossy, and a deck of them read as a green floor.
+func _bridges() -> void:
+	if not meta.has("bridge_logs") or meta.bridge_logs.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var body := StaticBody3D.new()
+	body.name = "BridgeLogs"
+	body.set_meta("surface", 0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1780
+	var sides := 8
+	var tris := 0
+	for lg in meta.bridge_logs:
+		var c := Vector3(lg[0], lg[1], lg[2])
+		var yaw: float = lg[3]
+		var r: float = lg[4]
+		var ln: float = lg[5]
+		var ax := Vector3(sin(yaw), 0.0, cos(yaw))
+		var sd := Vector3(cos(yaw), 0.0, -sin(yaw))
+		var k := rng.randf_range(0.8, 1.12)
+		var bark := Color(0.33 * k, 0.23 * k, 0.15 * k)
+		var cut := Color(0.68, 0.53, 0.34) * rng.randf_range(0.88, 1.05)
+		var tw := rng.randf_range(0.0, TAU)
+		var dirs := []
+		for a in sides:
+			var th := tw + TAU * a / sides
+			dirs.append(sd * cos(th) + Vector3.UP * sin(th))
+		var ends := [c - ax * ln * 0.5, c + ax * ln * 0.5]
+		for a in sides:
+			var b := (a + 1) % sides
+			var kk := 0.86 + 0.14 * float(a % 2)
+			st.set_color(Color(bark.r * kk, bark.g * kk, bark.b * kk))
+			var rr := r * rng.randf_range(0.97, 1.03)
+			var q := [ends[0] + dirs[a] * rr, ends[1] + dirs[a] * rr, ends[1] + dirs[b] * rr, ends[0] + dirs[b] * rr]
+			var nrm: Vector3 = (dirs[a] + dirs[b]).normalized()
+			for i in [0, 1, 2, 0, 2, 3]:
+				st.set_normal(nrm)
+				st.add_vertex(q[i])
+			tris += 2
+		# the cut ends: a pale disc with a darker heart
+		for e in 2:
+			var en: Vector3 = ax * (1.0 if e == 1 else -1.0)
+			for a in sides:
+				var b := (a + 1) % sides
+				for v in [[ends[e], cut * 0.8], [ends[e] + dirs[a] * r, cut], [ends[e] + dirs[b] * r, cut]]:
+					st.set_color(v[1])
+					st.set_normal(en)
+					st.add_vertex(v[0])
+				tris += 1
+		var sk := "b%.2f|%.1f" % [r, ln]
+		if not _col_shapes.has(sk):
+			var cy := CylinderShape3D.new()
+			cy.radius = r
+			cy.height = ln
+			_col_shapes[sk] = cy
+		var xf := Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, PI * 0.5), c)
+		PhysicsServer3D.body_add_shape(body.get_rid(), _col_shapes[sk].get_rid(), xf)
+	add_child(body)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.92
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	Toon.std(mat, false)
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _q >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 500.0
+	add_child(mi)
+	print("OFFROAD bridge logs: %d, %d triangles" % [meta.bridge_logs.size(), tris])
 
 
 ## Snow falling in the snow country (Jesse's deep-snow picture), round the camera, only there.
