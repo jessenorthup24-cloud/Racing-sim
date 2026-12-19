@@ -2222,7 +2222,8 @@ KA[ICE_SHELF & ~wet_bed] = 173
 # blue-white (lower again: a wet sheen from the normal map's green); the deep snow off the lane keeps the
 # shader's bright snow. The tint runs a little up the banks' feet so the 2 m map still shows the lane
 _pk = (SNOW_LANE_C | SNOW_LANE) & ~SNOW_ICE
-C[_pk] = np.array([0.46, 0.57, 0.76]) * (0.94 + 0.1 * fbm(X, Z, 6.0, 2, 177)[_pk])[:, None]
+C[_pk] = np.array([0.64, 0.70, 0.82])   # (176 merge) was 0.46,0.57,0.76: read as blue paint
+C[_pk] = C[_pk] * (0.94 + 0.1 * fbm(X, Z, 6.0, 2, 177)[_pk])[:, None]
 KA[_pk] = 243
 C[SNOW_ICE] = np.array([0.70, 0.84, 0.98]) * (0.95 + 0.08 * fbm(X, Z, 3.0, 2, 178)[SNOW_ICE])[:, None]
 KA[SNOW_ICE] = 228

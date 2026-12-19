@@ -2010,7 +2010,7 @@ func _tracks_step() -> void:
 		elif w.surface >= 7:
 			# (build 176, Jesse: "crisp dark tire-track decal strips") snow: a dark blue-grey groove pressed
 			# down and shaded by its walls, the pushed-up lips half again as bright; darker still in deep snow
-			col = Color(0.7 * tk[3], 0.72 * tk[3], 0.76 * tk[3], tk[2])
+			col = Color(0.8 * tk[3], 0.82 * tk[3], 0.86 * tk[3], 0.0)   # (176 merge) dry: wet shine mirrored the sky navy
 		_tracks.set_instance_transform(_track_k, Transform3D(b, (at + from) * 0.5 + up * 0.012))
 		_tracks.set_instance_color(_track_k, col)
 		_track_k = (_track_k + 1) % _tracks.instance_count
